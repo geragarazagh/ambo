@@ -1,0 +1,34 @@
+#!/bin/zsh
+# Puts Ambo on your own iPhone and iPad (development signing; the devices are registered in the team and paired with
+# this Mac over Wi-Fi) and pairs each with Ambo on this Mac: a one-time payload from `ambo-cli devices pair` (address,
+# port, certificate pin, secret) copied into the app's Documents as pairing.json, which the app reads on its first start.
+#   ios/install-device build              builds the device app only (no device touched)
+#   ios/install-device [UDID...]          builds, installs, pairs and starts it; default: the UDIDs in ios/devices.local
+# PHONE_DEBUG: your own devices keep `ambo-cli tree / shot --device` (app/DebugTree.swift); a plain Release build, the one
+# for the App Store, holds none of it.
+# Needs the Mac's Ambo with the phone server running (main 2d60989 or later). On each device's first start iOS asks
+# «Ambo would like to find and connect to devices on your local network»: «Allow».
+set -e
+cd "${0:A:h}"
+export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
+./make >/dev/null
+mkdir -p build
+xcodebuild -project Ambo.xcodeproj -scheme Ambo -configuration Release -destination generic/platform=iOS \
+  -derivedDataPath build/device -allowProvisioningUpdates -allowProvisioningDeviceRegistration OTHER_SWIFT_FLAGS='$(inherited) -DPHONE_DEBUG' build > build/device.log 2>&1 \
+  || { grep -E "error:" build/device.log | sort -u; exit 1; }
+app=build/device/Build/Products/Release-iphoneos/Ambo.app
+echo "built $app"
+[ "${1:-}" = build ] && exit 0
+if (( $# )); then devices=($@); else devices=(${(f)"$(grep -v '^#' devices.local 2>/dev/null)"}); fi
+(( $#devices )) || { echo "no device: give a UDID or list them in ios/devices.local"; exit 1; }
+pair=$(mktemp -d)
+trap 'rm -rf $pair' EXIT
+for d in $devices; do
+  ambo-cli devices pair > $pair/pairing.json
+  grep -q secret $pair/pairing.json || { echo "ambo-cli devices pair gave no payload"; exit 1; }
+  xcrun devicectl device install app --device $d $app >/dev/null
+  xcrun devicectl device copy to --device $d --domain-type appDataContainer --domain-identifier com.geragaraza.ambo \
+    --source $pair/pairing.json --destination Documents/pairing.json >/dev/null
+  xcrun devicectl device process launch --device $d com.geragaraza.ambo >/dev/null
+  echo "installed and paired: $d"
+done

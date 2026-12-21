@@ -1,0 +1,53 @@
+#!/bin/zsh
+# Checks Ambo's updater against the family's (Sources/Updates.swift; dev/release.md, «Updates: Sparkle») on the bundles
+# ./build and TEST=1 ./build made in this folder, with no network: the release build's feed is the family's rule for
+# this app (the newest GitHub release's appcast.xml), its key and Sparkle switches are those of every family app
+# installed on this Mac that carries Sparkle, its Sparkle.framework is the pinned 2.10.1 without XPC services, arm64
+# only, the bundle passes a strict deep signature check; the test copy carries no feed, and its ambo-cli update says
+# updates are off (an offscreen copy on a scratch data folder, quit after). Opus 5.5, 2026-12-13.
+# Usage: Tests/updates-harness/run (after ./build and TEST=1 ./build)
+here=${0:A:h}; root=${here:h:h}
+rel="$root/Ambo.app" tst="$root/Ambo Test.app"
+pb=/usr/libexec/PlistBuddy pass=0 fail=0
+check() { if eval "$2"; then pass=$((pass+1)); echo "ok   $1"; else fail=$((fail+1)); echo "FAIL $1"; fi }
+key() { $pb -c "Print :$2" "$1/Contents/Info.plist" 2>/dev/null; }
+
+[ -d "$rel" ] && [ -d "$tst" ] || { echo "FAIL build both first: ./build and TEST=1 ./build"; exit 1; }
+check "feed: the newest release's appcast.xml of geragarazagh/ambo" \
+  '[ "$(key $rel SUFeedURL)" = https://github.com/geragarazagh/ambo/releases/latest/download/appcast.xml ]'
+for k in SURequireSignedFeed SUVerifyUpdateBeforeExtraction SUEnableAutomaticChecks; do
+  check "$k on" '[ "$(key $rel $k)" = true ]'
+done
+check "SUAllowsAutomaticUpdates off (asks before installing, never installs by itself)" '[ "$(key $rel SUAllowsAutomaticUpdates)" = false ]'
+check "no SUScheduledCheckInterval (Sparkle's default: daily)" '[ -z "$(key $rel SUScheduledCheckInterval)" ]'
+siblings=(/Applications/*.app(N))
+n=0
+for s in $siblings; do
+  k=$(key "$s" SUPublicEDKey); [ -n "$k" ] && [[ "$(key "$s" CFBundleIdentifier)" == com.geragaraza.* ]] || continue
+  [ "$s" = /Applications/Ambo.app ] && continue
+  n=$((n+1))
+  check "EdDSA key as ${s:t:r}'s" '[ "$(key $rel SUPublicEDKey)" = "$k" ]'
+  fw="$s/Contents/Frameworks/Sparkle.framework/Versions/B/Resources/Info.plist"
+  [ -f "$fw" ] && check "Sparkle version as ${s:t:r}'s" '[ "$($pb -c "Print :CFBundleShortVersionString" "$rel/Contents/Frameworks/Sparkle.framework/Versions/B/Resources/Info.plist")" = "$($pb -c "Print :CFBundleShortVersionString" "$fw")" ]'
+done
+check "family apps with Sparkle found on this Mac ($n)" '[ $n -gt 0 ]'
+check "Sparkle 2.10.1" '[ "$($pb -c "Print :CFBundleShortVersionString" "$rel/Contents/Frameworks/Sparkle.framework/Versions/B/Resources/Info.plist")" = 2.10.1 ]'
+check "no XPC services, headers or modules in the bundle" '[ -z "$(find "$rel/Contents/Frameworks/Sparkle.framework" \( -name XPCServices -o -name Headers -o -name PrivateHeaders -o -name Modules \) | head -1)" ]'
+for b in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do
+  check "$b arm64 only" '[ "$(lipo -archs "$rel/Contents/Frameworks/Sparkle.framework/Versions/B/$b")" = arm64 ]'
+done
+check "the app links Sparkle from its own Frameworks" 'otool -l "$rel/Contents/MacOS/Ambo" | grep -q "@executable_path/../Frameworks"'
+check "codesign --verify --deep --strict (release build)" 'codesign --verify --deep --strict "$rel" 2>/dev/null'
+check "codesign --verify --deep --strict (test copy)" 'codesign --verify --deep --strict "$tst" 2>/dev/null'
+check "the helper keeps its own identifier" '[ "$(codesign -dv "$rel/Contents/MacOS/AmboKeepAwake" 2>&1 | sed -n "s/^Identifier=//p")" = com.geragaraza.ambo.keepawake ]'
+check "test copy: no Sparkle key in its Info.plist" '! grep -q "<key>SU" "$tst/Contents/Info.plist"'
+
+# The test copy's command line, offscreen on a scratch folder.
+d=$(mktemp -d)
+out=$(AMBO_OFFSCREEN=1 AMBO_DATA_DIR=$d /usr/bin/timeout 60 "$tst/Contents/MacOS/Ambo" update 2>&1); rc=$?
+check "test copy: ambo-cli update exits 1 and says updates are off ($out)" '[ $rc = 1 ] && [[ "$out" == "Updates are off"* ]]'
+AMBO_OFFSCREEN=1 AMBO_DATA_DIR=$d /usr/bin/timeout 30 "$tst/Contents/MacOS/Ambo" stop --force >/dev/null 2>&1
+rm -rf "$d"
+
+echo "updates-harness: $pass/$((pass+fail))"
+[ $fail = 0 ]

@@ -1,0 +1,399 @@
+#!/usr/bin/env -S python3 -I
+# A stand-in for `codex app-server` (JSON-RPC over stdio), for the engine harness's codex suite and test copies of the
+# app (AMBO_CODEX_BIN). Every frame it writes has the shape the real server writes: the handshake, account/read,
+# model/list, thread/start, thread/resume errors, turn/start, turn/steer, turn/interrupt, the turn's notifications and the
+# retry/401 errors are copied from codex-cli 0.177.0's own answers (measured 2026-12-13 without a sign-in); the frames a
+# real turn streams with a model (agentMessage deltas, reasoning summaries, command, file-change, MCP and web-search
+# items, token usage, rate limits) are built from the schema the CLI prints (`codex app-server generate-ts`), field by
+# field, since no sign-in was available. Opus 5.5, 2026-12-13.
+#
+# Usage: codex-fake app-server. FAKE_CODEX_STATE: a folder for the threads it «wrote to disk» (resume finds them) and
+# requests.jsonl, every request received; threads.json there: Thread objects with their turns, listed by thread/list and
+# read by thread/read (2026-12-14, the Sessions list; shapes from the same schema). FAKE_CODEX_SIGNED_OUT=1: account/read answers no account. What a turn does
+# depends on its text: PING, TOOLS, SLOW, RETRY, FAIL401, APPROVAL, NAME, CRASH (else a short echo). CRASH starts a command
+# in a process group of its own, as Claude Code's Bash tool does (its pid in crash.pid), says so, and dies a second later.
+import json, os, sys, threading, time, uuid
+
+state = os.environ.get("FAKE_CODEX_STATE", "/tmp/codex-fake")
+os.makedirs(state, exist_ok=True)
+lock = threading.Lock()
+out = sys.stdout
+
+
+def write(obj):
+    with lock:
+        out.write(json.dumps(obj, separators=(",", ":")) + "\n")
+        out.flush()
+
+
+def ms():
+    return int(time.time() * 1000)
+
+
+def note(method, params):
+    write({"method": method, "params": params, "emittedAtMs": ms()})
+
+
+def log_request(obj):
+    with open(os.path.join(state, "requests.jsonl"), "a") as f:
+        f.write(json.dumps(obj) + "\n")
+
+
+def v7():
+    return str(uuid.uuid4())
+
+
+def effort_option(e, d):
+    return {"reasoningEffort": e, "description": d}
+
+
+EFFORTS = [effort_option("low", "Fast responses with lighter reasoning"),
+           effort_option("medium", "Balances speed and reasoning depth for everyday tasks"),
+           effort_option("high", "Greater reasoning depth for complex problems"),
+           effort_option("xhigh", "Extra high reasoning depth for complex problems"),
+           effort_option("max", "Maximum reasoning depth for the hardest problems"),
+           effort_option("ultra", "Maximum reasoning with automatic task delegation")]
+
+
+def model(mid, name, desc, default):
+    return {"id": mid, "model": mid, "upgrade": None, "upgradeInfo": None, "availabilityNux": None, "displayName": name,
+            "description": desc, "modelSpecialty": None, "hidden": False, "supportedReasoningEfforts": EFFORTS,
+            "defaultReasoningEffort": "low", "inputModalities": ["text", "image"], "supportsPersonality": False,
+            "multiAgentVersion": "v2", "additionalSpeedTiers": ["fast"],
+            "serviceTiers": [{"id": "priority", "name": "Fast", "description": "2x speed, increased usage"}],
+            "defaultServiceTier": None, "availableAccessPrograms": None, "isDefault": default}
+
+
+MODELS = [model("gpt-6.2-sol", "GPT-6.2-Sol", "Fast, go-to model for coding and everyday work.", True),
+          model("gpt-6.2-astra", "GPT-6.2-Astra", "Our most capable model for complex coding and professional work.", False),
+          model("gpt-6.1-terra", "GPT-6.1 Terra", "Efficient model that excels at visual understanding and computer use.", False)]
+hidden = dict(model("gpt-6.1-sol", "GPT-6.1-Sol", "Older.", False)); hidden["hidden"] = True
+MODELS.append(hidden)
+
+cwd = os.getcwd()
+threads = {}          # id -> {"model": ..}
+active = {}           # thread id -> turn state
+pending_answers = {}  # request id -> threading.Event + answer
+
+
+def thread_obj(tid, mdl):
+    now = int(time.time())
+    return {"id": tid, "environments": [{"environmentId": "local", "cwd": cwd, "runtimeWorkspaceRoots": [cwd]}], "extra": None,
+            "sessionId": tid, "forkedFromId": None, "attachedToThreadId": None, "parentThreadId": None, "preview": "",
+            "ephemeral": False, "section": None, "sectionEnteredAt": None, "projectId": None, "historyMode": "paginated",
+            "modelProvider": "openai", "model": mdl, "reasoningEffort": None, "createdAt": now, "updatedAt": now,
+            "recencyAt": now, "status": {"type": "idle"}, "path": os.path.join(state, "rollout-" + tid + ".jsonl"),
+            "cwd": cwd, "cliVersion": "0.177.0", "originator": "ambo", "source": "vscode", "canAcceptDirectInput": True,
+            "threadSource": None, "agentNickname": None, "agentRole": None, "gitInfo": None, "name": None,
+            "daybreakEnabled": None, "daybreakProgramPropagationEnrolled": False, "turns": []}
+
+
+def seeded_threads():
+    """threads.json in the state folder: Thread objects a test put there, as the real server keeps them on disk."""
+    try:
+        with open(os.path.join(state, "threads.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return []
+
+
+def thread_answer(rid, tid, params):
+    mdl = params.get("model") or "gpt-6.2-sol"
+    threads[tid] = {"model": mdl}
+    sandbox = {"type": "dangerFullAccess"} if params.get("sandbox") == "danger-full-access" else {"type": "workspaceWrite", "writableRoots": [cwd], "networkAccess": False, "excludeTmpdirEnvVar": False, "excludeSlashTmp": False}
+    write({"id": rid, "result": {"thread": thread_obj(tid, mdl), "model": mdl, "modelProvider": "openai", "serviceTier": None,
+                                 "disabledPluginIds": [], "cwd": cwd, "runtimeWorkspaceRoots": [cwd], "instructionSources": [],
+                                 "approvalPolicy": params.get("approvalPolicy") or "on-request", "approvalsReviewer": "user",
+                                 "sandbox": sandbox, "activePermissionProfile": None, "reasoningEffort": None,
+                                 "multiAgentMode": "explicitRequestOnly"}})
+
+
+def turn_obj(turn_id, status="inProgress", error=None, started=None):
+    return {"id": turn_id, "clientTurnId": None, "rootTurnId": turn_id, "items": [], "itemsView": "notLoaded",
+            "status": status, "error": error, "startedAt": started, "completedAt": None if status == "inProgress" else int(time.time()),
+            "durationMs": None}
+
+
+def user_item(tid, turn_id, text, completed):
+    item = {"type": "userMessage", "id": v7(), "clientId": None, "content": [{"type": "text", "text": text, "text_elements": []}],
+            "startedAtMs": ms(), "completedAtMs": ms() if completed else None}
+    note("item/completed" if completed else "item/started", {"item": item, "threadId": tid, "turnId": turn_id, "startedAtMs": ms()} if not completed else
+         {"item": item, "threadId": tid, "turnId": turn_id, "contentTokenCount": None, "completedAtMs": ms()})
+
+
+def item_started(tid, turn_id, item):
+    note("item/started", {"item": dict(item, startedAtMs=ms(), completedAtMs=None), "threadId": tid, "turnId": turn_id, "startedAtMs": ms()})
+
+
+def item_completed(tid, turn_id, item):
+    note("item/completed", {"item": dict(item, startedAtMs=ms(), completedAtMs=ms()), "threadId": tid, "turnId": turn_id,
+                            "contentTokenCount": None, "completedAtMs": ms()})
+
+
+def say(tid, turn_id, st, text, chunks=None, delay=0.02, phase="final_answer"):
+    """An agentMessage item streamed as deltas, then completed with the whole text. Stops early on interrupt."""
+    iid = "msg_" + v7()
+    base = {"type": "agentMessage", "moderation": None, "id": iid, "text": "", "phase": phase, "memoryCitation": None,
+            "delivery": None, "questions": None}
+    item_started(tid, turn_id, base)
+    parts = chunks or [text[i:i + 4] for i in range(0, len(text), 4)]
+    sent = ""
+    for p in parts:
+        if st["stop"].is_set():
+            break
+        note("item/agentMessage/delta", {"threadId": tid, "turnId": turn_id, "itemId": iid, "delta": p})
+        sent += p
+        time.sleep(delay)
+    item_completed(tid, turn_id, dict(base, text=sent))
+
+
+def think(tid, turn_id, parts):
+    iid = "rs_" + v7()
+    base = {"type": "reasoning", "id": iid, "summary": [], "content": []}
+    item_started(tid, turn_id, base)
+    summary = []
+    for index, text in enumerate(parts):
+        note("item/reasoning/summaryPartAdded", {"threadId": tid, "turnId": turn_id, "itemId": iid, "summaryIndex": index})
+        for i in range(0, len(text), 6):
+            note("item/reasoning/summaryTextDelta", {"threadId": tid, "turnId": turn_id, "itemId": iid, "delta": text[i:i + 6], "summaryIndex": index})
+            time.sleep(0.005)
+        summary.append(text)
+    item_completed(tid, turn_id, dict(base, summary=summary))
+
+
+def tokens(tid, turn_id, used, window=272000):
+    b = {"totalTokens": used, "inputTokens": used - 40, "cachedInputTokens": 1000, "cacheWriteInputTokens": 0, "outputTokens": 40, "reasoningOutputTokens": 12}
+    note("thread/tokenUsage/updated", {"threadId": tid, "turnId": turn_id, "tokenUsage": {"total": b, "last": b, "modelContextWindow": window}})
+
+
+def command(tid, turn_id, cmd, output, code):
+    iid = "call_" + v7()
+    base = {"type": "commandExecution", "id": iid, "pluginId": None, "scriptPath": None, "command": "/bin/zsh -lc '" + cmd + "'",
+            "cwd": cwd, "processId": "41", "source": "agent", "status": "inProgress",
+            "commandActions": [{"type": "unknown", "command": cmd}], "aggregatedOutput": None, "exitCode": None, "durationMs": None}
+    item_started(tid, turn_id, base)
+    note("item/commandExecution/outputDelta", {"threadId": tid, "turnId": turn_id, "itemId": iid, "delta": output})
+    time.sleep(0.05)
+    item_completed(tid, turn_id, dict(base, status="completed" if code == 0 else "failed", aggregatedOutput=output, exitCode=code, durationMs=12))
+
+
+def run_turn(tid, turn_id, text, st):
+    note("thread/status/changed", {"threadId": tid, "status": {"type": "active", "activeFlags": []}})
+    note("turn/started", {"threadId": tid, "turn": turn_obj(turn_id, started=int(time.time()))})
+    user_item(tid, turn_id, text, False)
+    user_item(tid, turn_id, text, True)
+    # The thread now exists on disk: thread/resume finds it from here on.
+    open(os.path.join(state, "rollout-" + tid + ".jsonl"), "a").close()
+    status, error = "completed", None
+    if "FAIL401" in text:
+        for i in range(2, 6):
+            note("error", {"error": {"message": "Reconnecting... %d/5" % i, "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": 401}},
+                                     "additionalDetails": "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: wss://api.openai.com/v1/responses",
+                                     "misalignment": None}, "willRetry": True, "threadId": tid, "turnId": turn_id})
+            time.sleep(0.05)
+        err = {"message": "unexpected status 401 Unauthorized: Missing bearer or basic authentication in header, url: https://api.openai.com/v1/responses",
+               "codexErrorInfo": {"httpConnectionFailed": {"httpStatusCode": 401}}, "additionalDetails": None, "misalignment": None}
+        note("thread/status/changed", {"threadId": tid, "status": {"type": "systemError"}})
+        note("error", {"error": err, "willRetry": False, "threadId": tid, "turnId": turn_id})
+        status, error = "failed", err
+    elif "RETRY" in text:
+        for i in (1, 2):
+            note("error", {"error": {"message": "Reconnecting... %d/5" % i, "codexErrorInfo": {"responseStreamDisconnected": {"httpStatusCode": None}},
+                                     "additionalDetails": "error sending request for url (https://api.openai.com/v1/responses)", "misalignment": None},
+                           "willRetry": True, "threadId": tid, "turnId": turn_id})
+            time.sleep(0.2)
+        say(tid, turn_id, st, "Back online.")
+    elif "TOOLS" in text:
+        think(tid, turn_id, ["**Looking around**\n\nI will list the folder.", "**Then editing**\n\nOne file changes."])
+        say(tid, turn_id, st, "Let me look.", phase="commentary")
+        command(tid, turn_id, "ls -la", "total 0\n", 0)
+        command(tid, turn_id, "false", "", 1)
+        fid = "call_" + v7()
+        change = {"type": "fileChange", "id": fid, "changes": [{"path": os.path.join(cwd, "notes.txt"), "kind": {"type": "update", "move_path": None},
+                                                                "diff": "@@ -1 +1 @@\n-old\n+new\n"}], "status": "inProgress"}
+        item_started(tid, turn_id, change)
+        item_completed(tid, turn_id, dict(change, status="completed"))
+        mid = "call_" + v7()
+        mcp = {"type": "mcpToolCall", "id": mid, "server": "telegram", "environmentId": None, "tool": "get_me", "status": "inProgress",
+               "arguments": {"account": "main"}, "appContext": None, "mcpAppUi": None, "pluginId": None, "readOnlyHint": True,
+               "result": None, "error": None, "durationMs": None}
+        item_started(tid, turn_id, mcp)
+        item_completed(tid, turn_id, dict(mcp, status="completed", result={"content": [{"type": "text", "text": "id 1"}], "structuredContent": None, "_meta": None}, durationMs=30))
+        item_completed(tid, turn_id, {"type": "webSearch", "id": "ws_" + v7(), "query": "codex app-server", "action": {"type": "search", "query": "codex app-server", "queries": None}})
+        tokens(tid, turn_id, 23000)
+        say(tid, turn_id, st, "Done: listed, edited, asked, searched.")
+    elif "CRASH" in text:
+        import subprocess
+        p = subprocess.Popen(["/bin/sleep", "4512"], start_new_session=True,
+                             stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        with open(os.path.join(state, "crash.pid"), "w") as f:
+            f.write(str(p.pid))
+        say(tid, turn_id, st, "Started.")
+        time.sleep(1.2)
+        os._exit(1)
+    elif "SLOW" in text:
+        words = ["word%d " % i for i in range(40)]
+        say(tid, turn_id, st, "", chunks=words, delay=0.08)
+        if st["steered"] and not st["stop"].is_set():
+            say(tid, turn_id, st, "STEERED: " + " | ".join(st["steered"]))
+    elif "APPROVAL" in text:
+        rid = 900 + int(time.time()) % 50
+        ev = threading.Event()
+        pending_answers[rid] = {"event": ev, "answer": None}
+        write({"id": rid, "method": "item/commandExecution/requestApproval",
+               "params": {"threadId": tid, "turnId": turn_id, "itemId": "call_x", "approvalId": None, "reason": None,
+                          "command": "rm -rf build", "cwd": cwd, "commandActions": [], "proposedExecpolicyAmendment": None}})
+        ev.wait(5)
+        ans = pending_answers.pop(rid, {}).get("answer")
+        say(tid, turn_id, st, "APPROVED " + json.dumps(ans, separators=(",", ":")))
+    elif "NAME" in text:
+        note("thread/name/updated", {"threadId": tid, "threadName": "Fake thread title"})
+        say(tid, turn_id, st, "Named.")
+    else:
+        if "PING" in text:
+            think(tid, turn_id, ["**Answering**\n\nThe user wants PONG."])
+        say(tid, turn_id, st, "PONG" if "PING" in text else "OK")
+        tokens(tid, turn_id, 12000)
+    if st["stop"].is_set():
+        status = "interrupted"
+    active.pop(tid, None)
+    # A steer taken in the last moment is answered too: taken and then dropped here, it read as Ambo losing it (2026-12-20).
+    if st["steered"] and "SLOW" not in text and status == "completed":
+        say(tid, turn_id, st, " STEERED: " + " | ".join(st["steered"]))
+    note("thread/status/changed", {"threadId": tid, "status": {"type": "idle" if status != "failed" else "systemError"}})
+    t = turn_obj(turn_id, status=status, error=error, started=int(time.time()))
+    note("turn/completed", {"threadId": tid, "turn": t})
+    note("account/rateLimits/updated", {"rateLimits": rate_snapshot()})
+
+
+def rate_snapshot():
+    now = int(time.time())
+    return {"limitId": "codex", "limitName": None, "normalModelSlug": None,
+            "primary": {"usedPercent": 12.0, "windowDurationMins": 300, "resetsAt": now + 3600},
+            "secondary": {"usedPercent": 41.0, "windowDurationMins": 10080, "resetsAt": now + 3 * 86400},
+            "credits": {"hasCredits": False, "unlimited": False, "balance": None}, "individualLimit": None,
+            "spendControlReached": None, "planType": "plus", "rateLimitReachedType": None}
+
+
+def handle(obj):
+    if "method" not in obj:
+        rid = obj.get("id")
+        if rid in pending_answers:
+            pending_answers[rid]["answer"] = obj.get("result")
+            pending_answers[rid]["event"].set()
+        return
+    log_request(obj)
+    method, rid, params = obj["method"], obj.get("id"), obj.get("params") or {}
+    if rid is None:
+        return  # initialized
+    if method == "initialize":
+        name = (params.get("clientInfo") or {}).get("name", "client")
+        write({"id": rid, "result": {"userAgent": name + "/0.177.0 (Mac OS 27.2.1; arm64) unknown (" + name + "; 1.0)",
+                                     "codexHome": state, "platformFamily": "unix", "platformOs": "macos"}})
+        note("remoteControl/status/changed", {"status": "disabled", "serverName": "macbook.lan", "installationId": v7(), "environmentId": None})
+    elif method == "account/read":
+        if os.environ.get("FAKE_CODEX_SIGNED_OUT") == "1":
+            write({"id": rid, "result": {"account": None, "userId": None, "requiresOpenaiAuth": True, "workspaceRouting": None}})
+        else:
+            write({"id": rid, "result": {"account": {"type": "chatgpt", "email": "someone@example.com", "planType": "plus", "workspaceName": None},
+                                         "userId": "user-1", "requiresOpenaiAuth": True, "workspaceRouting": None}})
+    elif method == "model/list":
+        data = MODELS if params.get("includeHidden") else [m for m in MODELS if not m["hidden"]]
+        write({"id": rid, "result": {"data": data, "nextCursor": None}})
+    elif method == "account/rateLimits/read":
+        if os.environ.get("FAKE_CODEX_SIGNED_OUT") == "1":
+            write({"error": {"code": -32600, "message": "codex account authentication required to read rate limits"}, "id": rid})
+        else:
+            write({"id": rid, "result": {"ordinaryUsageAllowed": True, "rateLimits": rate_snapshot(), "rateLimitsByLimitId": {"codex": rate_snapshot()},
+                                         "rateLimitResetCredits": None, "accountId": None, "rateLimitUpsell": None}})
+    elif method == "thread/start":
+        tid = v7()
+        thread_answer(rid, tid, params)
+        note("thread/started", {"thread": thread_obj(tid, threads[tid]["model"])})
+    elif method == "thread/list":
+        # The threads on «disk»: those seeded in threads.json (full Thread objects with their turns, as thread/read
+        # answers them), then every rollout a turn wrote here; newest first, the schema's paging (limit, nextCursor),
+        # only the sourceKinds asked for (the schema's default: the interactive ones, cli and vscode).
+        seeded = seeded_threads()
+        ids = {t["id"] for t in seeded}
+        for f in sorted(os.listdir(state)):
+            if f.startswith("rollout-") and f.endswith(".jsonl") and f[8:-6] not in ids:
+                seeded.append(thread_obj(f[8:-6], threads.get(f[8:-6], {}).get("model", "gpt-6.2-sol")))
+        kinds = params.get("sourceKinds") or ["cli", "vscode"]
+        def kind(t):
+            src = t.get("source")
+            return src if isinstance(src, str) else ("subAgent" if "subAgent" in src else "unknown")
+        rows = sorted((t for t in seeded if kind(t) in kinds), key=lambda t: -t["updatedAt"])
+        start = int(params.get("cursor") or 0)
+        limit = params.get("limit") or 25
+        page = [dict(t, turns=[]) for t in rows[start:start + limit]]
+        nxt = str(start + limit) if start + limit < len(rows) else None
+        write({"id": rid, "result": {"data": page, "nextCursor": nxt, "backwardsCursor": None}})
+    elif method == "thread/read":
+        t = next((t for t in seeded_threads() if t["id"] == params.get("threadId")), None)
+        if t is None:
+            write({"error": {"code": -32600, "message": "no rollout found for thread id " + str(params.get("threadId"))}, "id": rid})
+        else:
+            write({"id": rid, "result": {"thread": t if params.get("includeTurns") else dict(t, turns=[])}})
+    elif method == "thread/resume":
+        tid = params.get("threadId", "")
+        if not os.path.exists(os.path.join(state, "rollout-" + tid + ".jsonl")):
+            try:
+                uuid.UUID(tid)
+                msg = "no rollout found for thread id " + tid
+            except ValueError:
+                msg = "invalid session id: invalid character: expected an optional prefix of `urn:uuid:` followed by [0-9a-fA-F-], found `%s` at 1" % tid[:1]
+            write({"error": {"code": -32600, "message": msg}, "id": rid})
+        else:
+            thread_answer(rid, tid, params)
+    elif method == "turn/start":
+        tid = params.get("threadId")
+        if tid not in threads:
+            write({"error": {"code": -32600, "message": "thread not found: " + str(tid)}, "id": rid})
+            return
+        mdl = params.get("model")
+        if mdl and not any(m["model"] == mdl for m in MODELS):
+            note("warning", {"threadId": tid, "message": "Model metadata for `%s` not found. Defaulting to fallback metadata; this can degrade performance and cause issues." % mdl})
+        turn_id = v7()
+        text = "".join(i.get("text", "") for i in params.get("input", []))
+        if text.startswith("REFUSE-START"):   # the turn never begins: the model reads nothing
+            write({"error": {"code": -32000, "message": "server overloaded"}, "id": rid})
+            return
+        st = {"stop": threading.Event(), "steered": [], "id": turn_id}
+        active[tid] = st
+        write({"id": rid, "result": {"turn": turn_obj(turn_id)}})
+        threading.Thread(target=run_turn, args=(tid, turn_id, text, st), daemon=True).start()
+    elif method == "turn/steer":
+        tid = params.get("threadId")
+        st = active.get(tid)
+        if not st:
+            write({"error": {"code": -32600, "message": "no active turn to steer"}, "id": rid})
+            return
+        if params.get("expectedTurnId") != st["id"]:
+            write({"error": {"code": -32600, "message": "expected active turn id `%s` but found `%s`" % (params.get("expectedTurnId"), st["id"])}, "id": rid})
+            return
+        text = "".join(i.get("text", "") for i in params.get("input", []))
+        st["steered"].append(text)
+        write({"id": rid, "result": {"turnId": st["id"]}})
+        user_item(tid, st["id"], text, False)
+        user_item(tid, st["id"], text, True)
+    elif method == "turn/interrupt":
+        st = active.get(params.get("threadId"))
+        if st:
+            st["stop"].set()
+        write({"id": rid, "result": {}})
+    else:
+        write({"error": {"code": -32601, "message": "method not found: " + method}, "id": rid})
+
+
+if len(sys.argv) < 2 or sys.argv[1] != "app-server":
+    sys.stderr.write("codex-fake: only `app-server` is faked\n")
+    sys.exit(2)
+for raw in sys.stdin:
+    raw = raw.strip()
+    if not raw:
+        continue
+    try:
+        handle(json.loads(raw))
+    except Exception as e:  # a broken stand-in must say so, not hang the harness
+        sys.stderr.write("codex-fake: %r\n" % e)

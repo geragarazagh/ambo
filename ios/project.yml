@@ -1,0 +1,147 @@
+# Ambo for iPhone and iPad: the Mac app in another form factor, talking to Ambo on the Mac over the local network
+# (dev/ambo.md, «iPhone app»). Generated into Ambo.xcodeproj by `make` (XcodeGen); the project file is not kept in git.
+# The wire (../Sources/RemoteWire.swift), the Markdown splitter (../Sources/MarkdownBlocks.swift) and the diagnostics
+# log (../Sources/Diag.swift) are the Mac app's own files, compiled here by path so the two sides never drift.
+name: Ambo
+options:
+  bundleIdPrefix: com.geragaraza
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: en
+settings:
+  base:
+    DEVELOPMENT_TEAM: 4PWXU4KC48
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    TARGETED_DEVICE_FAMILY: "1,2"
+    ENABLE_USER_SCRIPT_SANDBOXING: NO
+    MARKETING_VERSION: "0.1"
+    CURRENT_PROJECT_VERSION: "1"
+    LOCALIZATION_PREFERS_STRING_CATALOGS: NO
+    SWIFT_TREAT_WARNINGS_AS_ERRORS: NO
+targets:
+  Ambo:
+    type: application
+    platform: iOS
+    sources:
+      - app
+      - shared
+      - path: ../Sources/RemoteWire.swift
+      - path: ../Sources/Slash.swift
+      - path: ../Sources/MarkdownBlocks.swift
+      - path: ../Sources/QuoteText.swift
+      - path: ../Sources/Diag.swift
+      - path: ../Sources/NewChatActions.swift
+      - path: ../Resources/Ambo.icon
+      # The privacy manifest App Store Connect asks of every upload that uses a required-reason API: UserDefaults
+      # (shared/Vault.swift, the app group's suite).
+      - path: privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: gen/Info.plist
+      properties:
+        CFBundleDisplayName: Ambo
+        CFBundleName: Ambo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        CFBundleLocalizations: [en]
+        CFBundleDevelopmentRegion: en
+        UILaunchScreen: {}
+        ITSAppUsesNonExemptEncryption: false
+        UIApplicationSupportsIndirectInputEvents: true
+        # Local network only: the Mac's Ambo, found by Bonjour or at the addresses its pairing gave.
+        NSLocalNetworkUsageDescription: Ambo finds Ambo on your Mac over your local network to show your chats and send your messages and files.
+        NSBonjourServices: [_ambo._tcp]
+        NSCameraUsageDescription: Ambo attaches the photo you take to your message.
+        NSPhotoLibraryAddUsageDescription: Ambo saves the pictures and videos from your chats that you choose to save.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.geragaraza.ambo
+            CFBundleURLSchemes: [ambo]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UIApplicationSceneManifest:
+          UIApplicationSupportsMultipleScenes: false
+        # The home screen's Quick Actions: New Chat here, before the app first runs; the providers' items are set by
+        # the app from the Mac's models (app/QuickActions.swift, ../Sources/NewChatActions.swift: the type and symbol).
+        UIApplicationShortcutItems:
+          - UIApplicationShortcutItemType: com.geragaraza.ambo.new-chat
+            UIApplicationShortcutItemTitle: New Chat
+            UIApplicationShortcutItemIconSymbolName: square.and.pencil
+        # pairing.json is put into Documents by the agent (devicectl / simctl); nothing is shown in Files.
+        UIFileSharingEnabled: false
+    entitlements:
+      path: gen/Ambo.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.geragaraza.ambo]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.geragaraza.ambo
+        PRODUCT_NAME: Ambo
+        TARGETED_DEVICE_FAMILY: "1,2"
+        ASSETCATALOG_COMPILER_APPICON_NAME: Ambo
+    dependencies:
+      - target: AmboShare
+  AmboShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - share
+      - shared
+      - path: ../Sources/RemoteWire.swift
+      # The wire's frames carry the «/» list's entries (Slash.swift).
+      - path: ../Sources/Slash.swift
+      # Its own copy of the privacy manifest: it compiles shared/Vault.swift, which reads the app group's UserDefaults.
+      - path: privacy/PrivacyInfo.xcprivacy
+        buildPhase: resources
+    info:
+      path: gen/Share-Info.plist
+      properties:
+        CFBundleDisplayName: Ambo
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSLocalNetworkUsageDescription: Ambo finds Ambo on your Mac over your local network to show your chats and send your messages and files.
+        NSBonjourServices: [_ambo._tcp]
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsMovieWithMaxCount: 5
+              NSExtensionActivationSupportsFileWithMaxCount: 20
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsAttachmentsWithMaxCount: 20
+    entitlements:
+      path: gen/Share.entitlements
+      properties:
+        com.apple.security.application-groups: [group.com.geragaraza.ambo]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.geragaraza.ambo.share
+        PRODUCT_NAME: AmboShare
+        TARGETED_DEVICE_FAMILY: "1,2"
+        APPLICATION_EXTENSION_API_ONLY: YES
+  AmboUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - uitests
+    dependencies:
+      - target: Ambo
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.geragaraza.ambo.uitests
+        SWIFT_VERSION: "5.0"   # XCTest's own API is not yet annotated for Swift 6 isolation
+        TEST_TARGET_NAME: Ambo
+        TARGETED_DEVICE_FAMILY: "1,2"
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Ambo:
+    build:
+      targets:
+        Ambo: all
+        AmboUITests: [test]
+    test:
+      targets: [AmboUITests]

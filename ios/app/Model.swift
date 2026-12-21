@@ -1,0 +1,1152 @@
+// The phone's whole state, read from the Mac each time and kept nowhere (RemoteWire.swift, top): the chat list, the
+// open chat with its streaming answer and live line, the models in the user's order, and what the user is writing (a draft per
+// chat, kept on disk until the Mac has it: Outbox.swift). Talks to the Mac through MacSession; reconnects on its own while the app is in front.
+// What the user changes here (rename, pin, model) is shown at once and sent; the Mac's next list confirms it. Each
+// change goes on the window's UndoManager, so shake, three-finger swipe and ⌘Z take it back, as in Apple's apps.
+import Foundation
+import Network
+import Observation
+import UIKit
+
+/// A file's copy in the app's outbox, deleted once sent. Kept by its place in that folder: the app's container moves with
+/// an update, and a whole path then names nothing.
+struct Attachment: Identifiable, Equatable, Codable {
+    var id = UUID()
+    let slot: String
+    let name: String
+    var url: URL { Outbox.folder.appendingPathComponent(slot, isDirectory: true).appendingPathComponent(name) }
+
+    init(url: URL) {
+        slot = url.deletingLastPathComponent().lastPathComponent
+        name = url.lastPathComponent
+    }
+}
+
+struct Draft: Equatable, Codable {
+    var text = ""
+    /// The quotes already placed, each with what was typed before it; `text` is what follows the last one. Any number, as on the Mac.
+    var quotes: [Quoted] = []
+    var attachments: [Attachment] = []
+
+    init(text: String = "") { self.text = text }
+
+    private enum Keys: String, CodingKey { case text, quotes, attachments, quote }
+    /// A draft kept by the build before several quotes has its one under `quote`; read by hand, or one missing key threw
+    /// away every unsent message with its files (Outbox.load).
+    init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: Keys.self)
+        text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+        attachments = try c.decodeIfPresent([Attachment].self, forKey: .attachments) ?? []
+        quotes = try c.decodeIfPresent([Quoted].self, forKey: .quotes)
+            ?? (try c.decodeIfPresent(String.self, forKey: .quote)).map { [Quoted(above: "", quote: $0)] } ?? []
+    }
+    func encode(to e: Encoder) throws {
+        var c = e.container(keyedBy: Keys.self)
+        try c.encode(text, forKey: .text); try c.encode(quotes, forKey: .quotes); try c.encode(attachments, forKey: .attachments)
+    }
+
+    struct Quoted: Equatable, Codable, Identifiable {
+        var id = UUID()
+        var above: String
+        var quote: String
+    }
+
+    /// What is sent: every quote a Markdown block quote where the user placed it.
+    var whole: String {
+        QuoteText.markdown(quotes.flatMap { [QuoteText.Piece.text($0.above), .quote($0.quote)] } + [.text(text)])
+    }
+
+    /// A quote taken off: what was typed around it joins.
+    mutating func remove(quote id: UUID) {
+        guard let i = quotes.firstIndex(where: { $0.id == id }) else { return }
+        let above = quotes.remove(at: i).above
+        func join(_ b: String) -> String { [above, b].filter { !$0.isEmpty }.joined(separator: "\n") }
+        if i < quotes.count { quotes[i].above = join(quotes[i].above) } else { text = join(text) }
+    }
+    var isEmpty: Bool { quotes.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
+}
+
+/// The chat shown now, as the Mac's last `chat` frame and the live frames after it say.
+struct OpenChat: Equatable {
+    var id: UUID
+    var title: String
+    var model: String
+    var effort: String
+    var modelName = ""
+    var provider = ""
+    var pinned = false
+    var messages: [RemoteMessage] = []
+    /// The model's work between the messages (the Mac's runs), each after the message it follows.
+    var runs: [RemoteRun] = []
+    var streaming: String?
+    var line: String?
+    var busy = false
+    var limits: String?
+    var loaded = false
+    /// The live line's action words (Turn Off, Continue), pressed as the Mac's links (`statusAction`).
+    var actions: [String] = []
+    /// Another provider's model may be chosen: only in a chat with nothing sent yet (ChatController.setModel).
+    var switchable = true
+    /// Its provider's own skills and commands as the Mac's «/» list offers them (Slash.swift); empty from an older Mac.
+    var commands: [SlashEntry] = []
+    /// Restart Session applies: the chat has a CLI process on the Mac (ChatController.restartSession); `tasks` are its
+    /// background tasks that would end with it. An older Mac sends neither: no Restart Session.
+    var restartable = false
+    var tasks = 0
+    /// His messages that wait on the Mac for the running reply to end (Follow-up behavior: Queue).
+    var queued: [String] = []
+}
+
+enum Route: Hashable, Codable {
+    case chat(UUID)
+    case new
+}
+
+@MainActor @Observable
+final class AmboModel {
+    private nonisolated enum Text {
+        static let notConnected = "Not connected to the Mac."
+        static let copied = "Copied"
+        static let lostFile = "A file is gone. Attach it again."
+        static let pastedText = "Pasted Text"
+        static let rename = "Rename"
+        // nosemgrep (interface text, not a secret)
+        static let pin = "Pin"
+        static let markUnread = "Mark as Unread"
+        static let markRead = "Mark as Read"
+        // nosemgrep (interface text, not a secret)
+        static let unpin = "Unpin"
+        static let delete = "Delete Chat"
+        static let recover = "Recover Chat"
+        static let wordsMoved = "That chat is not on the Mac any more. What you wrote is in New Chat."
+        static let notKept = "What you wrote could not be saved on this device. Keep Ambo open until it is sent."
+        static let badLink = "This pairing code can’t be used: it is damaged or points outside your network."
+        static let expiredLink = "This pairing code has expired. Make a new one in Ambo on your Mac."
+        static func noAnswer(_ new: String, back: String) -> String { "“\(new)” did not answer. Still paired with “\(back)”." }
+    }
+
+    var selection: Route? {
+        didSet { if selection != oldValue { selectionChanged() } }
+    }
+    /// What a Quick Action asked of the new chat (QuickActions.swift): the provider whose first model it starts on (nil:
+    /// New Chat's own model), counted so the same action twice still reaches an open New Chat. ChatScreen takes it.
+    struct NewChatAsk: Equatable {
+        /// An ask not taken yet. Apart from `provider`, since New Chat's own ask has none and must still be taken: it puts
+        /// an open New Chat back on the user's default model (New Chat over a New Antigravity Chat otherwise kept Gemini).
+        var pending = false
+        var provider: String?
+        var count = 0
+    }
+    private(set) var newChatAsk = NewChatAsk()
+    private(set) var phase: MacSession.Phase = .idle
+    private(set) var paired = Vault.payload != nil
+    /// Why the Mac does not let this device in, in its own words (the pairing revoked, the token gone, another version);
+    /// nil once it does. The screen then says so with the way to pair: it stood on «Connecting…» for ever (2026-12-17).
+    private(set) var refusal: String?
+    /// The refusal is the two versions, not the pairing.
+    private(set) var otherVersion = false
+    /// The certificate pin of the Mac paired now: whose an unsent message is (Outgoing.mac).
+    private(set) var macPin = Vault.payload?.pin
+    /// Attempts a new pairing has made with no answer.
+    @ObservationIgnored private var unanswered = 0
+    private(set) var macName = Vault.payload?.mac ?? ""
+    private(set) var models: [RemoteModel] = []
+    private(set) var defaultModel = ""
+    private(set) var defaultEffort = ""
+    /// The Mac's picker layout (RemoteWire: «provider» grouped, «list» one list); nil from an older Mac,
+    /// read as grouped in the order the models come.
+    private(set) var pickerLayout: String?
+    /// The Mac's folders for New Chat, its working folder first.
+    private(set) var folders: [RemoteFolder] = []
+    private(set) var chats: [RemoteChat] = []
+    /// Recently Deleted on the Mac, the last deleted first, and the Mac's line on how long it keeps a chat there.
+    private(set) var deleted: [RemoteChat] = []
+    private(set) var keepNote = ""
+    /// The list shows Recently Deleted, not the chats.
+    var showsDeleted = false { didSet { if showsDeleted != oldValue { hits = []; hitsQuery = "" } } }
+    /// What runs under the open chat (the Mac's list behind its live line, Helpers.swift): its helpers and background
+    /// commands, live; empty while it has none. `helpersChat` says whose list it is.
+    private(set) var helpers: [RemoteAgent] = []
+    private(set) var helpersChat: UUID?
+    private(set) var current: OpenChat?
+    private(set) var notice: String?
+    /// Every chat's unsent text and files, kept on disk (Outbox.swift).
+    var drafts: [Route: Draft] = [:] { didSet { if drafts != oldValue { keep() } } }
+    /// Messages the Mac has not said it has, oldest first: shown over their chat's field until it does.
+    private(set) var outgoing: [Outgoing] = [] { didSet { if outgoing != oldValue { keep() } } }
+    /// Files being read out of the photo library or a drop, by chat: Send waits for them, or the message went without its photo.
+    var loadingFiles: [Route: Int] = [:]
+    /// Both providers' limits as the Mac's usage detail has them; sent at once when asked and on every change after.
+    private(set) var usage: [RemoteLimits] = []
+    /// Tokens and dollars per period; nil until the Mac has read its logs.
+    private(set) var spend: [RemotePeriod]?
+    /// The query whose answer `hits` holds, and that answer; an answer to an older query is dropped.
+    private(set) var hitsQuery = ""
+    private(set) var hits: [RemoteHit] = []
+
+    @ObservationIgnored private let session = MacSession()
+    @ObservationIgnored private var retry: Task<Void, Never>?
+    @ObservationIgnored private var retryDelay: Double = 1
+    @ObservationIgnored private var active = false
+    @ObservationIgnored private let path = NWPathMonitor()
+    @ObservationIgnored private var noticeClear: Task<Void, Never>?
+    @ObservationIgnored private var searchTask: Task<Void, Never>?
+    @ObservationIgnored private var searchQuery = ""
+    /// Titles the user gave that the Mac has not echoed yet: shown over the list's older ones.
+    @ObservationIgnored private var renames: [UUID: String] = [:]
+    /// The Mac's files fetched for the chats' pictures and chips, by variant, version and path; the same file asked twice
+    /// at once is fetched once.
+    @ObservationIgnored private var fileTasks: [String: Task<URL, Error>] = [:]
+    /// The version of each variant and path last fetched, so an older one is deleted once a newer is here.
+    @ObservationIgnored private var fileVersions: [String: (stamp: String, url: URL)] = [:]
+    /// The phone's diagnostics on their way to the Mac (DiagUplink.swift).
+    @ObservationIgnored private let uplink = DiagUplink()
+    /// The chat asked for last (`open`) and when, until it is on screen: the diagnostics log times the way (open.sent,
+    /// open.frame, open.shown; then open.end from the feed, ChatScreen), so a slow chat on a phone leaves its figures
+    /// on the Mac.
+    @ObservationIgnored private var opening: (id: UUID, sent: Date, why: String)?
+    /// Steps and runs of work the user opened on this phone (the Mac keeps its own): kept while the app runs.
+    var openRuns: Set<UUID> = []
+    var openSteps: Set<UUID> = []
+
+    init() {
+        (drafts, outgoing) = Outbox.load()
+        // The list as last seen, until the Mac sends its own: a blank screen said nothing while it was out of reach.
+        chats = paired ? Vault.chats.map { RemoteChat(id: $0.id, title: $0.title, provider: "", model: "", modelName: "", effort: "", updated: $0.updated ?? .distantPast,
+                                                      preview: "", status: nil, pinned: false, draft: false, archived: false) } : []
+        Outbox.trouble = { [weak self] in self?.show(Text.notKept) }
+        session.onPhase = { [weak self] p in self?.phaseChanged(p) }
+        session.onFrame = { [weak self] f in self?.handle(f) }
+        // The agents' debugging commands (DebugTree.swift) are answered by this app.
+        #if DEBUG || PHONE_DEBUG
+        session.caps = ["debug"]
+        #endif
+        path.pathUpdateHandler = { [weak self] p in
+            let satisfied = p.status == .satisfied
+            Task { @MainActor in self?.networkChanged(satisfied: satisfied) }
+        }
+        path.start(queue: .main)
+        // Files fetched in an earlier run are not kept: the Mac has them, and a version on disk may be old.
+        try? FileManager.default.removeItem(at: Self.filesDir)
+    }
+
+    // MARK: - The Mac's files
+
+    nonisolated static var filesDir: URL {
+        FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Mac Files", isDirectory: true)
+    }
+
+    /// One of a chat's files here: its preview (a picture's, RemoteWire.previewPixels at most) or the file itself. A
+    /// file changed on the Mac has a new stamp, so it is fetched anew and the older copy deleted.
+    func file(_ f: RemoteFile, chat: UUID, preview: Bool) async throws -> URL {
+        let variant = (preview ? "p|" : "o|") + f.path
+        let key = variant + "|" + (f.stamp ?? "")
+        if let t = fileTasks[key] { return try await t.value }
+        // Fetched before and still on disk. Checked on disk, not taken from a finished task: iOS purges Caches while the
+        // app lives, and a kept task gave the deleted copy for the rest of the run (a broken picture and an
+        // empty Quick Look until a relaunch).
+        if let v = fileVersions[variant], v.stamp == (f.stamp ?? ""), FileManager.default.fileExists(atPath: v.url.path) {
+            return v.url
+        }
+        let dir = Self.filesDir
+        let session = session
+        let t = Task { @MainActor in
+            try await session.fetch(chat: chat, path: f.path, px: preview ? RemoteWire.previewPixels : nil, into: dir).url
+        }
+        fileTasks[key] = t
+        // Only while it runs: what it fetched is in fileVersions, checked on disk above.
+        defer { fileTasks[key] = nil }
+        let url = try await t.value
+        if let old = fileVersions[variant], old.stamp != (f.stamp ?? ""), old.url != url {
+            try? FileManager.default.removeItem(at: old.url.deletingLastPathComponent())
+        }
+        fileVersions[variant] = (f.stamp ?? "", url)
+        return url
+    }
+
+    /// The copy of that file and version fetched earlier in this run, when it is still on disk: what a picture is drawn
+    /// from while the Mac is not reached.
+    func fetched(_ f: RemoteFile, preview: Bool) -> URL? {
+        guard let stamp = f.stamp, let v = fileVersions[(preview ? "p|" : "o|") + f.path], v.stamp == stamp,
+              FileManager.default.fileExists(atPath: v.url.path) else { return nil }
+        return v.url
+    }
+
+    // MARK: - Life
+
+    func becameActive() {
+        active = true
+        takePairingFile()
+        takeShared()
+        if phase == .idle { retryDelay = 1; session.connect() }
+    }
+
+    func wentToBackground() {
+        active = false
+        retry?.cancel()
+        // The buffer to the file now: iOS may end a suspended app without a word, and the lines would be lost.
+        Diag.flush()
+        Outbox.save(drafts: drafts, outgoing: outgoing)
+        // iOS suspends the socket anyway; closed cleanly now, it is opened fresh on return. A message still going out is given
+        // the half minute iOS allows first; what does not make it goes on the next connection.
+        guard next != nil, phase == .live else { session.disconnect(); return }
+        var task = UIBackgroundTaskIdentifier.invalid
+        let end = { @MainActor [weak self] in
+            guard task != .invalid else { return }
+            if self?.active == false { self?.session.disconnect() }
+            UIApplication.shared.endBackgroundTask(task)
+            task = .invalid
+        }
+        task = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { end() } }
+        Task { [weak self] in
+            while let self, !self.active, self.phase == .live, self.next != nil { try? await Task.sleep(for: .milliseconds(300)) }
+            end()
+        }
+    }
+
+    @ObservationIgnored private var keeping: Task<Void, Never>?
+    /// The drafts and outgoing messages to disk, half a second after the last change.
+    private func keep() {
+        keeping?.cancel()
+        keeping = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(500))
+            guard !Task.isCancelled, let self else { return }
+            Outbox.save(drafts: self.drafts, outgoing: self.outgoing)
+        }
+    }
+
+    /// A home screen Quick Action: a new chat, on the item's provider. Nothing while no Mac is paired.
+    func quickAction(_ type: String) -> Bool {
+        guard paired, NewChatActions.isNewChat(type) else { return false }
+        newChatAsk = NewChatAsk(pending: true, provider: NewChatActions.provider(ofType: type), count: newChatAsk.count + 1)
+        newChat()
+        return true
+    }
+
+    /// New Chat pressed: a chat of its own, also when New Chat is on the screen already. The selection unchanged, the first
+    /// message's chat still being made was not let go, and the next message joined it and took the user there.
+    func newChat() {
+        newAsked = nil
+        selection = .new
+    }
+
+    /// The new chat took the provider asked (or the Mac offers none of its models any more).
+    func newChatAskTaken() { newChatAsk.pending = false; newChatAsk.provider = nil }
+
+    /// A pairing link waiting for the user's Pair: any web page or app can open an ambo:// link, so a link never pairs by itself
+    /// and only names the Mac it would pair with (a page could pair the phone with a stranger's
+    /// Mac). The QR code from the user's own Mac and pairing.json from the agent go through the same question or none.
+    var pairingAsk: PairingPayload?
+
+    func pair(link: URL) {
+        // Refused when damaged or when it names an address outside the person's networks (PairingPayload.nearby).
+        guard let p = PairingPayload(link: link) else { if link.host == "pair" { show(Text.badLink) }; return }
+        // The same code opened again: nothing to ask (pair(with:) keeps the token).
+        if Vault.token != nil, Vault.payload?.secret == p.secret { return }
+        // Asked and confirmed, an old code would drop the working Mac's link only to be refused by the Mac.
+        guard p.expires > Date() else { show(Text.expiredLink); return }
+        pairingAsk = p
+    }
+
+    func confirmPairing() {
+        guard let p = pairingAsk else { return }
+        pairingAsk = nil
+        pair(with: p)
+    }
+
+    private func pair(with p: PairingPayload) {
+        // The same code opened again (its QR scanned or its link tapped a second time): the Mac spent its secret on the
+        // token this phone already holds, so pairing anew would drop that token for a certain refusal, unpaired.
+        if Vault.token != nil, Vault.payload?.secret == p.secret { return }
+        // pairing.json comes this way without a link: the same rule for where the Mac may be.
+        guard p.nearby else { show(Text.badLink); return }
+        Vault.pair(with: p)
+        paired = true
+        refusal = nil
+        macPin = p.pin
+        actions = []
+        // Another Mac's: its figures and lists are not this one's.
+        if p.mac != macName { usage = []; spend = nil; Vault.chats = [] }
+        macName = p.mac
+        chats = []
+        deleted = []
+        showsDeleted = false
+        current = nil
+        selection = nil
+        session.disconnect()
+        retryDelay = 1
+        unanswered = 0
+        session.connect()
+    }
+
+    /// The new code came to nothing: the pairing before it is back, if there was one.
+    private func backToFormerMac(_ why: (String) -> String) -> Bool {
+        guard Vault.restore() else { return false }
+        macName = Vault.payload?.mac ?? ""
+        macPin = Vault.payload?.pin
+        show(why(macName))
+        return true
+    }
+
+    /// Forget This Mac: the device is as before its first pairing. What was not sent stays, for that Mac when it is paired again.
+    func forgetMac() {
+        session.disconnect()
+        Vault.forget()
+        paired = false
+        macPin = nil
+        actions = []
+        macName = ""
+        chats = []
+        deleted = []
+        showsDeleted = false
+        current = nil
+        selection = nil
+        usage = []
+        spend = nil
+        try? FileManager.default.removeItem(at: Self.filesDir)
+    }
+
+    /// pairing.json in Documents: put there by the agent (devicectl or simctl), read once and deleted.
+    private func takePairingFile() {
+        guard let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first else { return }
+        let file = docs.appendingPathComponent("pairing.json")
+        guard let d = try? Data(contentsOf: file) else { return }
+        try? FileManager.default.removeItem(at: file)
+        if let p = try? Frame.decoder.decode(PairingPayload.self, from: d) { pair(with: p) }
+    }
+
+    private func phaseChanged(_ p: MacSession.Phase) {
+        phase = p
+        if p == .live { refusal = nil; otherVersion = false; Vault.settle() }
+        Diag.log("mac.phase", ["phase": "\(p)"])
+        switch p {
+        case .live:
+            links += 1
+            retryDelay = 1
+            let session = session
+            uplink.live { session.send($0) }
+            if let c = current {
+                open(c.id, why: "reconnect")
+                // Opening it reads it: the user's own mark stands.
+                if heldUnread == c.id { mark(c.id, unread: true) }
+            }
+            repeatActions()
+            // One that waits for a message no longer on its way would wait for ever.
+            for i in outgoing.indices { if let a = outgoing[i].follows, !outgoing.contains(where: { $0.id == a }) { outgoing[i].follows = nil } }
+            if !searchQuery.isEmpty { sendSearch(searchQuery) }
+            // New Chat's line asks for its limits when it appears; asked before the Mac was reached (a Quick Action at a
+            // cold launch, Compose during a reconnect) the ask went nowhere, so it goes now.
+            if selection == .new { requestUsage(limitsOnly: true) }
+            pump()
+        case .idle:
+            uplink.lost()
+            pumping?.cancel()
+            pumping = nil
+            // The live line was the Mac's; with the Mac gone it says nothing true any more.
+            current?.busy = false
+            current?.line = nil
+            helpers = []
+            // A status seen before the link went is not known now.
+            for i in chats.indices where chats[i].status != nil { chats[i].status = nil }
+            // A new pairing whose Mac never answers (about half a minute): the one before it, or the phone stood between two Macs.
+            if active, paired, Vault.token == nil {
+                unanswered += 1
+                let new = macName
+                if unanswered >= 3 { _ = backToFormerMac { Text.noAnswer(new, back: $0) } }
+            }
+            scheduleRetry()
+        case .connecting:
+            break
+        }
+    }
+
+    private func scheduleRetry() {
+        retry?.cancel()
+        guard active, paired else { return }
+        let delay = retryDelay
+        retryDelay = min(retryDelay * 2, 15)
+        retry = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(delay))
+            guard !Task.isCancelled, let self, self.active, self.phase == .idle else { return }
+            self.session.connect()
+        }
+    }
+
+    private func networkChanged(satisfied: Bool) {
+        guard active, paired, satisfied, phase == .idle else { return }
+        retry?.cancel()
+        retryDelay = 1
+        session.connect()
+    }
+
+    // MARK: - Frames
+
+    private func handle(_ f: Frame) {
+        switch f.t {
+        case .welcome:
+            if let m = f.mac { macName = m }
+            models = f.models ?? []
+            defaultModel = f.model ?? models.first?.id ?? ""
+            defaultEffort = f.effort ?? ""
+            QuickActions.publish(models)
+            pickerLayout = f.pickerLayout
+            folders = f.folders ?? []
+        case .chats:
+            var list = f.chats ?? []
+            for (id, t) in renames {
+                guard let i = list.firstIndex(where: { $0.id == id }) else { renames[id] = nil; continue }
+                if list[i].title == t { renames[id] = nil } else { list[i].title = t }
+            }
+            chats = list
+            deleted = f.deleted ?? []
+            keepNote = f.keepNote ?? ""
+            Vault.chats = chats.filter { !$0.draft }.map { Vault.CachedChat(id: $0.id, title: $0.title, updated: $0.updated) }
+            // A turn that ends while its chat is on this screen is read here: the Mac cannot know what the screen shows.
+            if active, case .chat(let id)? = selection, id != heldUnread, let i = chats.firstIndex(where: { $0.id == id }), chats[i].unread == true {
+                chats[i].unread = nil
+                mark(id, unread: false)
+            }
+            // The open chat's title and pin follow the list (a rename on the Mac shows here at once).
+            if let c = current, let row = chat(c.id) {
+                current?.title = row.title
+                current?.pinned = row.pinned
+            }
+        case .helpers:
+            guard let id = f.chat, id == current?.id else { return }
+            helpersChat = id
+            helpers = f.agents ?? []
+        case .chat:
+            guard let id = f.chat, id == current?.id else { return }
+            var c = OpenChat(id: id, title: renames[id] ?? f.title ?? current?.title ?? "", model: f.model ?? "", effort: f.effort ?? "")
+            c.modelName = f.modelName ?? ""
+            c.provider = f.provider ?? ""
+            c.pinned = f.pinned ?? false
+            c.messages = f.messages ?? []
+            c.runs = f.runs ?? []
+            c.streaming = f.streaming
+            c.line = f.line
+            c.busy = f.busy ?? false
+            c.limits = f.limits
+            c.actions = f.actions ?? []
+            c.switchable = f.switchable ?? (f.messages ?? []).isEmpty
+            c.restartable = f.restartable ?? false
+            c.tasks = f.tasks ?? 0
+            c.queued = f.queued ?? []
+            c.commands = f.commands ?? []
+            c.loaded = true
+            current = c
+            if let o = opening, o.id == id {
+                opening = nil
+                Diag.log("open.frame", ["chat": id.uuidString, "why": o.why, "ms": Diag.ms(Date().timeIntervalSince(o.sent)),
+                                        "messages": c.messages.count, "runs": c.runs.count])
+                // The frame SwiftUI draws from this change is committed before the run loop next waits.
+                Diag.afterCommit {
+                    Diag.log("open.shown", ["chat": id.uuidString, "why": o.why, "ms": Diag.ms(Date().timeIntervalSince(o.sent))])
+                }
+            }
+        case .delta:
+            guard let id = f.chat, id == current?.id, let t = f.text else { return }
+            let soFar = current?.streaming ?? ""   // read apart: reading inside the write is an exclusivity trap
+            current?.streaming = soFar + t
+        case .line:
+            guard let id = f.chat, id == current?.id else { return }
+            current?.line = f.line
+            current?.busy = f.busy ?? false
+            if let l = f.limits { current?.limits = l }
+            current?.actions = f.actions ?? []
+            if let s = f.switchable { current?.switchable = s }
+            current?.restartable = f.restartable ?? false
+            current?.tasks = f.tasks ?? 0
+        case .created:
+            guard let id = f.chat else { return }
+            // What was sent after its first message belongs to this chat: a second message made a chat of its own.
+            guard let asked = f.req ?? newAsked else { return }
+            for i in outgoing.indices where outgoing[i].follows == asked { outgoing[i].route = .chat(id); outgoing[i].follows = nil }
+            pump()
+            // Only a user still on that New Chat is taken there, with the words in its field: one who went on to another chat stays.
+            guard selection == .new, asked == newAsked else { return }
+            if let d = drafts.removeValue(forKey: .new) { drafts[.chat(id)] = d }
+            newAsked = nil
+            current = OpenChat(id: id, title: "", model: "", effort: "")
+            selection = .chat(id)
+            send(open: id, why: "created")
+        case .error:
+            // An upload's error is its sender's to show (MacSession hands it to the waiting upload).
+            if phase != .live, f.upload == nil, f.req == nil, let why = f.text {
+                Diag.log("mac.refused", ["why": why, "keychain": Int(Vault.tokenStatus)])
+                // A code that did not work leaves the pairing there was: back to it, the reason shown as any notice.
+                if Vault.token == nil, backToFormerMac({ _ in why }) {
+                    session.disconnect()
+                    session.connect()
+                } else {
+                    refusal = why
+                    otherVersion = f.v != nil
+                }
+                return
+            }
+            if let r = f.req, refused(r, f.text) {
+                // A refusal that names the chat: it is gone, and a draft of it could not be reached.
+                if let id = f.chat { chatGone(id, f.text) }
+                return
+            }
+            if f.req == nil, let id = f.chat, id == current?.id, chat(id) == nil { chatGone(id, f.text); return }
+            if f.upload == nil { show(f.text ?? "") }
+        case .sent:
+            if let r = f.req { arrived(r) }
+        case .copied:
+            if let t = f.text { UIPasteboard.general.string = t; Haptic.done(); show(Text.copied) }
+        case .limits:
+            usage = f.usage ?? []
+        case .spend:
+            spend = f.periods
+        case .found:
+            guard f.text == searchQuery else { return }
+            hitsQuery = searchQuery
+            hits = f.hits ?? []
+        case .debug:
+            // An agent on the Mac asks for this app's interface tree or window picture (DebugTree.swift).
+            #if DEBUG || PHONE_DEBUG
+            session.send(PhoneDebug.answer(f))
+            #endif
+        case .diagged:
+            let session = session
+            if let r = f.req { uplink.answered(r) { session.send($0) } }
+        default:
+            break
+        }
+    }
+
+    /// A short word under the composer (a saved picture, a file the Mac could not send).
+    func say(_ text: String) { show(text) }
+
+    private func show(_ text: String) {
+        guard !text.isEmpty else { return }
+        notice = text
+        noticeClear?.cancel()
+        noticeClear = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(6))
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
+        }
+    }
+
+    // MARK: - Commands
+
+    private func selectionChanged() {
+        // A Quick Action's ask belongs to the New Chat it opened: once the user leaves it untaken (the Mac's models not in
+        // yet), it must not take over a New Chat the user opens later by hand.
+        if selection != .new, newChatAsk.pending { newChatAskTaken() }
+        if selection != .new { newAsked = nil }
+        heldUnread = nil
+        // A sound of the chat left behind stops, as on leaving the app (Audio.swift).
+        let shown: UUID? = if case .chat(let id)? = selection { id } else { nil }
+        PhoneAudio.shared.left(for: shown)
+        guard case .chat(let id)? = selection else {
+            if selection == nil { current = nil }
+            return
+        }
+        guard current?.id != id else { return }
+        let row = chat(id)
+        var c = OpenChat(id: id, title: row?.title ?? "", model: row?.model ?? "", effort: row?.effort ?? "")
+        c.modelName = row?.modelName ?? ""
+        c.provider = row?.provider ?? ""
+        c.pinned = row?.pinned ?? false
+        current = c
+        open(id, why: "select")
+    }
+
+    private func open(_ id: UUID, why: String) { send(open: id, why: why) }
+
+    private func send(open id: UUID, why: String) {
+        var f = Frame(.open)
+        f.chat = id
+        session.send(f)
+        // And its helpers, live, for as long as it is open (an older Mac drops the request: no list then).
+        if helpersChat != id { helpers = []; helpersChat = nil }
+        var h = Frame(.helpers)
+        h.chat = id
+        session.send(h)
+        guard phase == .live else { return }   // not sent: the reconnect opens it again
+        opening = (id, Date(), why)
+        Diag.log("open.sent", ["chat": id.uuidString, "why": why])
+    }
+
+    // MARK: - Chat actions (the Mac's sidebar menu and the chat's title menu)
+
+    func chat(_ id: UUID) -> RemoteChat? { chats.first { $0.id == id } ?? deleted.first { $0.id == id } }
+
+    /// The Mac answers now; else the word that it does not. Nothing of the chats changes without it: a change made on the phone
+    /// alone looked done and went back on the next connection, a confirmed Delete among them.
+    @discardableResult private func reached() -> Bool {
+        if phase == .live { return true }
+        show(Text.notConnected)
+        return false
+    }
+
+    /// What was changed on the Mac from here and it has not been seen to receive: a link that had died unnoticed (up to half a
+    /// minute) took a Stop or a Delete with it, and the chat came back. Sent again on the next connection, each safe to hear twice.
+    private struct Action { let id = UUID(); let frame: Frame; let made = Date() }
+    @ObservationIgnored private var actions: [Action] = []
+
+    private func act(_ f: Frame) {
+        let a = Action(frame: f)
+        actions.append(a)
+        session.send(f)
+        session.confirm { [weak self] in self?.actions.removeAll { $0.id == a.id } }
+    }
+
+    private func repeatActions() {
+        let lost = actions
+        actions = []
+        for a in lost {
+            // Meant for what ran then: later it would stop another turn, or press another line.
+            if [.stop, .statusAction].contains(a.frame.t), Date().timeIntervalSince(a.made) > 45 { show(Text.notConnected); continue }
+            act(a.frame)
+        }
+    }
+
+    /// The chat the user marked unread while it is on the screen: it stays so until the user leaves it (the Mac's Unread.heldByHand).
+    @ObservationIgnored private var heldUnread: UUID?
+
+    private func mark(_ id: UUID, unread: Bool) {
+        var f = Frame(.unread)
+        f.chat = id
+        f.on = unread
+        act(f)
+    }
+
+    /// Not on the Mac any more: its screen would wait for ever, and what was written there goes where it can be found.
+    private func chatGone(_ id: UUID, _ why: String?) {
+        let d = drafts.removeValue(forKey: .chat(id)) ?? Draft()
+        if !d.isEmpty { putBack(d, into: .new) }
+        if selection == .chat(id) { selection = d.isEmpty ? nil : .new }
+        show(d.isEmpty ? why ?? "" : Text.wordsMoved)
+    }
+
+    func rename(_ id: UUID, to title: String, undo: UndoManager?) {
+        guard reached() else { return }
+        let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        let old = chat(id)?.title ?? (current?.id == id ? current?.title : nil) ?? ""
+        guard !t.isEmpty, t != old else { return }
+        renames[id] = t
+        if let i = chats.firstIndex(where: { $0.id == id }) { chats[i].title = t }
+        if current?.id == id { current?.title = t }
+        var f = Frame(.rename)
+        f.chat = id
+        f.title = t
+        act(f)
+        undo?.registerUndo(withTarget: self) { m in MainActor.assumeIsolated { m.rename(id, to: old, undo: undo) } }
+        undo?.setActionName(Text.rename)
+    }
+
+    func setPinned(_ id: UUID, _ on: Bool, undo: UndoManager?) {
+        guard reached() else { return }
+        if let i = chats.firstIndex(where: { $0.id == id }) { chats[i].pinned = on }
+        if current?.id == id { current?.pinned = on }
+        var f = Frame(.pin)
+        f.chat = id
+        f.on = on
+        act(f)
+        undo?.registerUndo(withTarget: self) { m in MainActor.assumeIsolated { m.setPinned(id, !on, undo: undo) } }
+        undo?.setActionName(on ? Text.pin : Text.unpin)
+    }
+
+    /// Mail's Mark as Unread / Mark as Read: the dot in the list at once, the Mac told (it keeps the mark for both).
+    func setUnread(_ id: UUID, _ on: Bool, undo: UndoManager?) {
+        guard reached() else { return }
+        if let i = chats.firstIndex(where: { $0.id == id }) { chats[i].unread = on ? true : nil }
+        if selection == .chat(id) { heldUnread = on ? id : nil }
+        mark(id, unread: on)
+        undo?.registerUndo(withTarget: self) { m in MainActor.assumeIsolated { m.setUnread(id, !on, undo: undo) } }
+        undo?.setActionName(on ? Text.markUnread : Text.markRead)
+    }
+
+    /// Into Recently Deleted on the Mac, at once (the list asks first only when the chat works); undone by a shake.
+    func delete(_ id: UUID, undo: UndoManager?) {
+        guard reached(), let i = chats.firstIndex(where: { $0.id == id }) else { return }
+        // Still on its way there, a message would bring the chat back with the agent at work: it waits in the chat's field.
+        for o in outgoing where o.route == .chat(id) && canTakeBack(o) { takeBack(o) }
+        var c = chats.remove(at: i)
+        c.deleted = ""; c.status = nil; c.unread = nil
+        deleted.insert(c, at: 0)
+        if selection == .chat(id) { selection = nil }
+        tell(.delete, id)
+        undo?.registerUndo(withTarget: self) { m in MainActor.assumeIsolated { m.recover(id, undo: undo) } }
+        undo?.setActionName(undo?.isUndoing == true ? Text.recover : Text.delete)
+    }
+
+    /// Back in the list; an open chat stays open.
+    func recover(_ id: UUID, undo: UndoManager?) {
+        guard reached() else { return }
+        restoreShown(id)
+        tell(.recover, id)
+        undo?.registerUndo(withTarget: self) { m in MainActor.assumeIsolated { if m.chat(id)?.status == nil { m.delete(id, undo: undo) } } }   // written to since, it works: not cut
+        undo?.setActionName(undo?.isUndoing == true ? Text.delete : Text.recover)
+    }
+
+    /// The chat shown among the chats at once, not when the Mac's list comes; the list goes with it when it is open.
+    private func restoreShown(_ id: UUID) {
+        guard let i = deleted.firstIndex(where: { $0.id == id }) else { return }
+        var c = deleted.remove(at: i)
+        c.deleted = nil
+        chats.insert(c, at: chats.firstIndex { !$0.pinned && $0.updated < c.updated } ?? chats.endIndex)
+        if selection == .chat(id) { showsDeleted = false }
+    }
+
+    /// For good, after the user's answer to the question.
+    func erase(_ ids: [UUID]) {
+        guard reached() else { return }
+        deleted.removeAll { ids.contains($0.id) }
+        if case .chat(let open) = selection, ids.contains(open) { selection = nil }
+        for id in ids { tell(.erase, id) }
+    }
+
+    private func tell(_ kind: Frame.Kind, _ id: UUID) {
+        var f = Frame(kind)
+        f.chat = id
+        act(f)
+    }
+
+    /// Another model or effort for a chat; another provider only while it has no message (the Mac refuses otherwise).
+    /// The live line's action at `index`, as a click on the Mac's link does (Turn Off, Continue).
+    func statusAction(_ id: UUID, index: Int, words: String? = nil) {
+        guard reached() else { return }
+        var f = Frame(.statusAction)
+        f.chat = id
+        f.index = index
+        // Its words too: a Mac that reads them presses that action even if the line changed since (RemoteServer).
+        f.text = words
+        act(f)
+    }
+
+    func setModel(_ id: UUID, model m: String? = nil, effort e: String? = nil) {
+        guard reached() else { return }
+        var f = Frame(.setModel)
+        f.chat = id
+        f.model = m
+        f.effort = e
+        // Changed on a copy and put back whole: reading `current` on the right of an assignment to one of its fields
+        // is a second access to it during the first (an exclusivity crash).
+        if var c = current, c.id == id {
+            if let m {
+                let info = model(m)
+                c.model = m
+                if let p = info?.provider { c.provider = p }
+                c.modelName = info?.name ?? c.modelName
+                c.effort = Self.effort(c.effort, for: info, fallback: defaultEffort)
+            }
+            if let e { c.effort = e }
+            current = c
+        }
+        act(f)
+    }
+
+    /// Copy Chat with Steps (`work`) or Copy Chat: the Mac makes the Markdown, the phone's pasteboard gets it.
+    func copy(_ id: UUID, work: Bool) {
+        guard reached() else { return }
+        var f = Frame(.copy)
+        f.chat = id
+        f.work = work
+        session.send(f)
+    }
+
+    /// `limitsOnly`: the limits without the periods' tokens and dollars (a new chat's line under its title).
+    func requestUsage(limitsOnly: Bool = false) {
+        var f = Frame(.usage)
+        if limitsOnly { f.text = "limits" }
+        session.send(f)
+    }
+
+    /// The full text of every chat, on the Mac; asked a moment after the user stops typing.
+    func search(_ query: String) {
+        let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
+        searchTask?.cancel()
+        searchQuery = q
+        guard !q.isEmpty else { hits = []; hitsQuery = ""; return }
+        searchTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            self?.sendSearch(q)
+        }
+    }
+
+    private func sendSearch(_ q: String) {
+        var f = Frame(.search)
+        f.text = q
+        f.on = showsDeleted ? true : nil
+        session.send(f)
+    }
+
+    func stop() {
+        guard let c = current, reached() else { return }
+        var f = Frame(.stop)
+        f.chat = c.id
+        act(f)
+    }
+
+    /// Counts the user's sends, so the transcript goes to its end the moment the user sends (ChatScreen), not when the Mac's echo of
+    /// the user's message arrives, which can come after the user has already scrolled up to read.
+    private(set) var sends = 0
+
+    /// Sends the route's draft: it leaves the field at once and stands over it until the Mac says it has it (Outbox.swift).
+    func send(_ route: Route, model: String = "", effort: String = "", folder: String? = nil) {
+        guard let d = drafts[route], !d.isEmpty, (loadingFiles[route] ?? 0) == 0 else { return }
+        let o = Outgoing(id: UUID(), route: route, draft: d, model: model, effort: effort, folder: folder, mac: macPin, follows: route == .new ? newAsked : nil)
+        outgoing.append(o)
+        if route == .new, newAsked == nil { newAsked = o.id }
+        drafts[route] = nil
+        sends += 1
+        // Written to, a chat in Recently Deleted is back: the Mac does it as the message comes, shown here at once.
+        if case .chat(let id) = route { restoreShown(id) }
+        pump()
+    }
+
+    /// The first message of the New Chat on the screen: the chat the Mac makes of it takes the user there (`created`). nil again when
+    /// the user leaves the screen.
+    @ObservationIgnored private var newAsked: UUID?
+
+    func outgoing(in route: Route) -> [Outgoing] { outgoing.filter { $0.route == route } }
+
+    func isForThisMac(_ o: Outgoing) -> Bool { o.mac == nil || o.mac == macPin }
+
+    /// Edit: not once the Mac may have it, or the agent acts on both the first and the edited one.
+    func canTakeBack(_ o: Outgoing) -> Bool { o.transmitted != true || !isForThisMac(o) }
+
+    /// The one to go now: this Mac's, and not waiting for its chat to be made.
+    private var next: Outgoing? { outgoing.first { isForThisMac($0) && $0.follows == nil } }
+
+    /// The message going now, and how many of its files the Mac has: (2 of 5).
+    private(set) var uploaded: (id: UUID, done: Int)?
+    @ObservationIgnored private var pumping: Task<Void, Never>?
+    @ObservationIgnored private var answers: [UUID: CheckedContinuation<Void, Never>] = [:]
+
+    /// One message at a time, in the order they were sent: its files, then itself, then the Mac's word that it has it.
+    private func pump() {
+        guard pumping == nil, phase == .live, next != nil else { return }
+        pumping = Task { [weak self] in
+            while let self, !Task.isCancelled, self.phase == .live, let next = self.next {
+                await self.deliver(next)
+            }
+            if !Task.isCancelled { self?.pumping = nil }
+        }
+    }
+
+    /// Counts the links that went live: an upload lives on the Mac as long as its link (RemoteServer.arrived).
+    @ObservationIgnored private var links = 0
+    /// The files the Mac has of the message asked again, on this link: asked again after 20 s without an answer, it went
+    /// with every file uploaded anew each time, and the Mac kept each copy.
+    @ObservationIgnored private var uploadedOnLink: (id: UUID, link: Int, ids: [UUID])?
+
+    private func deliver(_ o: Outgoing) async {
+        let d = o.draft
+        var ids: [UUID] = []
+        uploaded = d.attachments.isEmpty ? nil : (o.id, 0)
+        defer { uploaded = nil }
+        if let u = uploadedOnLink, u.id == o.id, u.link == links, u.ids.count == d.attachments.count { ids = u.ids }
+        for a in d.attachments where ids.count < d.attachments.count {
+            guard FileManager.default.fileExists(atPath: a.url.path) else { _ = refused(o.id, Text.lostFile); return }
+            do { ids.append(try await session.upload(a.url, name: a.name)) } catch {
+                // The link went: it stays, and goes on the next one. The Mac could not take the file: back to the field.
+                if phase == .live, !Task.isCancelled { _ = refused(o.id, error.localizedDescription) }
+                return
+            }
+            uploaded = (o.id, ids.count)
+            guard outgoing.contains(where: { $0.id == o.id }) else { return }   // taken back meanwhile
+        }
+        guard phase == .live, !Task.isCancelled else { return }
+        var f: Frame
+        switch o.route {
+        case .chat(let id):
+            f = Frame(.send)
+            f.chat = id
+        case .new:
+            f = Frame(.new)
+            f.model = model(o.model) != nil ? o.model : defaultModel
+            f.effort = o.model.isEmpty ? defaultEffort : o.effort   // none from the Share sheet
+            f.folder = o.folder
+        }
+        f.text = d.whole.trimmingCharacters(in: .whitespacesAndNewlines)
+        f.uploads = ids
+        f.req = o.id
+        uploadedOnLink = (o.id, links, ids)
+        guard let i = outgoing.firstIndex(where: { $0.id == o.id }) else { return }
+        outgoing[i].transmitted = true
+        session.send(f)
+        Outbox.save(drafts: drafts, outgoing: outgoing)
+        // The answer, or the link's end; a Mac that says nothing for 20 s is asked again (it takes an id once).
+        let waiting = Task { try? await Task.sleep(for: .seconds(20)); if !Task.isCancelled { self.answered(o.id) } }
+        await withTaskCancellationHandler {
+            await withCheckedContinuation { c in
+                if Task.isCancelled { c.resume() } else { answers[o.id] = c }
+            }
+        } onCancel: { Task { @MainActor in self.answered(o.id) } }
+        waiting.cancel()
+    }
+
+    private func answered(_ id: UUID) { answers.removeValue(forKey: id)?.resume() }
+
+    /// The Mac has it: its files here go.
+    private func arrived(_ id: UUID) {
+        if let i = outgoing.firstIndex(where: { $0.id == id }) {
+            let had = outgoing.remove(at: i)
+            // On disk before its files go, not in half a second: iOS ending the app between the two brought it back as unsent.
+            Outbox.save(drafts: drafts, outgoing: outgoing)
+            for a in had.draft.attachments { try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent()) }
+        }
+        answered(id)
+    }
+
+    /// The Mac refused it, or its × took it back: into its field again, before anything typed since. False when it is not one of these.
+    @discardableResult private func refused(_ id: UUID, _ why: String?) -> Bool {
+        guard let i = outgoing.firstIndex(where: { $0.id == id }) else { return false }
+        let o = outgoing.remove(at: i)
+        if let why, !why.isEmpty { show(why) }
+        // The next message of that New Chat is its first one now.
+        let after = outgoing.indices.filter { outgoing[$0].follows == id }
+        for j in after { outgoing[j].follows = j == after[0] ? nil : outgoing[after[0]].id }
+        if newAsked == id { newAsked = after.first.map { outgoing[$0].id } }
+        answered(id)
+        putBack(o.draft, into: o.route)
+        return true
+    }
+
+    /// Words into a field again, before anything typed since.
+    private func putBack(_ d: Draft, into route: Route) {
+        guard var now = drafts[route], !now.isEmpty else { drafts[route] = d; return }
+        // In front of what is there now: its last words go before the first quote typed since, or before the text.
+        func join(_ b: String) -> String { [d.text, b].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+        if now.quotes.isEmpty { now.text = join(now.text) } else { now.quotes[0].above = join(now.quotes[0].above) }
+        now.quotes = d.quotes + now.quotes
+        now.attachments = d.attachments + now.attachments
+        drafts[route] = now
+    }
+
+    func takeBack(_ o: Outgoing) {
+        guard let now = outgoing.first(where: { $0.id == o.id }), canTakeBack(now) else { return }
+        refused(o.id, nil)
+    }
+
+    /// What the user types. A paste longer than the Mac's limit (9 876 characters, ComposerText.longText) becomes a
+    /// «Pasted Text <date>.txt» file, as on the Mac: megabytes in a text field stall the phone for minutes (measured
+    /// by monkey-ios: a 1.5 MB paste, the main thread at 100 % for 3 minutes, 2.7 GB).
+    func setText(_ new: String, in route: Route) {
+        drafts[route, default: Draft()].text = filed(new, over: drafts[route]?.text ?? "", in: route)
+    }
+
+    /// The text before a quote already placed.
+    func setAbove(_ new: String, quote id: UUID, in route: Route) {
+        func at() -> Int? { drafts[route]?.quotes.firstIndex { $0.id == id } }
+        guard let i = at() else { return }
+        let kept = filed(new, over: drafts[route]?.quotes[i].above ?? "", in: route)
+        drafts[route]?.quotes[i].above = kept
+    }
+
+    /// `new` as it stays in the field: a long paste in it goes to a file instead.
+    private func filed(_ new: String, over old: String, in route: Route) -> String {
+        guard new.count > old.count + Self.longText else { return new }
+        let prefix = zip(old, new).prefix { $0 == $1 }.count
+        let suffix = zip(old.dropFirst(prefix).reversed(), new.dropFirst(prefix).reversed()).prefix { $0 == $1 }.count
+        let start = new.index(new.startIndex, offsetBy: prefix)
+        let end = new.index(new.endIndex, offsetBy: -suffix)
+        let pasted = String(new[start..<end])
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        let url = Self.outboxSlot().appendingPathComponent("\(Text.pastedText) \(f.string(from: Date())).txt")
+        if (try? Data(pasted.utf8).write(to: url, options: .atomic)) != nil { attach([url], to: route) }
+        return String(new[..<start]) + String(new[end...])
+    }
+
+    private static let longText = 9_876
+
+    /// A quote after what is typed so far; the field is then empty for the answer to it.
+    func quote(_ text: String, in route: Route) {
+        let t = QuoteText.clean(text)
+        guard !t.isEmpty else { return }
+        var d = drafts[route] ?? Draft()
+        d.quotes.append(Draft.Quoted(above: d.text.trimmingCharacters(in: .whitespacesAndNewlines), quote: t))
+        d.text = ""
+        drafts[route] = d
+    }
+
+    // MARK: - Attachments
+
+    /// A new folder in the outbox for one file, so two files of the same name never meet.
+    nonisolated static func outboxSlot() -> URL {
+        let dir = Outbox.folder.appendingPathComponent(UUID().uuidString, isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
+
+    func attach(_ urls: [URL], to route: Route) {
+        for u in urls {
+            drafts[route, default: Draft()].attachments.append(Attachment(url: u))
+        }
+    }
+
+    func remove(_ a: Attachment, from route: Route) {
+        drafts[route]?.attachments.removeAll { $0.id == a.id }
+        try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent())
+    }
+
+    /// What the Share extension left for the app: not sent, its files and text land in that chat's field, and the chat opens;
+    /// sent out with no answer, it goes on as any message the Mac has not confirmed, under the same id.
+    private func takeShared() {
+        for item in ShareInbox.take() {
+            var files: [Attachment] = []
+            for f in item.files {
+                let slot = Self.outboxSlot().appendingPathComponent(f.lastPathComponent)
+                if (try? FileManager.default.moveItem(at: f, to: slot)) != nil { files.append(Attachment(url: slot)) }
+            }
+            if let slot = item.files.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: slot) }
+            let here = item.mac == nil || item.mac == macPin
+            if item.transmitted == true, let req = item.req {
+                guard !outgoing.contains(where: { $0.id == req }) else { continue }
+                var d = Draft(text: item.text)
+                d.attachments = files
+                let route: Route = item.chat.map { .chat($0) } ?? .new
+                outgoing.append(Outgoing(id: req, route: route, draft: d, model: "", effort: "", folder: nil, mac: item.mac, transmitted: true))
+                if here, route != .new { selection = route }
+                continue
+            }
+            // A chat of a Mac no longer paired is not here.
+            let route: Route = here ? item.chat.map { .chat($0) } ?? .new : .new
+            var d = drafts[route, default: Draft()]
+            if !item.text.isEmpty { d.text = d.text.isEmpty ? item.text : d.text + "\n" + item.text }
+            d.attachments += files
+            drafts[route] = d
+            selection = route
+        }
+        // Now, not in half a second: the share's own copy is gone.
+        Outbox.save(drafts: drafts, outgoing: outgoing)
+        pump()
+    }
+
+    // MARK: - Models
+
+    func model(_ id: String) -> RemoteModel? { models.first { $0.id == id } }
+
+    /// An effort the model takes: the same one, else the highest it has below it; "" for a model that takes none
+    /// (the Mac's Catalog.effort, so the two pickers agree).
+    static func effort(_ e: String, for m: RemoteModel?, fallback: String) -> String {
+        guard let m, let lowest = m.efforts.first else { return "" }
+        if m.efforts.contains(e) { return e }
+        let all = ["low", "medium", "high", "xhigh", "max"]
+        guard let rank = all.firstIndex(of: e) else { return m.efforts.contains(fallback) ? fallback : lowest }
+        return m.efforts.last { (all.firstIndex(of: $0) ?? 0) <= rank } ?? lowest
+    }
+
+    /// A provider as the Mac names it (UsageColors.swift, ProviderColors.name).
+    static func providerName(_ p: String) -> String {
+        switch p {
+        case "claude": "Claude"
+        case "gemini": "Antigravity"
+        case "codex": "Codex"
+        default: p.capitalized
+        }
+    }
+
+    static func effortName(_ e: String) -> String {
+        ["low": "Low", "medium": "Medium", "high": "High", "xhigh": "Extra High", "max": "Max"][e] ?? e.capitalized
+    }
+}

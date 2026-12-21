@@ -1,0 +1,35 @@
+#!/bin/zsh
+# A TEST copy of Ambo (stand-in engine) serving the phone protocol in a test machine, for the iOS app's simulator runs.
+#   Tests/remote-harness/serve start MACHINE PAYLOAD.json   boots MACHINE (lock token $VM_TOKEN), installs and starts the
+#        copy on port 47640, writes a fresh pairing payload (valid 10 minutes) to PAYLOAD.json; prints the machine's IP
+#   Tests/remote-harness/serve pair MACHINE PAYLOAD.json    a new payload from the running copy
+#   Tests/remote-harness/serve stop MACHINE                 quits the copy and stops the machine
+# The simulator reaches the machine at its IP (the payload's hosts list it first).
+set -e
+here=${0:A:h}; app=${here:h:h}
+cmd=$1 machine=$2 out=${3:-}
+token=${VM_TOKEN:-remote-serve}
+data=/tmp/ambo-rt
+bin="/Applications/Ambo\ Test.app/Contents/MacOS/Ambo"
+envs="AMBO_DATA_DIR=$data AMBO_OFFSCREEN=1 AMBO_REMOTE_PORT=47640"
+pair() {
+  for i in {1..30}; do
+    vm $machine sh "export $envs; $bin devices pair" > $out 2>/dev/null </dev/null && grep -q secret $out && return 0
+    sleep 1
+  done
+  return 1
+}
+case $cmd in
+  start)
+    (cd $app && TEST=1 ./build >/dev/null)
+    vm $machine boot $token | tail -1
+    vm $machine app "$app/Ambo Test.app" >/dev/null
+    vm $machine sh "rm -rf $data; mkdir -p $data/chats"
+    vm $machine sh "export $envs; $bin start" >/dev/null
+    pair; tart ip $machine ;;
+  pair) pair ;;
+  stop)
+    vm $machine sh "export $envs; $bin stop --force" >/dev/null 2>&1 || true
+    vm $machine stop ;;
+  *) sed -n 2,7p $0; exit 2 ;;
+esac

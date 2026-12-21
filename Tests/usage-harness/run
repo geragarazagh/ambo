@@ -1,0 +1,13 @@
+#!/bin/zsh
+# Builds and runs the usage and titles harness: limits parsing, the log reader (dedupe, appends, rewrites), prices,
+# the Haiku title cleanup, Copy Chat's Markdown, and (unless OFFLINE=1) the real logs against `aiusage` plus one real
+# title request. Usage: Tests/usage-harness/run [out-dir]
+set -e
+here=${0:A:h}
+app=${here:h:h}
+out=${1:-${TMPDIR:-/tmp}/ambo-usage-harness}
+mkdir -p "$out"
+swiftc -O -swift-version 6 -strict-concurrency=complete -warnings-as-errors -parse-as-library -target arm64-apple-macos27.0 \
+  "$app"/Sources/{Usage,UsagePopover,UsageWindow,UsageColors,TestShot,Prices,Diag,ChatTitler,ChatMarkdown,Engine,EngineEnvironment,ClaudeEngine,GeminiEngine,CodexEngine,CodexCLI,ComposerCatalog,NewChatActions,Models,WorkSteps,WorkingFolder,Store,RemoteWire,Slash,ProcessGroups,Processes,Compaction,ClaudeFiles,ComposerPicker}.swift "$here"/main.swift "$here"/Stubs.swift \
+  -o "$out/usage-harness"
+"$out/usage-harness" "$out"

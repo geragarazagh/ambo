@@ -1,0 +1,95 @@
+{
+ "fill": {
+  "linear-gradient": [
+   "gray:1,1",
+   "gray:0.925,1"
+  ],
+  "orientation": {
+   "start": {
+    "x": 0.5,
+    "y": 0
+   },
+   "stop": {
+    "x": 0.5,
+    "y": 1
+   }
+  },
+  "fill-specializations": [
+   {
+    "value": {
+     "linear-gradient": [
+      "gray:1,1",
+      "gray:0.925,1"
+     ],
+     "orientation": {
+      "start": {
+       "x": 0.5,
+       "y": 0
+      },
+      "stop": {
+       "x": 0.5,
+       "y": 1
+      }
+     }
+    }
+   },
+   {
+    "appearance": "dark",
+    "value": {
+     "linear-gradient": [
+      "gray:0.192,1",
+      "gray:0.078,1"
+     ],
+     "orientation": {
+      "start": {
+       "x": 0.5,
+       "y": 0
+      },
+      "stop": {
+       "x": 0.5,
+       "y": 1
+      }
+     }
+    }
+   }
+  ]
+ },
+ "groups": [
+  {
+   "layers": [
+    {
+     "name": "art",
+     "glass": false,
+     "image-name-specializations": [
+      {
+       "value": "light.png"
+      },
+      {
+       "appearance": "dark",
+       "value": "dark.png"
+      },
+      {
+       "appearance": "tinted",
+       "value": "tinted.png"
+      }
+     ]
+    }
+   ],
+   "shadow": {
+    "kind": "none",
+    "opacity": 0
+   },
+   "specular": false,
+   "translucency": {
+    "enabled": false,
+    "value": 0
+   }
+  }
+ ],
+ "supported-platforms": {
+  "circles": [
+   "watchOS"
+  ],
+  "squares": "shared"
+ }
+}

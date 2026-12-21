@@ -1,0 +1,604 @@
+// The chat side of a window: the transcript, the composer floating over its foot at the column's width (the transcript
+// scrolls under the glass; a bottom safe-area inset keeps its last line clear of it, and the scroll view's automatic
+// insets keep the toolbar's top inset with it). The live status («Working 0:42») is the transcript's own last line, as
+// «typing…» in a messenger, and the context used is the window's subtitle (no readout under the
+// composer; the main window's bar shows it under the chat's title). Files dropped anywhere on it become chips. The same pane serves the main window and a chat opened in a window of its own.
+// A click on the live line lists what runs under the chat (its helpers, its background commands: HelperList).
+import AppKit
+
+@MainActor final class ChatPane: NSViewController, ChatObserver, NSMenuItemValidation {
+    let transcript = TranscriptView(frame: .zero)
+    let composer = Composer(frame: .zero)
+    /// Hides what scrolls under the composer in the strip below it (BottomPocket).
+    private let pocket = BottomPocket()
+    /// Over the transcript's foot, above the composer, while the user reads back (JumpButton).
+    let jump = JumpButton()
+    /// The user's messages waiting for the running reply to end, right above the composer (FollowUp.swift).
+    let queue = QueueStrip()
+    /// The chat's title with its tokens and Claude's limits under it, for the window's bar (TitleBar.swift).
+    let titleView = ChatTitleView(frame: .zero)
+    private var helpersPopover: NSPopover?
+    private var helpersToken: NSObjectProtocol?
+    private(set) var controller: ChatController?
+    var chatID: UUID? { controller?.id }
+
+    private var lineupObserver: NSObjectProtocol?
+    private var storeObserver: NSObjectProtocol?
+
+    /// The transcript's own side margin, so the composer is exactly the column's width at every window width.
+    static let gutter: CGFloat = TranscriptView.sideMargin
+
+    override func loadView() {
+        let v = DropView()
+        v.onFiles = { [weak self] in
+            self?.composer.addFiles($0)
+        }
+        v.target = { [weak self] in self?.chatID }
+        v.onLateFiles = { [weak self] paths, chat in
+            guard let self, let chat, chat != self.chatID else { self?.composer.addFiles(paths); return }
+            // He has gone to another chat while the source wrote the file: it joins the draft it was dropped on.
+            Store.shared.update(chat) {
+                var d = $0.draft ?? ChatDraft(text: "", attachments: [])
+                d.attachments += paths.filter { !d.attachments.contains($0) }
+                $0.draft = d
+            }
+        }
+        view = v
+        transcript.translatesAutoresizingMaskIntoConstraints = false
+        pocket.translatesAutoresizingMaskIntoConstraints = false
+        for s in [transcript, pocket, composer, queue, jump] as [NSView] { v.addSubview(s) }
+        queue.isHidden = true
+        queue.onRemove = { [weak self] qid in self?.removeQueued(qid) }
+        queue.onEdit = { [weak self] qid in self?.editQueued(qid) }
+        composer.folder = { [weak self] in
+            guard let c = self?.controller, let chat = c.chat else { return nil }
+            return (chat.runFolder, !c.working)
+        }
+        composer.onFolder = { [weak self] in self?.controller?.moveTo(folder: $0) }
+        jump.target = self
+        jump.action = #selector(jumpToBottom(_:))
+        transcript.onAwayChange = { [weak self] away in self?.jump.show(away) }
+
+        transcript.onQuote = { [weak self] q in
+            self?.composer.insertQuote(q)
+        }
+        transcript.onPreview = { paths, i in QuickLook.shared.show(paths, at: i) }
+        transcript.folder = { [weak self] in self?.controller?.chat?.runFolder ?? WorkingFolder.current }
+        transcript.onStatusAction = { [weak self] index in self?.controller?.statusAction(index) }
+        transcript.modelName = { Catalog.info($0, provider: .claude).name }
+        transcript.onStatusLine = { [weak self] view, rect in self?.showHelpers(relativeTo: rect, of: view) }
+        // An open «Started a helper» step says what the helper does now while it runs (Helpers.swift).
+        transcript.helperNow = { [weak self] step in
+            guard let id = self?.chatID else { return nil }
+            return Helpers.shared.stepNow(step, in: id)
+        }
+        helpersToken = NotificationCenter.default.addObserver(forName: Helpers.changed, object: nil, queue: nil) { [weak self] n in
+            let chat = n.userInfo?["chat"] as? UUID
+            MainActor.assumeIsolated {
+                guard let self, let id = self.chatID, chat == id else { return }
+                self.transcript.refreshHelperSteps()
+            }
+        }
+        // The user's message sent from anywhere in the chat takes the user to the end, as Messages and Telegram do, and the answer is
+        // followed from there (sent while reading back, the view stayed where it was).
+        composer.onSend = { [weak self] text, files, quote in
+            guard let self, let c = self.controller else { return }
+            c.send(text: text, attachments: files, quote: quote)
+            self.transcript.scrollToEnd()
+        }
+        composer.onStop = { [weak self] in self?.controller?.stop() }
+        composer.onModel = { [weak self] in self?.controller?.setModel($0) }
+        composer.onEffort = { [weak self] in self?.controller?.setEffort($0) }
+        composer.onDraftChange = { [weak self] in self?.draftChanged() }
+        // Settings ▸ Models changed which models the user sees or their order: the picker follows at once, in every window.
+        lineupObserver = NotificationCenter.default.addObserver(forName: Catalog.lineupChanged, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.chatModelChanged() }
+        }
+        // A title written later (Rename, the model's title after the first answer) reaches the bar at once.
+        storeObserver = NotificationCenter.default.addObserver(forName: Store.didChange, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.updateTitleView() }
+        }
+
+        let g = Self.gutter
+        // The column's width wherever the pane has room for it; below the window's own resize priority, so a narrower
+        // window takes the composer down with it instead of being held wide.
+        let preferred = composer.widthAnchor.constraint(equalToConstant: TranscriptView.columnWidth)
+        preferred.priority = .init(400)
+        let widest = composer.widthAnchor.constraint(lessThanOrEqualToConstant: TranscriptView.columnWidth)
+        columnWidths = [preferred, widest]
+        NSLayoutConstraint.activate([
+            transcript.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            transcript.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            transcript.topAnchor.constraint(equalTo: v.topAnchor),
+            transcript.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            composer.centerXAnchor.constraint(equalTo: v.centerXAnchor),
+            widest,
+            composer.widthAnchor.constraint(lessThanOrEqualTo: v.widthAnchor, constant: -2 * g),
+            preferred,
+            composer.bottomAnchor.constraint(equalTo: v.bottomAnchor, constant: -Self.composerBottom),
+            pocket.leadingAnchor.constraint(equalTo: v.leadingAnchor),
+            pocket.trailingAnchor.constraint(equalTo: v.trailingAnchor),
+            pocket.bottomAnchor.constraint(equalTo: v.bottomAnchor),
+            pocket.heightAnchor.constraint(equalToConstant: Self.composerBottom + BottomPocket.fade),
+            queue.leadingAnchor.constraint(equalTo: composer.leadingAnchor),
+            queue.trailingAnchor.constraint(equalTo: composer.trailingAnchor),
+            queue.bottomAnchor.constraint(equalTo: composer.topAnchor),
+            jump.centerXAnchor.constraint(equalTo: composer.centerXAnchor),
+            jump.bottomAnchor.constraint(equalTo: queue.topAnchor, constant: -JumpButton.gap),
+        ])
+        followZoom()
+        zoomToken = NotificationCenter.default.addObserver(forName: TranscriptView.zoomDidChange, object: nil, queue: nil) { [weak self] _ in
+            MainActor.assumeIsolated { self?.followZoom() }
+        }
+    }
+
+    /// The composer's width constraints that hold it to the reading column.
+    private var columnWidths: [NSLayoutConstraint] = []
+    private var zoomToken: NSObjectProtocol?
+    isolated deinit {
+        zoomToken.map(NotificationCenter.default.removeObserver)
+        lineupObserver.map(NotificationCenter.default.removeObserver)
+        storeObserver.map(NotificationCenter.default.removeObserver)
+        helpersToken.map(NotificationCenter.default.removeObserver)
+    }
+
+
+    /// The composer keeps the reading column's width and the text's zoom (⌘+ / ⌘− / ⌘0), as the transcript does.
+    private func followZoom() {
+        for c in columnWidths where c.constant != TranscriptView.columnWidth { c.constant = TranscriptView.columnWidth }
+        composer.setTextScale(TranscriptView.zoomPercents[TranscriptView.zoomStep])
+    }
+
+    override func viewDidLayout() {
+        super.viewDidLayout()
+        // The text grows to a third of the pane, then scrolls.
+        composer.maxTextHeight = max(48, (view.bounds.height / 3).rounded())
+        // The last message ends a little above the composer's top, however tall the composer has grown.
+        let foot = max(composer.frame.maxY, queue.isHidden ? 0 : queue.frame.maxY)
+        let inset = (foot + 12).rounded()
+        if transcript.additionalSafeAreaInsets.bottom != inset {
+            transcript.additionalSafeAreaInsets = NSEdgeInsets(top: 0, left: 0, bottom: inset, right: 0)
+        }
+        // A chat chosen before the pane had its size is loaded now, so it opens at its end.
+        if pendingLoad, view.bounds.width > 0, view.window != nil {
+            pendingLoad = false
+            loadTranscript()
+        }
+    }
+
+    private var pendingLoad = false
+
+    private func loadTranscript() {
+        guard let c = controller else { transcript.load([], notDelivered: []); return }
+        let snap = c.snapshot()
+        transcript.load(snap.closed, notDelivered: c.notDelivered)
+        if let s = snap.streaming {
+            transcript.beginAssistant()
+            transcript.appendAssistant(s)
+        }
+        if let p = places[c.id] { transcript.restore(p) }
+    }
+
+    /// Each chat's reading place for this run of the app (TranscriptView.Place): taken when the pane leaves a chat,
+    /// given back when it shows the chat again; a chat left at its end has none and opens at its end.
+    private var places: [UUID: TranscriptView.Place] = [:]
+
+    /// The narrowest pane that shows the composer whole.
+    static var minimumWidth: CGFloat { Composer.minimumWidth() + 2 * gutter }
+    /// The composer's distance from the window's bottom edge.
+    static let composerBottom: CGFloat = 14
+    /// The lowest pane: a few lines of transcript over the fullest ordinary composer.
+    static var minimumHeight: CGFloat { 120 + 12 + Composer.tallestChrome + composerBottom }
+
+    // MARK: showing a chat
+
+    /// The list behind the live line: what runs under the chat (HelperList), live; it closes when the list empties.
+    private func showHelpers(relativeTo rect: NSRect, of view: NSView) {
+        guard let id = chatID else { return }
+        let source = HelperList(chat: id)
+        guard !source.isEmpty else { return }
+        let p = NSPopover()
+        p.behavior = .transient
+        p.animates = true
+        let list = AgentListController(source: source)
+        list.onEmpty = { [weak p] in p?.performClose(nil) }
+        p.contentViewController = list
+        helpersPopover = p
+        p.show(relativeTo: rect, of: view, preferredEdge: view.isFlipped ? .minY : .maxY)
+    }
+
+    /// The live line's list, when it is open (tests).
+    var helpersList: AgentListController? {
+        helpersPopover?.isShown == true ? helpersPopover?.contentViewController as? AgentListController : nil
+    }
+
+    func show(_ id: UUID?) {
+        Diag.mark("chat.show"); transcript.diagChat = id?.uuidString ?? ""
+        guard controller?.id != id || id == nil else { return }
+        if let c = controller {
+            draftTimer?.invalidate()
+            c.saveDraft(composer.draft)
+            places[c.id] = transcript.place()
+            controller = nil
+            c.detach(self)
+        }
+        guard let id, Store.shared.chat(id) != nil else {
+            transcript.load([], notDelivered: [])
+            queue.show([])
+            transcript.setStatus(nil, running: false)
+            setTokens("")
+            updateTitleView()
+            return
+        }
+        let c = Chats.shared.controller(id)
+        controller = c
+        c.attach(self)
+        if view.window != nil, view.bounds.width > 0 { loadTranscript() } else { pendingLoad = true }
+        composer.draft = c.draft
+        chatQueueChanged()
+        chatModelChanged()
+        chatStatusChanged()
+        updateTitleView()
+        // Opened where the user sees it: read (Unread.swift).
+        Unread.shared.readShown()
+    }
+
+    func focusComposer() { composer.focus() }
+
+    // MARK: the unsent text
+
+    private var draftTimer: Timer?
+    /// Set while another pane's edit is put into this composer, so it is not sent back.
+    private var applyingSharedDraft = false
+
+    func chatDraftChanged(_ d: ComposerDraft) {
+        let now = composer.draft
+        guard now.text != d.text || now.attachments != d.attachments else { return }
+        applyingSharedDraft = true
+        composer.draft = d
+        applyingSharedDraft = false
+        // The other pane saves it; a timer of this pane's own would write the same text again.
+        draftTimer?.invalidate()
+        draftTimer = nil
+    }
+
+    /// Typing keeps the chat's draft a second after the last key (a new chat with text then shows in the list as a
+    /// draft and survives a quit or a crash).
+    private func draftChanged() {
+        guard !applyingSharedDraft else { return }
+        controller?.draftEdited(composer.draft, by: self)
+        draftTimer?.invalidate()
+        let t = Timer(timeInterval: 1, repeats: false) { [weak self] _ in MainActor.assumeIsolated { self?.saveDraftNow() } }
+        RunLoop.main.add(t, forMode: .common)
+        draftTimer = t
+    }
+
+    /// Before a quit, or when the pane moves to another chat.
+    func saveDraftNow() {
+        draftTimer?.invalidate()
+        draftTimer = nil
+        controller?.saveDraft(composer.draft)
+    }
+
+    // MARK: ChatObserver
+
+    func chatQueueChanged() {
+        queue.show(controller?.queued ?? [])
+        view.needsLayout = true
+    }
+
+    /// The × on a queued message: gone at once, and one step of the window's Edit ▸ Undo, as a chip's × is: the words
+    /// were typed by hand and nothing else keeps them.
+    private func removeQueued(_ qid: UUID) {
+        guard let c = controller, let i = c.queued.firstIndex(where: { $0.id == qid }), let q = c.unqueue(qid) else { return }
+        ChatUndo.breakTyping(in: view.window)
+        Self.registerQueueStep(view.window?.undoManager, chat: c.id, q, at: i, removed: true)
+    }
+
+    /// `removed`: the message is off the queue, so the step puts it back; performing a step registers the other one (redo).
+    private static func registerQueueStep(_ um: UndoManager?, chat: UUID, _ q: QueuedMessage, at i: Int, removed: Bool) {
+        guard let um else { return }
+        um.registerUndo(withTarget: ChatUndo.shared) { _ in
+            MainActor.assumeIsolated {
+                guard let c = Chats.shared.existing(chat) else { return }
+                if removed { c.requeue(q, at: i) } else { c.unqueue(q.id) }
+                registerQueueStep(um, chat: chat, q, at: i, removed: !removed)
+            }
+        }
+        um.setActionName("Remove Message")   // beside the chips' «Remove Attachment»
+    }
+
+    /// A queued message clicked: off the queue and into the composer to edit, after whatever is typed there.
+    private func editQueued(_ qid: UUID) {
+        guard let q = controller?.unqueue(qid) else { return }
+        var d = composer.draft
+        let typed = d.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let text = (q.quote.map { QuoteText.encode([.quote(QuoteText.clean($0))]) } ?? "") + q.text
+        d.text = typed.isEmpty ? text : d.text + "\n\n" + text
+        d.attachments += q.attachments.filter { !d.attachments.contains($0) }
+        composer.draft = d
+        composer.focus()
+        draftChanged()
+    }
+
+    func chatAppendedUser(_ m: Message) { transcript.append(user: m) }
+    func chatBeganAssistant() { transcript.beginAssistant() }
+    func chatAppendedMark(_ m: Message) { transcript.append(mark: m) }
+    func chatAppendedAssistant(_ delta: String) { transcript.appendAssistant(delta) }
+    func chatEndedAssistant() { transcript.endAssistant() }
+    func chatAppendedWork(_ m: Message) { transcript.appendWork(m) }
+    func chatUpdatedWork(_ m: Message) { transcript.updateWork(m) }
+    func chatRemovedWork(_ id: UUID) { transcript.removeWork(id) }
+    func chatEndedTurn(worked: Double?) { transcript.endTurn(worked: worked) }
+
+    func chatStatusChanged() {
+        guard let c = controller else { return }
+        composer.setBusy(c.busy)
+        transcript.setStatus(c.statusLine, running: c.busy)
+        transcript.setNotDelivered(c.notDelivered)
+        setTokens([c.folderLine, c.tokensLine].filter { !$0.isEmpty }.joined(separator: " · "))
+    }
+
+    /// The chat's tokens under its title in the bar; empty when there is no chat or no count.
+    private func setTokens(_ tokens: String) {
+        titleView.set(tokens: tokens)
+    }
+
+    private func updateTitleView() {
+        titleView.set(title: controller?.chat?.listTitle ?? "")
+        if let c = controller?.chat { titleView.set(provider: c.provider, modelName: Catalog.model(c.model)?.name) }
+    }
+
+    func chatModelChanged() {
+        if let c = controller, let chat = c.chat { composer.configure(chat: chat, oneProvider: !c.canSwitchProvider) }
+        updateTitleView()
+    }
+
+    // MARK: menu actions (Chat, View, Find)
+
+    @objc func attachFile(_ sender: Any?) { composer.attach() }
+    @objc func jumpToBottom(_ sender: Any?) { transcript.scrollToEnd() }
+    @objc func stopChat(_ sender: Any?) { controller?.stop() }
+    @objc func makeTextBigger(_ sender: Any?) { transcript.zoomIn() }
+    @objc func makeTextSmaller(_ sender: Any?) { transcript.zoomOut() }
+    @objc func makeTextNormalSize(_ sender: Any?) { transcript.zoomReset() }
+    @objc func toggleShowWork(_ sender: Any?) { TranscriptView.toggleShowWork() }
+    @objc func copyChat(_ sender: Any?) { if let ids = several(sender) { ChatOps.copy(ids, work: true) } else { copyMarkdown(work: true) } }
+    @objc func copyChatWithoutWork(_ sender: Any?) { if let ids = several(sender) { ChatOps.copy(ids, work: false) } else { copyMarkdown(work: false) } }
+
+    /// The chats selected in the window's list (the sidebar's, given by the window).
+    var selection: (() -> [UUID])?
+
+    /// The menu bar's command with several chats selected in the list acts on them, as the list's own menu does and as
+    /// Mail's menus do on selected messages. The bar's «…» menu is the open chat's and always means that one.
+    private func several(_ sender: Any?) -> [UUID]? {
+        guard let item = sender as? NSMenuItem, item.menu?.supermenu === NSApp.mainMenu, let ids = selection?(), ids.count > 1 else { return nil }
+        return ids
+    }
+    private func sent(_ ids: [UUID]) -> [Chat] { ids.compactMap { Store.shared.chat($0) }.filter { !$0.messages.isEmpty } }
+    private func allDeleted(_ ids: [UUID]) -> Bool { !ids.isEmpty && ids.allSatisfy { Store.shared.deleted[$0] != nil } }
+
+    /// The chat as Markdown on the clipboard (ChatMarkdown.swift), as plain text: what another model or an editor reads.
+    private func copyMarkdown(work: Bool) {
+        guard let c = controller?.chat else { return }
+        let pb = NSPasteboard.general
+        pb.clearContents()
+        pb.setString(ChatMarkdown.markdown(c, work: work), forType: .string)
+    }
+    @objc func toggleReadChat(_ sender: Any?) {
+        if let ids = several(sender) {
+            let chats = sent(ids)
+            Unread.shared.set(chats.map(\.id), unread: !chats.contains(where: \.isUnread), in: view.window)
+            return
+        }
+        if let id = chatID, let c = Store.shared.chat(id) { Unread.shared.set([id], unread: !c.isUnread, in: view.window) }
+    }
+    @objc func togglePinChat(_ sender: Any?) {
+        if let ids = several(sender) {
+            let chats = sent(ids)
+            ChatOps.setPinned(chats.map(\.id), chats.contains { !$0.pinned }, in: view.window)
+            return
+        }
+        if let id = chatID { ChatOps.togglePin(id, in: view.window) }
+    }
+    @objc func recoverChat(_ sender: Any?) { ChatUndo.recover(several(sender) ?? chatID.map { [$0] } ?? [], in: view.window) }
+    @objc func deleteChat(_ sender: Any?) {
+        if let ids = several(sender), let w = view.window { ChatOps.delete(ids, in: w); return }
+        if let id = chatID, let w = view.window { ChatOps.delete(id, in: w) }
+    }
+
+    /// Find… anywhere in the window finds in the transcript (its text view's own find bar).
+    @objc func performFindPanelAction(_ sender: Any?) {
+        guard let t = Self.textView(in: transcript) else { return }
+        view.window?.makeFirstResponder(t)
+        t.performFindPanelAction(sender)
+    }
+
+    private static func textView(in v: NSView) -> NSTextView? {
+        if let t = v as? NSTextView { return t }
+        for s in v.subviews { if let t = textView(in: s) { return t } }
+        return nil
+    }
+
+    func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        let chat = controller?.chat
+        let saved = chat.map { !$0.messages.isEmpty } ?? false
+        // A chat in Recently Deleted is read, copied, recovered or deleted for good; nothing else is done to it there.
+        let deleted = allDeleted(several(item) ?? chatID.map { [$0] } ?? [])
+        switch item.action {
+        case #selector(recoverChat(_:)):
+            item.isHidden = !deleted
+            return deleted
+        case #selector(toggleReadChat(_:)) where deleted, #selector(togglePinChat(_:)) where deleted: return false
+        case #selector(deleteChat(_:)): item.title = deleted ? Menus.erase : Menus.delete
+        default: break
+        }
+        if let ids = several(item) {
+            let chats = sent(ids)
+            switch item.action {
+            case #selector(copyChat(_:)), #selector(copyChatWithoutWork(_:)): return !chats.isEmpty
+            case #selector(toggleReadChat(_:)): item.title = Unread.menuTitle(anyUnread: chats.contains(where: \.isUnread)); return !chats.isEmpty
+            case #selector(togglePinChat(_:)): item.title = Menus.pinTitle(!chats.contains { !$0.pinned }); return !chats.isEmpty
+            default: break
+            }
+        }
+        switch item.action {
+        case #selector(stopChat(_:)): return controller?.working ?? false
+        case #selector(toggleShowWork(_:)):
+            item.title = Menus.showWorkTitle(open: TranscriptView.anyWorkOpen)
+            return true
+        case #selector(copyChat(_:)), #selector(copyChatWithoutWork(_:)):
+            return saved
+        case #selector(toggleReadChat(_:)):
+            item.title = Unread.menuTitle(anyUnread: chat?.isUnread ?? false)
+            return saved
+        case #selector(togglePinChat(_:)):
+            item.title = Menus.pinTitle(chat?.pinned ?? false)
+            return saved
+        case #selector(deleteChat(_:)):
+            // ⌘⌫ in a text field deletes to the line's start: there the menu item steps aside.
+            // (Only the menu bar's item has that key; the bar's «…» menu deletes wherever the focus is.)
+            if !item.keyEquivalent.isEmpty, let t = view.window?.firstResponder as? NSTextView, t.isEditable { return false }
+            return chat != nil
+        case #selector(performFindPanelAction(_:)):
+            return Self.textView(in: transcript) != nil
+        default: return true
+        }
+    }
+}
+
+/// The jump-to-bottom button, as Messages, Telegram, ChatGPT and Claude have one over the feed: shown only while the user has
+/// scrolled back from the end, centred over the composer, a round Liquid Glass button of the system's own (bezel style
+/// .glass, a circle) with a down arrow; a click glides to the end, and the feed follows new text from there. New text
+/// that comes while the user reads back never moves the user (TranscriptView keeps following the bottom only while the user is there).
+/// It fades in and out (at once with Reduce Motion), takes no room and no click while hidden.
+final class JumpButton: NSButton {
+    static let gap: CGFloat = 10
+    static let side: CGFloat = 36
+    private static let name = "Scroll to Bottom"
+
+    init() {
+        super.init(frame: NSRect(x: 0, y: 0, width: Self.side, height: Self.side))
+        translatesAutoresizingMaskIntoConstraints = false
+        bezelStyle = .glass
+        borderShape = .circle
+        controlSize = .large
+        title = ""
+        image = NSImage(systemSymbolName: "arrow.down", accessibilityDescription: Self.name)?
+            .withSymbolConfiguration(.init(pointSize: 15, weight: .semibold))
+        imagePosition = .imageOnly
+        contentTintColor = .secondaryLabelColor
+        toolTip = Self.name
+        setAccessibilityLabel(Self.name)
+        widthAnchor.constraint(equalToConstant: Self.side).isActive = true
+        heightAnchor.constraint(equalToConstant: Self.side).isActive = true
+        alphaValue = 0
+        isHidden = true
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    private(set) var shown = false
+
+    func show(_ on: Bool) {
+        guard on != shown else { return }
+        shown = on
+        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || window == nil {
+            alphaValue = on ? 1 : 0
+            isHidden = !on
+            return
+        }
+        if on { isHidden = false }
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.2
+            animator().alphaValue = on ? 1 : 0
+        }, completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, !self.shown else { return }
+                self.isHidden = true
+            }
+        })
+    }
+}
+
+/// Takes files and images dropped anywhere on the pane (the composer's text takes only text).
+final class DropView: NSView {
+    var onFiles: (([String]) -> Void)?
+    /// The chat a drop lands on, and what a source writes only later (a promised file) with the chat it was dropped on.
+    var target: (() -> UUID?)?
+    var onLateFiles: (([String], UUID?) -> Void)?
+    /// A read-only session takes nothing, and its pointer says so.
+    var accepts: () -> Bool = { true }
+    private static let promises = NSFilePromiseReceiver.readableDraggedTypes.map { NSPasteboard.PasteboardType($0) }
+    private let queue = OperationQueue()
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        registerForDraggedTypes([.fileURL, .png, .tiff] + Self.promises)
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override func draggingEntered(_ sender: any NSDraggingInfo) -> NSDragOperation {
+        accepts() && sender.draggingPasteboard.availableType(from: [.fileURL, .png, .tiff] + Self.promises) != nil ? .copy : []
+    }
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        Diag.mark("drop")
+        guard accepts() else { return false }
+        let pb = sender.draggingPasteboard
+        // A file not written yet, only promised (an attachment out of Mail, a photo out of Photos): the source writes it into
+        // a folder of its own among the pasted files. A real file on the pasteboard goes first.
+        if pb.availableType(from: [.fileURL]) == nil,
+           let promised = pb.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver], !promised.isEmpty {
+            let dir = Intake.dir.appendingPathComponent(UUID().uuidString, isDirectory: true)
+            guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return false }
+            let chat = target?()
+            for r in promised {
+                r.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: queue) { [weak self] url, error in
+                    guard error == nil else { return }
+                    DispatchQueue.main.async { MainActor.assumeIsolated { if let path = Intake.adopt(url) { self?.onLateFiles?([path], chat) } } }
+                }
+            }
+            return true
+        }
+        guard case .files(let paths) = Intake.read(pb, textAllowed: false) else { return false }
+        onFiles?(paths)
+        return true
+    }
+}
+
+/// The transcript runs to the window's foot and the composer floats 14 pt above it, so what scrolled under the composer
+/// showed in the strip below it (a white picture's edge with «@@» under the composer).
+/// This strip is painted in the transcript's background and fades up into the composer's lower rounded part, so
+/// content passes under the glass and ends there, as under the bar at the top. It takes no clicks or scrolls.
+final class BottomPocket: NSView {
+    /// How far above the composer's bottom edge the fade reaches: its corner radius, where its sides curve in.
+    static let fade: CGFloat = Composer.cornerRadius
+    private let gradient = CAGradientLayer()
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        wantsLayer = true
+        layer?.addSublayer(gradient)
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+
+    override var wantsUpdateLayer: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func updateLayer() {
+        var color = NSColor.textBackgroundColor.cgColor
+        effectiveAppearance.performAsCurrentDrawingAppearance { color = NSColor.textBackgroundColor.cgColor }
+        let solid = ChatPane.composerBottom / max(1, bounds.height)
+        gradient.colors = [color, color, color.copy(alpha: 0) ?? color]
+        gradient.locations = [0, NSNumber(value: Double(solid)), 1]
+        gradient.startPoint = CGPoint(x: 0.5, y: 0)   // a layer-backed view's layer is unflipped: y 0 is the bottom
+        gradient.endPoint = CGPoint(x: 0.5, y: 1)
+    }
+
+    override func layout() {
+        super.layout()
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        gradient.frame = bounds
+        CATransaction.commit()
+        needsDisplay = true
+    }
+}

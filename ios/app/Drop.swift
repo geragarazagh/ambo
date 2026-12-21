@@ -1,0 +1,111 @@
+// What is dropped onto a chat (screenshots dragged onto the iPhone's composer showed the «+2»
+// badge and were not attached; whatever is dropped, many screenshots at once or files, attaches at once, as Messages
+// takes it). The cause: the composer had no drop destination at all, only the text field's own, which takes text and
+// nothing else. Now the whole chat screen takes any item (SwiftUI's onDrop with the items' providers, Apple's way):
+// each becomes a file in the outbox, in the order dropped; pictures as PNG, JPEG, GIF or WebP as they come (HEIC made
+// JPEG, which the models read), video and any other file as they are; text that is only text goes into the field.
+import SwiftUI
+import UniformTypeIdentifiers
+
+enum DropIntake {
+    /// The pictures a model reads, kept as they come; any other picture becomes a JPEG.
+    private static let readable: [UTType] = [.png, .jpeg, .gif, .webP]
+
+    struct Result {
+        var files: [URL] = []
+        var text: [String] = []
+    }
+
+    @MainActor static func load(_ providers: [NSItemProvider]) async -> Result {
+        var out = Result()
+        for (i, p) in providers.enumerated() {
+            if let u = await file(p, index: i + 1, of: providers.count) { out.files.append(u) }
+            else if let t = await text(p) { out.text.append(t) }
+        }
+        return out
+    }
+
+    private static func file(_ p: NSItemProvider, index: Int, of count: Int) async -> URL? {
+        let types = p.registeredContentTypes
+        if types.contains(where: { $0.conforms(to: .image) }) {
+            if let t = readable.first(where: { r in types.contains { $0.conforms(to: r) } }),
+               let u = await copy(p, type: t, name: name(p, ext: t.preferredFilenameExtension, index: index, of: count)) {
+                return u
+            }
+            // HEIC, TIFF and the like: the picture itself, as a JPEG.
+            if let d = await data(p, type: .image), let img = UIImage(data: d), let jpeg = img.jpegData(compressionQuality: 0.9) {
+                let url = AmboModel.outboxSlot().appendingPathComponent(name(p, ext: "jpg", index: index, of: count))
+                if (try? jpeg.write(to: url)) != nil { return url }
+            }
+        }
+        // Text alone (a selection dragged from Safari or Notes) is text, not a file; a URL of a web page too.
+        let fileTypes = types.filter { t in
+            !(t.conforms(to: .text) || t.conforms(to: .url)) || t.conforms(to: .fileURL)
+        }
+        guard let t = fileTypes.first(where: { $0.conforms(to: .data) || $0.conforms(to: .package) }) ?? fileTypes.first else { return nil }
+        return await copy(p, type: t, name: nil)
+    }
+
+    /// The item's file, copied into a new outbox folder while the system holds it (it is gone once the callback returns).
+    private static func copy(_ p: NSItemProvider, type: UTType, name: String?) async -> URL? {
+        let suggested = p.suggestedName
+        return await withCheckedContinuation { (k: CheckedContinuation<URL?, Never>) in
+            _ = p.loadFileRepresentation(for: type, openInPlace: false) { url, _, _ in
+                guard let url else { k.resume(returning: nil); return }
+                var n = name ?? url.lastPathComponent
+                if name == nil, let s = suggested, !s.isEmpty {
+                    n = (s as NSString).pathExtension.isEmpty && !url.pathExtension.isEmpty ? s + "." + url.pathExtension : s
+                }
+                let dest = AmboModel.outboxSlot().appendingPathComponent(n.replacingOccurrences(of: "/", with: "-"))
+                k.resume(returning: (try? FileManager.default.copyItem(at: url, to: dest)) != nil ? dest : nil)
+            }
+        }
+    }
+
+    private static func data(_ p: NSItemProvider, type: UTType) async -> Data? {
+        await withCheckedContinuation { (k: CheckedContinuation<Data?, Never>) in
+            _ = p.loadDataRepresentation(for: type) { d, _ in k.resume(returning: d) }
+        }
+    }
+
+    private static func text(_ p: NSItemProvider) async -> String? {
+        guard p.canLoadObject(ofClass: String.self) else { return nil }
+        return await withCheckedContinuation { (k: CheckedContinuation<String?, Never>) in
+            _ = p.loadObject(ofClass: String.self) { s, _ in k.resume(returning: s) }
+        }
+    }
+
+    private static let stamp: DateFormatter = {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return f
+    }()
+
+    /// The item's own name when it has one, else as the Mac names a screenshot, numbered when several came at once.
+    private static func name(_ p: NSItemProvider, ext: String?, index: Int, of count: Int) -> String {
+        let e = ext.map { "." + $0 } ?? ""
+        if let s = p.suggestedName, !s.isEmpty { return ((s as NSString).deletingPathExtension) + e }
+        return "Image " + stamp.string(from: Date()) + (count > 1 ? " \(index)" : "") + e
+    }
+}
+
+extension View {
+    /// Anything dropped on the view attaches to the route's draft at once.
+    func takesDrops(into route: Route, model: AmboModel) -> some View {
+        onDrop(of: [.item], isTargeted: nil) { providers in
+            model.loadingFiles[route, default: 0] += 1
+            Task { @MainActor in
+                let r = await DropIntake.load(providers)
+                model.loadingFiles[route, default: 1] -= 1
+                model.attach(r.files, to: route)
+                if r.files.count + r.text.count < providers.count { model.say("Some items could not be read.") }
+                for t in r.text {
+                    let old = model.drafts[route]?.text ?? ""
+                    model.setText(old.isEmpty ? t : old + "\n" + t, in: route)
+                }
+            }
+            return true
+        }
+    }
+}

@@ -1,0 +1,27 @@
+#!/bin/zsh
+# Seeds «Jump chat» (120 messages, long answers with lists and code) on a scratch data folder and runs the jump1215
+# self-test on the TEST copy built here, offscreen. Opus 5.5, 2026-12-15.
+root=${0:A:h:h:h}; bin="$root/Ambo Test.app/Contents/MacOS/Ambo"
+[ "$(/usr/libexec/PlistBuddy -c 'Print :AmboTestBuild' "$root/Ambo Test.app/Contents/Info.plist" 2>/dev/null)" = true ] || { echo "FAIL build first: TEST=1 ./build"; exit 1; }
+d=$(mktemp -d); mkdir -p $d/data/chats $d/claude/sessions
+python3 -I - $d/data/chats/2e2e2e2e-1111-4222-8333-444455556666.json <<'PY'
+import json, sys, uuid
+msgs = []
+for i in range(60):
+    msgs.append({"id": str(uuid.uuid4()).upper(), "role": "user", "text": f"Question {i}: what next?", "attachments": [], "date": "2026-12-02T09:%02d:00Z" % (i % 60)})
+    body = f"Answer {i}.\n\n" + "\n".join(f"{k}. A point that runs long enough to wrap onto a second line in a normal window, point {k}." for k in range(1, 9)) + "\n\n```swift\nlet x = %d\nprint(x)\n```\n\nDone." % i
+    msgs.append({"id": str(uuid.uuid4()).upper(), "role": "assistant", "text": body, "attachments": [], "date": "2026-12-02T09:%02d:30Z" % (i % 60), "worked": 30})
+c = {"id": "2E2E2E2E-1111-4222-8333-444455556666", "title": "Jump chat", "provider": "claude", "model": "opus", "effort": "high",
+     "pinned": False, "created": "2026-12-02T09:00:00Z", "updated": "2026-12-02T10:00:00Z", "messages": msgs}
+open(sys.argv[1], "w").write(json.dumps(c))
+PY
+# JUMP_CHAT=/path/chat.json: a real chat instead (a copy, retitled «Jump chat»; it stays on this Mac and is deleted after).
+[ -n "${JUMP_CHAT:-}" ] && python3 -I - "$JUMP_CHAT" $d/data/chats/2e2e2e2e-1111-4222-8333-444455556666.json <<'PY'
+import json, sys
+c = json.load(open(sys.argv[1])); c["title"] = "Jump chat"; c["id"] = "2E2E2E2E-1111-4222-8333-444455556666"
+open(sys.argv[2], "w").write(json.dumps(c))
+PY
+python3 -I -c 'print("A long answer, streamed while he reads. " * 80)' > $d/reply.md
+AMBO_STUB_REPLY=$d/reply.md AMBO_DATA_DIR=$d/data AMBO_CLAUDE_DIR=$d/claude AMBO_OFFSCREEN=1 AMBO_SELFTEST=jump1215 AMBO_SELFTEST_LOG=$d/st.log /usr/bin/timeout 240 "$bin" >/dev/null 2>&1
+cat $d/st.log; grep -q '^ALL OK' $d/st.log; r=$?
+rm -rf $d; exit $r

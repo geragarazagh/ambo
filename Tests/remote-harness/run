@@ -1,0 +1,74 @@
+#!/bin/zsh
+# The phone's protocol end to end, out of his sight: a TEST copy of Ambo (stand-in engine) runs in a test machine,
+# this Mac plays the phone against it over the machine's network. Usage: Tests/remote-harness/run [MACHINE] [BIG_CHAT.json]
+#   MACHINE: a vm machine (default mac-27b); BIG_CHAT.json: a chat file copied into the copy's data, opened at the end.
+# VM_TOKEN names who holds the machine (vm's lock); the machine is stopped at the end.
+set -e
+here=${0:A:h}; app=${here:h:h}
+machine=${1:-mac-27b}; big=${2:-}
+token=${VM_TOKEN:-remote-harness}
+out=$(mktemp -d /tmp/remote-harness.XXXX)
+trap 'vm $machine stop >/dev/null 2>&1 || true; rm -rf $out' EXIT
+(cd $app && TEST=1 ./build >/dev/null)
+swiftc -O -swift-version 5 -target arm64-apple-macos27.0 $app/Sources/RemoteWire.swift $app/Sources/Slash.swift $here/main.swift -o $out/client
+vm $machine boot $token | tail -1
+vm $machine app "$app/Ambo Test.app" >/dev/null
+data=/tmp/ambo-rt
+vm $machine sh "rm -rf $data; mkdir -p $data/chats"
+bigid=""
+if [ -n "$big" ]; then
+  vm $machine put "$big" $data/chats >/dev/null
+  bigid=${big:t:r}
+fi
+bin="/Applications/Ambo\ Test.app/Contents/MacOS/Ambo"
+envs="AMBO_DATA_DIR=$data AMBO_OFFSCREEN=1 AMBO_REMOTE_PORT=47640 AMBO_REMOTE_MAX_FILE=3000000"
+vm $machine sh "export $envs; $bin start" >/dev/null
+for i in {1..30}; do
+  vm $machine sh "export $envs; $bin devices pair" > $out/payload.json 2>/dev/null && [ -s $out/payload.json ] && grep -q secret $out/payload.json && break
+  sleep 1
+done
+ip=$(tart ip $machine)
+HOST_OVERRIDE=$ip $out/client $out/payload.json $bigid | while IFS= read -r line; do
+  print -r -- "$line"
+  if [[ $line == "TOUCH NOW "* ]]; then
+    vm $machine sh "printf x >> '${line#TOUCH NOW }' && echo touched" </dev/null | sed 's/^/run: /'
+  fi
+  if [[ $line == "AGENT NOW"* ]]; then vm $machine sh "export $envs; echo brief | $bin new -" </dev/null > $out/agent-id.tmp 2>/dev/null; mv $out/agent-id.tmp $out/agent-id; fi
+  if [[ $line == "REVOKE NOW "* ]]; then
+    vm $machine sh "export $envs; $bin devices revoke ''" >/dev/null 2>&1 </dev/null && print 0 > $out/revoke-empty || print 1 > $out/revoke-empty
+    vm $machine sh "export $envs; $bin devices revoke harness" >/dev/null </dev/null
+    touch $out/revoked
+  fi
+done
+rc=${pipestatus[1]}
+vm $machine sh "export $envs; $bin devices" | sed 's/^/devices: /'
+# What the copy logged of the files it watched and served (FileWatch, remote.fetch), for a failed files check.
+vm $machine sh "cat $data/diag/*.jsonl" </dev/null | grep -E '"(file\.[a-z]+|remote\.fetch[a-z.]*)"' | cut -c1-220 | tail -20 | sed 's/^/diag: /'
+# The stored chats: no quiet reply kept, and the turn before it keeps its own «Worked for» (the quiet turn's 0.1 s
+# would have overwritten it).
+vm $machine sh "cat $data/chats/*.json" </dev/null > $out/chats.txt || true
+python3 -I - $out/chats.txt <<'PY' || rc=1
+import json, sys
+text = open(sys.argv[1]).read()
+dec = json.JSONDecoder(); i = 0; chats = []
+while i < len(text):
+    while i < len(text) and text[i].isspace(): i += 1
+    if i >= len(text): break
+    o, i = dec.raw_decode(text, i); chats.append(o)
+bad = [m for c in chats for m in c["messages"] if m["role"] == "assistant" and not m.get("kind") and m["text"].strip() == "No response requested."]
+print(("PASS" if not bad else "FAIL") + " no quiet reply is stored", len(bad))
+for c in chats:
+    ms = c["messages"]
+    for k, m in enumerate(ms):
+        if m["role"] == "user" and m["text"] == "QUIET-BG":
+            after = []
+            for x in ms[k+1:]:
+                if x["role"] == "user": break
+                if not x.get("kind"): after.append(x)
+            w = after[-1].get("worked") if after else None
+            print(("PASS" if w and w > 0.5 else "FAIL") + " the turn before keeps its «Worked for»", w)
+            if not (w and w > 0.5): sys.exit(1)
+sys.exit(1 if bad else 0)
+PY
+vm $machine sh "export $envs; $bin stop --force" >/dev/null 2>&1 || true
+exit $rc

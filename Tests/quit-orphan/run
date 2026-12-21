@@ -1,0 +1,39 @@
+#!/bin/zsh
+# Quitting ends every chat's CLI, even one that ignores SIGTERM mid-turn (ProcessGroups.swift; the lesson of
+# 2026-12-15 10:55: such a CLI outlived Ambo and worked beside the next one's). A TEST copy, offscreen, on a scratch data
+# folder, its stand-in engine holding a real process (AMBO_STUB_PROCESS); «IGNORE-STOP» makes that process trap SIGTERM.
+# Then `stop --force`, as an install quits it, and the process must be gone. Opus 5.5, 2026-12-15.
+app=${0:A:h:h:h}
+D=$(mktemp -d ${TMPDIR:-/tmp}/ambo-quit.XXXX)
+bin="$app/Ambo Test.app/Contents/MacOS/Ambo"
+# Only a whole TEST copy: a bundle left half-built (no Info.plist, so no AmboTestBuild) is taken for his own Ambo by its
+# CLI, and `new` and `stop --force` then reached his real app (2026-12-15 12:04: a chat made in it, Ambo quit).
+[ "$(/usr/libexec/PlistBuddy -c 'Print :AmboTestBuild' "$app/Ambo Test.app/Contents/Info.plist" 2>/dev/null)" = true ] \
+  || { echo "FAIL not a whole TEST copy: $app/Ambo Test.app (build it with TEST=1 ./build)"; exit 1; }
+export AMBO_DATA_DIR=$D AMBO_CLAUDE_DIR=$D/claude AMBO_OFFSCREEN=1 AMBO_STUB_PROCESS=1 AMBO_STUB_DELAY=30
+mkdir -p $D/chats $D/claude
+"$bin" start >/dev/null || { echo "FAIL the copy did not start"; exit 1; }
+app_pid=$(pgrep -f "$bin" | head -1)
+[ -n "$app_pid" ] || { echo "FAIL the copy is not running"; rm -rf $D; exit 1; }
+"$bin" new "IGNORE-STOP a hung turn" >/dev/null 2>&1
+# The stand-in's hung process: a /bin/sh child of the copy that traps TERM.
+for i in {1..50}; do kid=$(pgrep -P $app_pid -f "trap '' TERM" | head -1); [ -n "$kid" ] && break; sleep 0.2; done
+[ -n "$kid" ] || { echo "FAIL no hung process under the copy"; "$bin" stop --force >/dev/null 2>&1; rm -rf $D; exit 1; }
+echo "hung process $kid under Ambo $app_pid"
+for i in {1..25}; do pgrep -f '^/bin/sleep 4511$' >/dev/null && break; sleep 0.2; done
+pgrep -f '^/bin/sleep 4511$' >/dev/null || echo "FAIL no Bash-tool-like command started"
+t0=$(date +%s.%N)
+"$bin" stop --force >/dev/null 2>&1
+for i in {1..100}; do kill -0 $app_pid 2>/dev/null || break; sleep 0.1; done
+t1=$(date +%s.%N)
+sleep 3   # past the 2 s a scheduled SIGKILL would have needed: a survivor now is an orphan for good
+if pgrep -f '^/bin/sleep 4511$' >/dev/null; then
+  echo "FAIL the Bash-tool-like command in its own group outlived Ambo"; pkill -9 -f '^/bin/sleep 4511$'; r=1
+fi
+if kill -0 $kid 2>/dev/null || pgrep -g $kid >/dev/null; then
+  echo "FAIL the hung CLI outlived Ambo: $(ps -o pid,ppid,command -p $kid | tail -1)"; kill -9 -$kid 2>/dev/null; r=1
+else
+  printf "PASS the hung CLI ended with Ambo (quit took %.1f s)\n" $((t1 - t0)); r=${r:-0}
+fi
+rm -rf $D
+exit $r

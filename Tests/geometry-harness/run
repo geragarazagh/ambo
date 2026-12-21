@@ -1,0 +1,11 @@
+#!/bin/zsh
+# Builds and runs the window geometry check: the sidebar's widths, its magnet and its maximum, and the first window, as
+# pure functions of WindowGeometry.swift. Usage: Tests/geometry-harness/run [out-dir]
+set -e
+here=${0:A:h}
+app=${here:h:h}
+out=${1:-${TMPDIR:-/tmp}/ambo-geometry-harness}
+mkdir -p "$out"
+swiftc -O -swift-version 6 -strict-concurrency=complete -warnings-as-errors -parse-as-library -target arm64-apple-macos27.0 \
+  "$app"/Sources/WindowGeometry.swift "$here"/main.swift -o "$out/geometry-harness"
+"$out/geometry-harness"

@@ -1,0 +1,6 @@
+# Made by ./make (XcodeGen) and xcodebuild; never kept.
+Ambo.xcodeproj/
+gen/
+build/
+fake/fake-server
+fake/state/

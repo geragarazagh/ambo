@@ -1,0 +1,9 @@
+#!/bin/zsh
+# Makes Ambo.xcodeproj for the iPhone and iPad app (XcodeGen). Build with xcodebuild after it, for example:
+#   xcodebuild -project Ambo.xcodeproj -scheme Ambo -destination 'platform=iOS Simulator,name=monkey-Max' build
+# The icon is the Mac's own Icon Composer document (../Resources/Ambo.icon), listed by path in project.yml.
+set -e
+cd "${0:A:h}"
+export DEVELOPER_DIR=${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}
+mkdir -p gen
+xcodegen generate --quiet

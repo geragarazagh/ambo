@@ -1,0 +1,13 @@
+#!/bin/zsh
+# Builds and runs the diagnostics log check (Sources/Diag.swift): events land as JSON Lines, a day file 8 days old is
+# deleted at start, a 400 ms block of the main thread is logged as a stall with a stack that names the blocking
+# function, the cost of one event, a phone's lines relayed (`relay`: «phone.» events naming the device), and the phone's uplink reading
+# its day files (ios/app/DiagUplink.swift, compiled here with the wire it sends on). Usage: Tests/diag-harness/run [out-dir]
+set -e
+here=${0:A:h}
+app=${here:h:h}
+out=${1:-${TMPDIR:-/tmp}/ambo-diag-harness}
+mkdir -p "$out"
+swiftc -O -swift-version 6 -strict-concurrency=complete -warnings-as-errors -target arm64-apple-macos27.0 \
+  "$app"/Sources/Diag.swift "$app"/Sources/RemoteWire.swift "$app"/Sources/Slash.swift "$app"/ios/app/DiagUplink.swift "$here"/main.swift -o "$out/diag-harness"
+"$out/diag-harness" "$out"

@@ -1,0 +1,13 @@
+#!/bin/zsh
+# Makes the five sample files the chips checks of the transcript and composer harnesses open (a picture, a video, a
+# PDF, a sound, a text) in the folder given, once; prints the folder. Before 2026-12-13 they lived only in a /tmp
+# folder of an earlier night, and a cleaned /tmp failed both harnesses. Needs ffmpeg (Homebrew).
+set -e
+d=${1:?folder}
+mkdir -p "$d"; cd "$d"
+[ -f "Window screenshot.png" ] || ffmpeg -loglevel error -y -f lavfi -i testsrc=size=640x400:rate=1 -frames:v 1 "Window screenshot.png"
+[ -f "Screen recording.mp4" ] || ffmpeg -loglevel error -y -f lavfi -i testsrc=size=640x360:rate=25 -t 2 -pix_fmt yuv420p "Screen recording.mp4"
+[ -f "Voice memo.m4a" ] || ffmpeg -loglevel error -y -f lavfi -i sine=frequency=440:duration=2 -c:a aac "Voice memo.m4a"
+[ -f notes.txt ] || echo "notes" > notes.txt
+[ -f Report.pdf ] || sips -s format pdf "Window screenshot.png" --out Report.pdf >/dev/null
+print -r -- "$d"

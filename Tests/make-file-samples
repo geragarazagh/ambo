@@ -1,0 +1,39 @@
+#!/bin/zsh
+# Makes a sample of every kind of file an answer may show (Tests/transcript-harness/Files1216.swift) in the folder
+# given, once; prints the folder. Needs ffmpeg and pandoc (Homebrew); the spreadsheet is written by hand.
+set -e
+here=${0:A:h} d=${1:?folder}
+"$here/make-chip-files" "$d" > /dev/null
+cd "$d"
+[ -f .done ] && { print -r -- "$d"; exit 0; }
+ffmpeg -loglevel error -y -f lavfi -i testsrc=size=1080x1920:rate=30 -f lavfi -i sine=frequency=330:duration=8 -t 8 -pix_fmt yuv420p tall.mov
+ffmpeg -loglevel error -y -f lavfi -i testsrc=size=640x360:rate=25 -t 8 -pix_fmt yuv420p "Screen recording.mp4"
+ffmpeg -loglevel error -y -f lavfi -i sine=frequency=300:duration=5 -c:a aac "sound only.mp4"
+for i in 1 2 3; do ffmpeg -loglevel error -y -f lavfi -i "sine=frequency=$((i*220)):duration=$((i*40))" clip$i.mp3; done
+cp "$here/../Sources/FileWatch.swift" code.swift
+print 'export const a: number = 1' > module.ts
+print -- '-----BEGIN PRIVATE KEY-----' > server.key
+printf 'a\0b' > binary.txt
+print '{"a": 1, "b": [1, 2, 3]}' > d.json
+zip -q a.zip d.json; mkdir -p folder
+python3 - <<'P'
+import zipfile
+open('lines.txt', 'w').write('\n'.join(f'Строка {i}: обычный текст заметки, в котором есть несколько слов.' for i in range(200)))
+rows = [['Чтец', 'Минут', 'Оценка', 'Примечание']] + [[f'Чтец {i}', str(i * 37 % 900), str(i % 50 / 10), 'ровный, «без игры»'] for i in range(60)]
+open('data.csv', 'w').write('\n'.join(','.join('"' + c + '"' if ',' in c else c for c in r) for r in rows))
+open('page.html', 'w').write('<!doctype html><meta charset=utf-8><body style="font:16px -apple-system;margin:24px"><h1>Отчёт</h1><button>Нажми</button><p><img src="Window screenshot.png" width=300>' + '<p>Абзац текста.' * 60)
+open('cube.obj', 'w').write('v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nv 0 0 1\nv 1 0 1\nv 1 1 1\nv 0 1 1\nf 1 2 3 4\nf 5 8 7 6\nf 1 5 6 2\nf 2 6 7 3\nf 3 7 8 4\nf 5 1 4 8\n')
+cells = ''.join('<row>' + ''.join(f'<c t="inlineStr"><is><t>{c}</t></is></c>' for c in r) + '</row>' for r in rows)
+with zipfile.ZipFile('data.xlsx', 'w') as z:
+    z.writestr('[Content_Types].xml', '<?xml version="1.0"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>')
+    z.writestr('_rels/.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>')
+    z.writestr('xl/workbook.xml', '<?xml version="1.0"?><workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="1" sheetId="1" r:id="r1"/></sheets></workbook>')
+    z.writestr('xl/_rels/workbook.xml.rels', '<?xml version="1.0"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="r1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>')
+    z.writestr('xl/worksheets/sheet1.xml', '<?xml version="1.0"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' + cells + '</sheetData></worksheet>')
+P
+textutil -convert docx -output doc.docx page.html
+print '# Первый слайд\n\n- пункт\n- ещё\n\n# Второй\n\nТекст' | pandoc -f markdown -o slides.pptx
+cp /System/Library/Fonts/Supplemental/Georgia.ttf font.ttf
+cupsfilter -i text/plain -m application/pdf lines.txt > pages.pdf 2>/dev/null || true
+touch .done
+print -r -- "$d"

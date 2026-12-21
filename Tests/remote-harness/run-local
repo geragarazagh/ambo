@@ -1,0 +1,42 @@
+#!/bin/zsh
+# Tests/remote-harness/run, but against a TEST copy on this Mac, offscreen (AMBO_OFFSCREEN), on its own port and data
+# folder (REMOTE_LOCAL_DIR, default $TMPDIR/ambo-remote-local), with Codex's stand-in app-server signed in (EXPECT_CODEX=1). No test machine.
+set -e
+app=${0:A:h:h:h}
+S=${REMOTE_LOCAL_DIR:-${TMPDIR:-/tmp}/ambo-remote-local}
+mkdir -p $S
+out=$S/rt-out; rm -rf $out; mkdir -p $out
+data=$S/rt; rm -rf $data; mkdir -p $data/chats
+# Claude Code's files from an empty folder, not this Mac's own.
+rm -rf $S/claude; mkdir -p $S/claude/sessions
+(cd $app && TEST=1 ./build >/dev/null)
+swiftc -O -swift-version 5 -target arm64-apple-macos27.0 $app/Sources/RemoteWire.swift $app/Sources/Slash.swift $app/Tests/remote-harness/main.swift -o $out/client
+bin="$app/Ambo Test.app/Contents/MacOS/Ambo"
+# The stand-in reached through a wrapper: the app runs its CLIs in the login shell's environment, not this one.
+printf '#!/bin/sh\nFAKE_CODEX_STATE=%s exec %s "$@"\n' $S/fakestate-rt $app/Tests/engine-harness/codex-fake > $S/fake-wrapper-rt
+chmod +x $S/fake-wrapper-rt
+export AMBO_DATA_DIR=$data AMBO_CLAUDE_DIR=$S/claude AMBO_OFFSCREEN=1 AMBO_REMOTE_PORT=47641 AMBO_REMOTE_MAX_FILE=3000000 AMBO_CODEX_BIN=$S/fake-wrapper-rt
+"$bin" start >/dev/null
+trap '"$bin" stop --force >/dev/null 2>&1 || true' EXIT
+sleep 4
+for i in {1..30}; do
+  "$bin" devices pair > $out/payload.json 2>/dev/null && [ -s $out/payload.json ] && grep -q secret $out/payload.json && break
+  sleep 1
+done
+HOST_OVERRIDE=127.0.0.1 EXPECT_CODEX=1 DIAG_DIR=$data/diag $out/client $out/payload.json | while IFS= read -r line; do
+  print -r -- "$line"
+  if [[ $line == "TOUCH NOW "* ]]; then printf x >> "${line#TOUCH NOW }" && echo "run: touched"; fi
+  if [[ $line == "REVOKE NOW "* ]]; then
+    "$bin" devices revoke "" >/dev/null 2>&1 </dev/null && print 0 > $out/revoke-empty || print 1 > $out/revoke-empty
+    "$bin" devices revoke harness >/dev/null </dev/null; touch $out/revoked
+  fi
+  # The agents' debugging commands on the stand-in phone (main.swift, 9c): the exit code, then the output. The code is
+  # caught, not left to `set -e`: the refusal an older phone gets (exit 1) ended this script and the copy with it.
+  if [[ $line == "DEBUG OLD NOW"* ]]; then o=$("$bin" tree --device harness 2>&1 </dev/null) && rc=0 || rc=$?; print -r -- "$rc"$'\n'"$o" > $out/debug-old.tmp; mv $out/debug-old.tmp $out/debug-old; fi
+  if [[ $line == "DEBUG NEW NOW"* ]]; then
+    o=$("$bin" tree --device harness 2>&1 </dev/null) && rc=0 || rc=$?; print -r -- "$rc"$'\n'"$o" > $out/debug-tree.tmp; mv $out/debug-tree.tmp $out/debug-tree
+    o=$("$bin" shot --device harness $out/debug-shot.png 2>&1 </dev/null) && rc=0 || rc=$?; print -r -- "$rc"$'\n'"$o" > $out/debug-shot.tmp; mv $out/debug-shot.tmp $out/debug-shot
+  fi
+done
+rc=${pipestatus[1]}
+exit $rc

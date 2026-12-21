@@ -1,0 +1,13 @@
+#!/bin/zsh
+# Harness for ClaudeFiles.swift's helper readers: a helper transcript's sidechain lines, its bookkeeping lines, a last
+# line cut while the file grows, the tail's «what it does now», the meta file's fields, a folder's listing, a nested
+# helper; and, when ~/.claude/projects exists, every real helper folder on this Mac read without a failure (read only).
+#   Tests/helpers-harness/run [out-dir]
+set -e
+here=${0:A:h}
+app=${here:h:h}
+out=${1:-$(mktemp -d)}
+mkdir -p "$out"
+swiftc -O -swift-version 6 -strict-concurrency=complete -warnings-as-errors -target arm64-apple-macos27.0 \
+  "$app"/Sources/{ClaudeFiles,EngineEnvironment,Models,WorkSteps,WorkingFolder}.swift "$here"/main.swift -o "$out/helpers-harness"
+"$out/helpers-harness" "$out"

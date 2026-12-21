@@ -1,0 +1,37 @@
+#!/bin/zsh
+# Seeds the five chats basics1212 and feat1212 look for (their seeding script of 2026-12-12 was lost; rebuilt from what
+# the two self-tests ask of them, Opus 5.5, 2026-12-16) on a scratch data folder and runs both self-tests on the TEST
+# copy built here, offscreen. Prints each test's ok/FAIL lines; exit 0 only when both are clean.
+root=${0:A:h:h:h}; bin="$root/Ambo Test.app/Contents/MacOS/Ambo"
+[ "$(/usr/libexec/PlistBuddy -c 'Print :AmboTestBuild' "$root/Ambo Test.app/Contents/Info.plist" 2>/dev/null)" = true ] || { echo "FAIL build first: TEST=1 ./build"; exit 1; }
+r=0
+for t in basics1212 feat1212; do
+  d=$(mktemp -d); mkdir -p $d/data/chats $d/claude/sessions
+  python3 -I - $d/data/chats <<'PY'
+import json, sys, uuid
+out = sys.argv[1]
+def chat(title, n, long=False, hour=9):
+    msgs = []
+    for i in range(n):
+        q = f"Question {i}: how does step {i} of the build work?" if long else f"{title}: question {i}?"
+        msgs.append({"id": str(uuid.uuid4()).upper(), "role": "user", "text": q, "attachments": [],
+                     "date": "2026-12-02T%02d:%02d:00Z" % (hour, i % 60)})
+        body = (f"Step {i} runs the compiler over the sources." if long else f"Answer {i}.") + ("\n\n" + "\n".join(f"{k}. A point long enough to wrap onto a second line in a normal window, point {k}." for k in range(1, 9)) if long else " Short.")
+        msgs.append({"id": str(uuid.uuid4()).upper(), "role": "assistant", "text": body, "attachments": [],
+                     "date": "2026-12-02T%02d:%02d:30Z" % (hour, i % 60), "worked": 12})
+    cid = str(uuid.uuid4()).upper()
+    c = {"id": cid, "title": title, "provider": "claude", "model": "opus", "effort": "high", "pinned": False,
+         "created": "2026-12-02T%02d:00:00Z" % hour, "updated": "2026-12-02T%02d:59:00Z" % hour, "messages": msgs}
+    open(f"{out}/{cid.lower()}.json", "w").write(json.dumps(c))
+chat("Long build chat", 60, long=True, hour=14)
+chat("Groceries for Sunday", 3, hour=13)
+chat("Router logs", 4, hour=12)
+chat("Icon ideas", 3, hour=11)
+chat("Old trip plan", 5, hour=10)
+PY
+  AMBO_DATA_DIR=$d/data AMBO_CLAUDE_DIR=$d/claude AMBO_OFFSCREEN=1 AMBO_SELFTEST=$t AMBO_SELFTEST_LOG=$d/st.log /usr/bin/timeout 400 "$bin" >/dev/null 2>&1
+  echo "== $t: $(grep -c '^ok' $d/st.log) ok, $(grep -c '^FAIL' $d/st.log) FAIL"; grep '^FAIL' $d/st.log
+  grep -q '^FAIL' $d/st.log && r=1; grep -q '^ok' $d/st.log || r=1
+  rm -rf $d
+done
+exit $r

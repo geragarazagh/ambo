@@ -1,0 +1,193 @@
+#!/bin/zsh
+# Builds Ambo.app here with plain swiftc (no Xcode project): Swift 6, complete concurrency checking, -O, macOS 27 on
+# Apple silicon, warnings shown and counted as failures, signed with the Developer ID below when this Mac has it, else ad hoc.
+# The engines and the transcript are other helpers' files (PLAN.md, «File ownership»): while Sources/Engine.swift or
+# Sources/TranscriptView.swift is missing, its stand-in from Tests/shell-stubs/ is built instead; STUBS=1 builds with
+# both stand-ins even when the real files are there (the shell alone, end to end, with a fake streaming engine);
+# STUBS=engine only the engine's (the real transcript fed by the fake engine). A build with any stand-in also carries
+# Tests/shell-stubs/SelfTest.swift and Stress.swift, scripted runs started only by AMBO_SELFTEST in the environment.
+set -e
+cd "${0:A:h}"
+# The version changes per release, not per build (dev/apps.md, «Version numbers»). VERSION and FEED override the version
+# and the feed for a local update test only (an old-numbered copy against a feed served from this Mac, as the family's
+# builds take them; signing/release unsets both).
+name=Ambo version=${VERSION:-0.1} min=27.0 id=com.geragaraza.ambo app=Ambo.app
+# Updates (Sources/Updates.swift): the appcast.xml of the newest GitHub release, the family's rule (dev/release.md,
+# «Updates: Sparkle»), so publishing a release is publishing the update; the repository is the app's name in lower case.
+feed=${FEED:-https://github.com/geragarazagh/${(L)name}/releases/latest/download/appcast.xml}
+# A build that stops half-way leaves no app: one with no Info.plist yet does not know it is a test copy, and would show its
+# windows on the person's screen (2026-12-17; the CLI's side of the same: CLI.swift, isTestCopy).
+tmp=$(mktemp -d) making=; trap '[ -n "$making" ] && rm -rf "$app"; rm -rf $tmp' EXIT
+
+sources=(Sources/*.swift) flags=()
+stub_engine=; stub_transcript=
+# A TEST build never talks to the real CLIs unless LIVE=1 (2026-12-09: a test window was taken for the real app, typed
+# into it, and a real Claude turn ran): it gets the stand-in engine by default.
+[ -n "${TEST:-}" ] && [ -z "${LIVE:-}" ] && [ -z "${STUBS:-}" ] && STUBS=engine
+case "${STUBS:-}" in
+  "") [ -f Sources/Engine.swift ] || stub_engine=1; [ -f Sources/TranscriptView.swift ] || stub_transcript=1 ;;
+  engine) stub_engine=1 ;;
+  *) stub_engine=1; stub_transcript=1 ;;
+esac
+if [ -n "$stub_engine" ]; then
+  sources=(${sources:#Sources/(Engine|ClaudeEngine|GeminiEngine|CodexEngine).swift}); sources+=(Tests/shell-stubs/Engine.swift)
+  echo "Note: stand-in engine (Tests/shell-stubs/Engine.swift)."
+fi
+if [ -n "$stub_transcript" ]; then
+  sources=(${sources:#Sources/(Transcript[^T]*|Markdown*).swift}); sources+=(Tests/shell-stubs/TranscriptView.swift); flags+=(-D STUB_TRANSCRIPT)
+  echo "Note: stand-in transcript (Tests/shell-stubs/TranscriptView.swift)."
+fi
+[ -n "$stub_engine$stub_transcript" ] && sources+=(Tests/shell-stubs/SelfTest.swift Tests/shell-stubs/Stress.swift Tests/shell-stubs/Perf.swift Tests/shell-stubs/Basics1212.swift Tests/shell-stubs/Night1212.swift Tests/shell-stubs/Night1213.swift Tests/shell-stubs/Feat1212.swift Tests/shell-stubs/Filter1213.swift Tests/shell-stubs/Times1213.swift Tests/shell-stubs/Dock1213.swift Tests/shell-stubs/Review1213.swift Tests/shell-stubs/Review2.swift Tests/shell-stubs/Updates1213.swift Tests/shell-stubs/Helpers1213.swift Tests/shell-stubs/Compact1213.swift Tests/shell-stubs/Slash1213.swift Tests/shell-stubs/Restart1214.swift Tests/shell-stubs/Jump1215.swift Tests/shell-stubs/Debug1213.swift Tests/shell-stubs/CLIUpdates1216.swift Tests/shell-stubs/Caret1216.swift Tests/shell-stubs/Review1217.swift Tests/shell-stubs/Roast1220.swift)
+# TEST=1: a copy beside the real one, with its own name and id (its own settings), for scripted checks while
+# the installed /Applications/Ambo.app runs.
+[ -n "${TEST:-}" ] && { id=$id.test; app="Ambo Test.app"; }
+testkey=""; [ -n "${TEST:-}" ] && testkey="<key>AmboTestBuild</key><true/>"
+# Sparkle's keys, the family's (dev/release.md): a daily check without the first-launch question, the feed and the
+# disk image signed with the family's EdDSA key, nothing installed without the person's click. A TEST copy gets none:
+# with no feed Sources/Updates.swift never starts Sparkle, so a test copy cannot check, ask or show a window.
+updatekeys=""
+[ -z "${TEST:-}" ] && updatekeys="<key>SUFeedURL</key><string>$feed</string>
+<key>SUPublicEDKey</key><string>URlTczL/bZGecdDnRO3qHJgOYtOCe5FOPhKetm3FNqY=</string>
+<key>SURequireSignedFeed</key><true/>
+<key>SUVerifyUpdateBeforeExtraction</key><true/>
+<key>SUEnableAutomaticChecks</key><true/>
+<key>SUAllowsAutomaticUpdates</key><false/>"
+
+making=1
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/en.lproj" "$app/Contents/Frameworks"
+
+# Updates: Sparkle, as in every app of the family (dev/release.md, «Updates: Sparkle»; this block is Merum's): from its
+# release, checked against a pinned checksum; vendor/ keeps it between builds and is checked at every build (its whole
+# tree must hash to what the pinned download unpacks to), because whatever lies there is signed with our Developer ID.
+# Only what a non-sandboxed app runs goes into the bundle: no XPC services (they serve sandboxed apps), no headers,
+# Apple silicon only. A TEST copy carries the framework too (the same code is linked), but no feed, so it never checks.
+sparkle=2.10.1 sparkle_sha=1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27
+sparkle_tree=ae96790e4863ed4a925dd814181556c0d896938b30e40e3299a33499bd89e57c
+treesha() { (cd "$1" && find . \( -type f -o -type l \) | LC_ALL=C sort | while IFS= read -r f; do
+  if [ -L "$f" ]; then echo "l $(readlink "$f") $f"; else echo "f $(shasum -a 256 < "$f" | cut -c1-64) $f"; fi
+done) | shasum -a 256 | cut -c1-64; }
+# A linked git worktree takes what is already made from the main checkout's vendor/ instead of making it again
+# (agents work in a worktree per task, and every fresh one downloaded Sparkle anew). The checks below run on the
+# copy all the same. In the main checkout, or outside git, nothing changes.
+shared=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null) && shared=${shared:h}/vendor || shared=
+[ -n "$shared" ] && [ -d "$shared" ] && [ "${shared:A}" != "$PWD/vendor" ] || shared=
+if [ -n "$shared" ] && [ ! -d vendor/Sparkle.framework ] && [ -d "$shared/Sparkle.framework" ]; then
+  mkdir -p vendor; ditto "$shared/Sparkle.framework" vendor/Sparkle.framework
+fi
+if [ ! -d vendor/Sparkle.framework ]; then
+  mkdir -p vendor $tmp/sparkle
+  curl -fsSL -o $tmp/sparkle.tar.xz https://github.com/sparkle-project/Sparkle/releases/download/$sparkle/Sparkle-$sparkle.tar.xz
+  [ "$(shasum -a 256 $tmp/sparkle.tar.xz | cut -d' ' -f1)" = $sparkle_sha ] || { echo "Sparkle checksum mismatch"; exit 1; }
+  tar -xf $tmp/sparkle.tar.xz -C $tmp/sparkle Sparkle.framework
+  ditto $tmp/sparkle/Sparkle.framework vendor/Sparkle.framework
+fi
+[ "$(treesha vendor/Sparkle.framework)" = $sparkle_tree ] || { echo "vendor/Sparkle.framework is not what the pinned download unpacks to: delete it and build again"; exit 1; }
+sp=$app/Contents/Frameworks/Sparkle.framework
+ditto vendor/Sparkle.framework "$sp"
+rm -rf "$sp"/{XPCServices,Headers,PrivateHeaders,Modules} "$sp"/Versions/B/{XPCServices,Headers,PrivateHeaders,Modules}
+for b in Sparkle Autoupdate Updater.app/Contents/MacOS/Updater; do
+  lipo "$sp/Versions/B/$b" -thin arm64 -output $tmp/thin && cp $tmp/thin "$sp/Versions/B/$b"
+done
+# One SDK for every swiftc here, the selected Xcode's, whatever the caller exported: buildq runs under /usr/bin/python3,
+# Apple's shim, which puts the Command Line Tools' SDKROOT (27.2) into every child, while a plain shell got Xcode's
+# (27.3), and a module made by one did not load in the other (2026-12-16).
+export SDKROOT=$(env -u SDKROOT xcrun --sdk macosx --show-sdk-path 2>/dev/null)
+# Ambo's own license and the notices of what ships inside it (Sparkle), as their licenses ask.
+cp LICENSE THIRD-PARTY-LICENSES.md "$app/Contents/Resources/"
+cp skills/ambo/SKILL.md "$app/Contents/Resources/SKILL.md"   # for a language model on any Mac: how to drive the app
+
+swiftc -O -wmo -swift-version 6 -strict-concurrency=complete -warnings-as-errors -parse-as-library \
+  -target arm64-apple-macos$min -module-name $name $flags -F vendor -framework Sparkle \
+  -Xlinker -rpath -Xlinker @executable_path/../Frameworks -o "$app/Contents/MacOS/$name" $sources
+
+# The keep-awake helper (KeepAwakeHelper/main.swift; Sources/KeepAwake.swift says why): a launch daemon inside the app,
+# registered by it with SMAppService from Contents/Library/LaunchDaemons and run as root by launchd. Its label and Mach
+# service are the app's id + .keepawake, so a test copy has its own. RunAtLoad: at boot it resets a SleepDisabled left
+# by a power cut, then exits; launchd starts it again when the app connects.
+helper=AmboKeepAwake hlabel=$id.keepawake
+swiftc -O -swift-version 6 -strict-concurrency=complete -warnings-as-errors -target arm64-apple-macos$min \
+  -module-name $helper -o "$app/Contents/MacOS/$helper" KeepAwakeHelper/main.swift Sources/SigningTeam.swift
+mkdir -p "$app/Contents/Library/LaunchDaemons"
+cat > "$app/Contents/Library/LaunchDaemons/$hlabel.plist" <<HPLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>Label</key><string>$hlabel</string>
+<key>BundleProgram</key><string>Contents/MacOS/$helper</string>
+<key>MachServices</key><dict><key>$hlabel</key><true/></dict>
+<key>RunAtLoad</key><true/>
+<key>AssociatedBundleIdentifiers</key><array><string>$id</string></array>
+</dict></plist>
+HPLIST
+
+# Icon, Apple's way (as #HEX and Grids build theirs): the Icon Composer document Resources/Ambo.icon (the Send button as a
+# piece of dyed glass, path-traced for the light and the dark plate, chosen 2026-12-19; ~/.local/share/ambo/icon/2026-12-19/src)
+# compiled by Xcode's actool into Assets.car,
+# which macOS 26+ shows light, dark, clear or tinted, plus Ambo.icns for older readers. Needs full Xcode. The path is
+# absolute: actool hands it to a shared ibtoold daemon that resolves a relative one against its own working folder,
+# another app's when that app built first (2026-12-11: «no Ambo.icon» in ~/.local/share/pixlift).
+xc=${XCODE_CONTENTS:-/Applications/Xcode.app/Contents}
+if [ -d "$xc/Developer" ]; then
+  DEVELOPER_DIR=$xc/Developer xcrun actool "$PWD/Resources/Ambo.icon" --compile "$PWD/$app/Contents/Resources" --platform macosx \
+    --minimum-deployment-target $min --app-icon Ambo --output-partial-info-plist $tmp/icon.plist --target-device mac >/dev/null
+else
+  echo "Note: Xcode not found at $xc: no icon compiled."
+  # A release without its icon is not one.
+  [ -n "${RELEASE:-}" ] && { echo "error: RELEASE=1 needs Xcode for the icon (XCODE_CONTENTS)."; exit 1; }
+fi
+
+cat > "$app/Contents/Info.plist" <<PLIST
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+<key>CFBundleIdentifier</key><string>$id</string>
+<key>CFBundleName</key><string>$name</string>
+<key>CFBundleDisplayName</key><string>$name</string>
+<key>CFBundleExecutable</key><string>$name</string>
+<key>CFBundleIconFile</key><string>Ambo</string>
+<key>CFBundleIconName</key><string>Ambo</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
+<key>CFBundleLocalizations</key><array><string>en</string></array>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleShortVersionString</key><string>$version</string>
+<key>CFBundleVersion</key><string>$version</string>
+<key>LSMinimumSystemVersion</key><string>$min</string>
+<key>LSApplicationCategoryType</key><string>public.app-category.productivity</string>
+<key>NSHighResolutionCapable</key><true/>
+<key>NSPrincipalClass</key><string>NSApplication</string>
+<key>NSQuitAlwaysKeepsWindows</key><false/>
+<key>NSLocalNetworkUsageDescription</key><string>Ambo on your iPhone and iPad reaches your chats on this Mac over your local network.</string>
+<key>NSBonjourServices</key><array><string>_ambo._tcp</string></array>
+$testkey
+$updatekeys
+</dict></plist>
+PLIST
+
+# Signed by the team's Developer ID when this Mac has it, so the designated requirement names the identity, not the
+# binary's hash: macOS privacy grants (Full Disk Access, Accessibility, Screen Recording, Automation), which the claude
+# and agy children inherit from Ambo.app, survive every rebuild. SIGN_ID overrides; ad hoc where no identity exists.
+# The hardened runtime always, so a local build runs as a release does and a fault of it shows here first; the
+# timestamp only for a release (RELEASE=1, set by signing/release): it asks Apple's server, and a build must not fail
+# when his line drops. Notarisation wants both (Gemini's release review 2026-12-13, C1). An ad hoc build has no team,
+# so dyld would refuse the Sparkle framework under library validation: only that build turns it off (as Merum).
+sign=${SIGN_ID:-"Developer ID Application: Herman Harazha (4PWXU4KC48)"}
+if [ "$sign" != - ] && ! security find-identity -v -p codesigning | grep -qF "\"$sign\""; then
+  echo "Note: signing identity not found ($sign): ad hoc, privacy grants will not survive a rebuild."; sign=-
+fi
+# A release signed ad hoc cannot be notarised or updated over the installed one: refused instead of a quiet fallback.
+[ -n "${RELEASE:-}" ] && [ "$sign" = - ] && { echo "error: RELEASE=1 needs the Developer ID identity (SIGN_ID)."; exit 1; }
+stamp=(--timestamp=none); [ -n "${RELEASE:-}" ] && [ "$sign" != - ] && stamp=(--timestamp)
+ent=$tmp/entitlements.plist
+{
+  echo '<?xml version="1.0" encoding="UTF-8"?><!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd"><plist version="1.0"><dict>'
+  [ "$sign" = - ] && echo '<key>com.apple.security.cs.disable-library-validation</key><true/>'
+  echo '</dict></plist>'
+} > $ent
+# Nested code first: Sparkle's parts inside out, without --deep (Sparkle's own instructions; the family's flags), then
+# the helper, which carries its own identifier that the app checks before talking to it.
+for p in "$sp/Versions/B/Autoupdate" "$sp/Versions/B/Updater.app" "$sp"; do codesign -f -s "$sign" $stamp --options runtime "$p"; done
+codesign -f -s "$sign" $stamp --options runtime --identifier $hlabel "$app/Contents/MacOS/$helper"
+codesign -f -s "$sign" $stamp --options runtime --entitlements $ent --identifier $id "$app"
+making=
+echo "Built $app $version"

@@ -1,0 +1,454 @@
+// The composer, as Messages has it on iOS 26: + on the left (Camera, Photos, Files), the field in a glass capsule with
+// the quote and the attached files above the text, Send on the right; while the model works and the field is empty
+// the button is Stop (the Mac's composer, Composer.swift). Sending while it works steers the turn, as on the Mac.
+// Dictation is the keyboard's own.
+// The «/» list (Slash.swift, the Mac's SlashMenu.swift): a «/» that begins the field
+// shows, over it, the chat's provider's skills and commands as the Mac lists them, narrowed as the user types, in sections as
+// the Mac's; a tap puts «/name » into the field, nothing is sent. Nothing of Ambo's own is added.
+import PhotosUI
+import QuickLookThumbnailing
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct Composer: View {
+    private enum Text {
+        static let placeholder = "Anything"
+        static let attach = "Attach"
+        static let camera = "Camera"
+        static let photos = "Photos"
+        static let files = "Files"
+        static let send = "Send"
+        static let stop = "Stop"
+        static let remove = "Remove"
+        static let notConnected = "Not Connected"
+        static let takeBack = "Edit"
+        static let unreadable = "Some items could not be read."
+    }
+
+    let route: Route
+    var newModel = ""
+    var newEffort = ""
+    var newFolder: String?
+    @Environment(AmboModel.self) private var model
+    @State private var showCamera = false
+    @State private var showPhotos = false
+    @State private var showFiles = false
+    @State private var photoItems: [PhotosPickerItem] = []
+    /// For a second after a send the button that turned into Stop takes no tap: the second tap of an impatient thumb stopped
+    /// the turn the message had just steered.
+    @State private var justSent = false
+    @ScaledMetric private var glyph: CGFloat = 30
+
+    var body: some View {
+        @Bindable var model = model
+        let draft = model.drafts[route] ?? Draft()
+        let waiting = model.outgoing(in: route)
+        let reading = (model.loadingFiles[route] ?? 0) > 0
+        let queued: [String] = { if case .chat(let id) = route, model.current?.id == id { return model.current?.queued ?? [] }; return [] }()
+        let busy: Bool = { if case .chat(let id) = route { return model.current?.id == id && model.current?.busy == true }; return false }()
+        let live = model.phase == .live
+        VStack(spacing: 6) {
+            if let n = model.notice {
+                SwiftUI.Text(n).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                    .accessibilityIdentifier("notice")
+            } else if !live {
+                SwiftUI.Text(Text.notConnected).font(.footnote).foregroundStyle(.secondary)
+            }
+            // What has not reached the model yet: queued on the Mac behind the running reply, and what the Mac does not have.
+            ForEach(Array(queued.enumerated()), id: \.offset) { _, t in
+                PendingRow(symbol: "text.line.first.and.arrowtriangle.forward", text: t, note: "Queued")
+            }
+            ForEach(waiting) { o in
+                let files = o.draft.attachments.count
+                let here = model.isForThisMac(o)
+                PendingRow(symbol: live && here ? "arrow.up.circle" : "wifi.slash", text: o.draft.whole.isEmpty ? o.draft.attachments.map(\.name).joined(separator: ", ") : o.draft.whole,
+                           note: !here ? "For Another Mac" : !live ? "Waits for the Mac" : model.uploaded?.id == o.id ? "\(model.uploaded?.done ?? 0) of \(files)" : "Sending…",
+                           action: model.canTakeBack(o) ? Text.takeBack : nil) { model.takeBack(o) }
+            }
+            let rows = slashRows(draft)
+            if !rows.isEmpty {
+                SlashList(rows: rows) { put($0) }
+            }
+            HStack(alignment: .bottom, spacing: 8) {
+                Menu {
+                    if UIImagePickerController.isSourceTypeAvailable(.camera) {
+                        Button(Text.camera, systemImage: "camera") { showCamera = true }
+                    }
+                    Button(Text.photos, systemImage: "photo.on.rectangle") { showPhotos = true }
+                    Button(Text.files, systemImage: "folder") { showFiles = true }
+                } label: {
+                    Image(systemName: "plus")
+                        .font(.title3)
+                        .foregroundStyle(.primary)   // neutral, as the Mac's + (only Send and Stop carry the accent)
+                        .frame(width: 44, height: 44)
+                        .contentShape(Circle())
+                }
+                .accessibilityLabel(Text.attach)
+                .accessibilityIdentifier("attach")
+                .glassEffect(.regular.interactive(), in: Circle())
+
+                VStack(alignment: .leading, spacing: 8) {
+                    if !draft.quotes.isEmpty { QuotedAnswers(route: route) }
+                    if !draft.attachments.isEmpty {
+                        ScrollView(.horizontal) {
+                            HStack(spacing: 8) {
+                                ForEach(draft.attachments) { a in
+                                    AttachmentChip(attachment: a) { model.remove(a, from: route) }
+                                }
+                            }
+                        }
+                        .scrollIndicators(.hidden)
+                    }
+                    HStack(alignment: .bottom, spacing: 6) {
+                        TextField(Text.placeholder, text: Binding(
+                            get: { model.drafts[route]?.text ?? "" },
+                            set: { model.setText($0, in: route) }
+                        ), axis: .vertical)
+                        .lineLimit(1...8)
+                        .writingToolsBehavior(.disabled)
+                        .padding(.vertical, 7)
+                        .accessibilityIdentifier("composer")
+                        trailing(draft: draft, busy: busy, reading: reading, live: live)
+                    }
+                }
+                .padding(.leading, 14)
+                .padding(.trailing, 5)
+                .padding(.vertical, 5)
+                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            }
+        }
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+        .frame(maxWidth: 760)
+        .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 20,
+                      matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+        .onChange(of: photoItems) { _, items in
+            guard !items.isEmpty else { return }
+            photoItems = []
+            model.loadingFiles[route, default: 0] += 1
+            Task {
+                var lost = false
+                for item in items {
+                    if let f = try? await item.loadTransferable(type: PickedFile.self) { model.attach([f.url], to: route) } else { lost = true }
+                }
+                model.loadingFiles[route, default: 1] -= 1
+                if lost { model.say(Text.unreadable) }
+            }
+        }
+        .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result else { return }
+            let copied = urls.compactMap(Self.copyIn)
+            model.attach(copied, to: route)
+            if copied.count < urls.count { model.say(Text.unreadable) }
+        }
+        .fullScreenCover(isPresented: $showCamera) {
+            CameraView { url in model.attach([url], to: route) }
+                .ignoresSafeArea()
+        }
+    }
+
+    @ViewBuilder
+    private func trailing(draft: Draft, busy: Bool, reading: Bool, live: Bool) -> some View {
+        if reading {
+            ProgressView()
+                .frame(width: 34, height: 34)
+        }
+        if busy {
+            // Beside Send while something is typed: a turn gone wrong could not be stopped until the text was erased.
+            Button(Text.stop, systemImage: "stop.circle.fill") { if !justSent { Haptic.tap(); model.stop() } }
+                .labelStyle(.iconOnly)
+                .font(.system(size: glyph))
+                .foregroundStyle(draft.isEmpty ? AnyShapeStyle(.white) : AnyShapeStyle(.primary),
+                                 draft.isEmpty ? AnyShapeStyle(Color.systemAccent) : AnyShapeStyle(.quaternary))
+                .modifier(SmallTap())
+                .disabled(!live)
+                .keyboardShortcut(".", modifiers: .command)
+                .accessibilityIdentifier("stop")
+        }
+        if !busy || !draft.isEmpty {
+            let canSend = !draft.isEmpty && live && !reading && !(route == .new && newModel.isEmpty)
+            Button(Text.send, systemImage: "arrow.up.circle.fill") {
+                Haptic.tap()
+                model.send(route, model: newModel, effort: newEffort, folder: newFolder)
+                justSent = true
+                Task { try? await Task.sleep(for: .seconds(1)); justSent = false }
+            }
+            .labelStyle(.iconOnly)
+            .font(.system(size: glyph))
+            .foregroundStyle(.white, canSend ? AnyShapeStyle(Color.systemAccent) : AnyShapeStyle(.quaternary))
+            .modifier(SmallTap())
+            .disabled(!canSend)
+            .keyboardShortcut(.return, modifiers: .command)
+            .accessibilityIdentifier("send")
+        }
+    }
+
+    /// The «/» list's rows for the field as it is: the open chat's provider's own (a new chat has none until its first
+    /// turn tells the Mac its provider's list). The caret is taken to be at the end.
+    private func slashRows(_ draft: Draft) -> [SlashEntry] {
+        guard let q = SlashMenuLogic.query(draft.text, caret: (draft.text as NSString).length),
+              case .chat(let id) = route, model.current?.id == id else { return [] }
+        return SlashMenuLogic.filter(model.current?.commands ?? [], q)
+    }
+
+    /// A row taken: «/name » into the field; never sent.
+    private func put(_ e: SlashEntry) { model.setText(e.insertion, in: route) }
+
+    /// A file from Files: copied into the outbox while its security scope is open.
+    private static func copyIn(_ url: URL) -> URL? {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let dest = AmboModel.outboxSlot().appendingPathComponent(url.lastPathComponent)
+        return (try? FileManager.default.copyItem(at: url, to: dest)) != nil ? dest : nil
+    }
+}
+
+/// The quotes in the composer, each with the field over it for what the user says before it; the main field answers the last.
+/// More than fits scrolls, its end in sight.
+private struct QuotedAnswers: View {
+    let route: Route
+    @Environment(AmboModel.self) private var model
+    @State private var height: CGFloat = 0
+    /// The field being written in stays while it is empty.
+    @FocusState private var writing: UUID?
+    private static let most: CGFloat = 220   // about a third of an iPhone's screen over the keyboard
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(model.drafts[route]?.quotes ?? []) { q in
+                    if !q.above.isEmpty || writing == q.id {
+                        TextField("", text: Binding(
+                            get: { model.drafts[route]?.quotes.first { $0.id == q.id }?.above ?? "" },
+                            set: { model.setAbove($0, quote: q.id, in: route) }), axis: .vertical)
+                        .writingToolsBehavior(.disabled)
+                        .focused($writing, equals: q.id)
+                    }
+                    QuoteBar(text: q.quote) { model.drafts[route]?.remove(quote: q.id) }
+                    .padding(.trailing, 10)
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("composerQuote")
+                }
+            }
+            .padding(.top, 6)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        }
+        .defaultScrollAnchor(.bottom)
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: min(height, Self.most))
+    }
+}
+
+/// A glyph drawn small and tapped as Apple's 44 points: the room around it takes the tap and changes no layout.
+struct SmallTap: ViewModifier {
+    func body(content: Content) -> some View { content.contentShape(Rectangle().inset(by: -8)) }
+}
+
+/// A message that has not reached the model: one line over the field, with what it waits for, and a way to take it back.
+struct PendingRow: View {
+    let symbol: String
+    let text: String
+    let note: String
+    var action: String?
+    var onAction: () -> Void = {}
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).font(.footnote).foregroundStyle(.secondary)
+            SwiftUI.Text(verbatim: text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? text)
+                .font(.footnote).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+            SwiftUI.Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
+            if let action {
+                Button(action, action: onAction).font(.footnote.weight(.medium)).foregroundStyle(Color.systemAccent)
+                    .buttonStyle(.plain).modifier(SmallTap())
+            }
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 7)
+        .background(.quaternary.opacity(0.5), in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("pending")
+    }
+}
+
+/// A photo or video from the library, as a file in the outbox (JPEG and H.264 by `.compatible`, so the Mac's model
+/// reads it; HEIC it may not).
+struct PickedFile: Transferable {
+    let url: URL
+
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .image) { received in try PickedFile(copying: received.file) }
+        FileRepresentation(importedContentType: .movie) { received in try PickedFile(copying: received.file) }
+    }
+
+    init(url: URL) { self.url = url }
+
+    init(copying file: URL) throws {
+        let dest = AmboModel.outboxSlot().appendingPathComponent(file.lastPathComponent)
+        try FileManager.default.copyItem(at: file, to: dest)
+        url = dest
+    }
+}
+
+struct AttachmentChip: View {
+    private enum Text {
+        static let remove = "Remove"
+    }
+
+    let attachment: Attachment
+    var removable = true
+    var onRemove: () -> Void
+    @State private var thumbnail: UIImage?
+    @Environment(\.displayScale) private var scale
+
+    private var size: String? {
+        let bytes = (try? attachment.url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize
+        return bytes.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) }
+    }
+
+    var body: some View {
+        VStack(spacing: 3) {
+            Group {
+                if let thumbnail {
+                    Image(uiImage: thumbnail).resizable().scaledToFill()
+                } else {
+                    Image(systemName: FileIcon.symbol(attachment.name)).font(.title2).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 56, height: 56)
+            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            // As the Mac's chip: the name in label, the size in secondary label.
+            SwiftUI.Text(attachment.name)
+                .font(.caption2)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(width: 64)
+            if let size {
+                SwiftUI.Text(size)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+        .overlay(alignment: .topTrailing) {
+            if removable {
+                Button(Text.remove, systemImage: "xmark.circle.fill", action: onRemove)
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.tertiary)
+                    .background(Circle().fill(Color(.systemBackground)).padding(2))
+                    .buttonStyle(.plain)
+                    .modifier(SmallTap())
+                    .offset(x: 4, y: -4)
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("attachment-\(attachment.name)")
+        .task(id: attachment.url) {
+            let r = QLThumbnailGenerator.Request(fileAt: attachment.url, size: CGSize(width: 56, height: 56),
+                                                 scale: scale, representationTypes: .all)
+            thumbnail = try? await QLThumbnailGenerator.shared.generateBestRepresentation(for: r).uiImage
+        }
+    }
+}
+
+/// The system camera; the photo becomes a JPEG in the outbox, named as the Mac names a screenshot.
+struct CameraView: UIViewControllerRepresentable {
+    var onPhoto: (URL) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let p = UIImagePickerController()
+        p.sourceType = .camera
+        p.delegate = context.coordinator
+        return p
+    }
+
+    func updateUIViewController(_ vc: UIImagePickerController, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let parent: CameraView
+        init(_ p: CameraView) { parent = p }
+
+        private static let stamp: DateFormatter = {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+            return f
+        }()
+
+        func imagePickerController(_ picker: UIImagePickerController,
+                                   didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) {
+                let name = "Photo " + Self.stamp.string(from: Date()) + ".jpg"
+                let url = AmboModel.outboxSlot().appendingPathComponent(name)
+                if (try? data.write(to: url)) != nil { parent.onPhoto(url) }
+            }
+            parent.dismiss()
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { parent.dismiss() }
+    }
+}
+
+
+/// The «/» list over the composer, drawn as iOS draws suggestions over a field (Messages' mentions): a glass panel of
+/// plain rows, the name and its description in the secondary colour, small section headings; the last row nearest the
+/// field. At most about six rows show; more scroll.
+struct SlashList: View {
+    let rows: [SlashEntry]
+    let take: (SlashEntry) -> Void
+
+    private var height: CGFloat {
+        var h: CGFloat = 8
+        for (i, e) in rows.enumerated() {
+            if i == 0 || rows[i - 1].kind != e.kind { h += 34 }
+            h += e.detail.isEmpty ? 38 : 56
+        }
+        return h
+    }
+
+    var body: some View {
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(rows.enumerated()), id: \.offset) { i, e in
+                    if i == 0 || rows[i - 1].kind != e.kind {
+                        SwiftUI.Text(SlashMenuLogic.sectionTitle(e.kind))
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 16)
+                            .padding(.top, 10)
+                            .padding(.bottom, 4)
+                    }
+                    Button { take(e) } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            SwiftUI.Text(e.title)
+                                .font(.body)
+                                .foregroundStyle(.primary)
+                                .lineLimit(1)
+                            if !e.detail.isEmpty {
+                                SwiftUI.Text(e.detail)
+                                    .font(.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 8)
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityIdentifier("slashRow")
+                }
+            }
+            .padding(.vertical, 4)
+        }
+        // As tall as its rows, up to about six (a ScrollView takes all the height it is offered otherwise).
+        .frame(height: min(300, height))
+        .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .accessibilityIdentifier("slashList")
+    }
+}

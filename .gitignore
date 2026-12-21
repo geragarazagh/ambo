@@ -1,0 +1,10 @@
+*.app/
+vendor/
+*.dmg
+.release
+appcast.xml
+*.provisionprofile
+.build/
+Tests/engine-harness/last-run*.txt
+ios/devices.local
+Tests/engine-harness/engine-harness
