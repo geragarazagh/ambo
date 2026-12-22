@@ -187,7 +187,7 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
        \(cliName) rewind on|off|status          the main window's last minute kept as pictures for a bug report (off by
                                                 default; kept across launches): a frame only when the window drew, at most
                                                 4 a second, at 1 pixel a point; status says since when and how much it holds
-       \(cliName) rewind save DIR               writes the last minute to DIR: 0001.jpg … and index.json (each frame's
+       \(cliName) rewind save DIR               writes the last minute to DIR (one with no index.json in it): 0001.jpg … and index.json (each frame's
                                                 time, the app's last marked operation, how long it took to draw)
        \(cliName) diag tail [N] [--json] [--full]   the last N lines (20) of the diagnostics log (stalls, launches, the
                                                 phone's lines), one a line; --json as written, --full values whole
@@ -1817,6 +1817,8 @@ enum CommandSocket {
     if call.cmd == "start" || !CommandServer.answering { startApp() }
     if call.cmd == "start" { exit(0) }
 
+    if call.cmd == "rewind", call.words.first == "save", case let dir = (call.words[1] as NSString).expandingTildeInPath,
+       FileManager.default.fileExists(atPath: dir + "/index.json") { fail("\(dir) already holds an index.json.") }
     var input = Data()
     if (call.cmd == "new" && call.words.first == "-") || (call.cmd == "send" && call.words[1] == "-") {
         input = FileHandle.standardInput.readDataToEndOfFile()
