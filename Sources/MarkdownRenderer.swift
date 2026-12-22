@@ -257,10 +257,12 @@ final class MarkdownRenderer {
         func isQuote(_ i: Int) -> Bool { i >= 0 && i < lines.count && (lines[i].hasPrefix("> ") || lines[i] == ">") }
         let plain: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: NSColor.labelColor]
         var out: [(quote: Bool, text: NSMutableAttributedString)] = []
+        var another = false   // a blank line between two quoting ones: two quotes, not one
         for (i, line) in lines.enumerated() {
             let quote = isQuote(i)
             let blank = line.trimmingCharacters(in: .whitespaces).isEmpty
-            if blank, isQuote(i - 1) || isQuote(i + 1) { continue }
+            if blank, isQuote(i - 1) || isQuote(i + 1) { another = true; continue }
+            defer { another = false }
             let piece: NSAttributedString
             if quote {
                 var rest = line.dropFirst()
@@ -273,7 +275,7 @@ final class MarkdownRenderer {
             } else {
                 piece = NSAttributedString(string: line, attributes: plain)
             }
-            if let last = out.last, last.quote == quote {
+            if let last = out.last, last.quote == quote, !(quote && another) {
                 last.text.append(NSAttributedString(string: "\u{2028}", attributes: plain))
                 last.text.append(piece)
             } else {
