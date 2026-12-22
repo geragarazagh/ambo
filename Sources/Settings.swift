@@ -228,12 +228,18 @@ private enum Text {
         let nc = NotificationCenter.default
         observers = [
             nc.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.reload() }
+                // Closed or behind another pane, it is read again when it shows: any default of the app changing rebuilt it.
+                MainActor.assumeIsolated { if self?.view.window?.isVisible == true { self?.reload() } }
             },
             nc.addObserver(forName: KeepAwake.changed, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.reload() }
             },
         ]
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        reload()
     }
 
     func reload() {

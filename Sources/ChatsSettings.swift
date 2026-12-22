@@ -124,8 +124,13 @@ extension Compaction.IdleMode {
         view = v
         reload()
         observer = NotificationCenter.default.addObserver(forName: UserDefaults.didChangeNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.reload() }
+            MainActor.assumeIsolated { if self?.view.window?.isVisible == true { self?.reload() } }
         }
+    }
+
+    override func viewWillAppear() {
+        super.viewWillAppear()
+        reload()
     }
 
     func reload() {
