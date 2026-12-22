@@ -75,6 +75,11 @@ import AppKit
         }
         // The text size is one for every transcript and kept across launches, as Notes keeps its own.
         TranscriptView.restoreZoom()
+        var files = rlimit()
+        if getrlimit(RLIMIT_NOFILE, &files) == 0, files.rlim_cur < 4096 {
+            files.rlim_cur = min(4096, files.rlim_max)
+            setrlimit(RLIMIT_NOFILE, &files)
+        }
         _ = Store.shared
         StoreTrouble.start()
         Store.shared.sweepPasted()
