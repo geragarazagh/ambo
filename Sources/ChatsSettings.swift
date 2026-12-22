@@ -104,6 +104,7 @@ extension Compaction.IdleMode {
         for (title, control, note) in rows {
             let label = NSTextField(labelWithString: title)
             label.alignment = .right
+            control.setAccessibilityTitleUIElement(label)
             for s in [label, control, note].compactMap({ $0 }) { s.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(s) }
             NSLayoutConstraint.activate([
                 control.topAnchor.constraint(equalTo: above?.bottomAnchor ?? v.topAnchor, constant: above == nil ? 20 : 18),

@@ -141,6 +141,8 @@ private enum Text {
         }
         modelPopup.toolTip = Text.model
         effortPopup.toolTip = Text.effort
+        modelPopup.setAccessibilityLabel(Text.model)
+        effortPopup.setAccessibilityLabel(Text.effort)
         modelPopup.target = self
         modelPopup.action = #selector(modelChosen)
         effortPopup.target = self

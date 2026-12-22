@@ -171,6 +171,9 @@ private enum Text {
             n.textColor = .secondaryLabelColor
             n.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
         }
+        folder.setAccessibilityTitleUIElement(folderLabel)
+        savePopup.setAccessibilityTitleUIElement(saveLabel)
+        awakePopup.setAccessibilityTitleUIElement(awakeLabel)
         for s in [folderLabel, folder, folderNote, saveLabel, savePopup, saveNote, dockLabel, bounce, bounceNote, loginLabel, login, loginNote, awakeLabel, awakePopup, awakeNote, approve] as [NSView] {
             s.translatesAutoresizingMaskIntoConstraints = false; v.addSubview(s)
         }

@@ -289,6 +289,7 @@ import AppKit
         }
         let c = Chats.shared.controller(id)
         controller = c
+        wasBusy = false
         waits = c.chat?.isUnread ?? false
         c.attach(self)
         if view.window != nil, view.bounds.width > 0 { loadTranscript() } else { pendingLoad = true }
@@ -391,11 +392,19 @@ import AppKit
 
     func chatStatusChanged() {
         guard let c = controller else { return }
+        if wasBusy, !c.busy, view.window?.isKeyWindow == true, NSWorkspace.shared.isVoiceOverEnabled {
+            let said = c.lastError ?? c.chat?.messages.last { $0.kind == nil && $0.role == .assistant && !$0.isQuietReply }.map { PlainText.from(markdown: $0.text, limit: 300) } ?? ""
+            NSAccessibility.post(element: view.window as Any, notification: .announcementRequested,
+                                 userInfo: [.announcement: said, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+        }
+        wasBusy = c.busy
         composer.setBusy(c.busy)
         transcript.setStatus(c.statusLine, running: c.busy)
         transcript.setNotDelivered(c.notDelivered)
         setTokens([c.folderLine, c.tokensLine].filter { !$0.isEmpty }.joined(separator: " · "))
     }
+
+    private var wasBusy = false
 
     /// The chat's tokens under its title in the bar; empty when there is no chat or no count.
     private func setTokens(_ tokens: String) {

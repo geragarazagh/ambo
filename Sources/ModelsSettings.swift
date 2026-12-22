@@ -70,6 +70,7 @@ private enum Text {
         }
         groupPopup.target = self
         groupPopup.action = #selector(groupChosen)
+        groupPopup.setAccessibilityTitleUIElement(groupLabel)
         let ruleLabel = NSTextField(labelWithString: Text.newer)
         for (t, r) in [(Text.replace, NewModelRule.replace), (Text.addNew, .addAsNew), (Text.addUnchecked, .addUnchecked)] {
             rulePopup.addItem(withTitle: t)
@@ -77,6 +78,7 @@ private enum Text {
         }
         rulePopup.target = self
         rulePopup.action = #selector(ruleChosen)
+        rulePopup.setAccessibilityTitleUIElement(ruleLabel)
 
         table.addTableColumn(NSTableColumn(identifier: .init("model")))
         table.headerView = nil

@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 private enum Text {
     static let copy = "Copy"
+    static let copyCode = "Copy Code"
     static let copied = "Copied"
     static let copyResponse = "Copy"
     static let share = "Share"
@@ -302,12 +303,10 @@ final class CodeCopyView: NSView {
         trackingAreas.forEach(removeTrackingArea)
         addTrackingArea(NSTrackingArea(rect: buttonRect, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
                                        owner: self, userInfo: nil))
-        if iconOnly {
-            toolTip = Text.copy
-            setAccessibilityElement(true)
-            setAccessibilityRole(.button)
-            setAccessibilityLabel(Text.copy)
-        }
+        if iconOnly { toolTip = Text.copy }
+        setAccessibilityElement(true)
+        setAccessibilityRole(.button)
+        setAccessibilityLabel(iconOnly ? Text.copy : Text.copyCode)
     }
 
     override func accessibilityPerformPress() -> Bool { attachment?.copyCode(); return true }
