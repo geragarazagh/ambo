@@ -301,6 +301,8 @@ final class TranscriptView: NSView {
     private(set) var away = false
     /// A jump to the bottom is animating: its own moves of the clip view neither unpin nor re-pin the user.
     private var jumping = false
+    /// Counts the glides given up: the end of an old one is not the end of the one now under way.
+    private var jumps = 0
 
     /// How far the end of the chat lies below the visible part, in points.
     var distanceFromBottom: CGFloat {
@@ -343,6 +345,7 @@ final class TranscriptView: NSView {
         let distance = y - clip.bounds.minY
         guard distance > 0.5 else { scrollToBottom(); updateAway(); return }
         jumping = true
+        let jump = jumps
         updateAway()
         let glide = min(distance, clip.bounds.height * 1.5)
         if distance > glide {
@@ -357,7 +360,7 @@ final class TranscriptView: NSView {
             clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.minX, y: y))
         }, completionHandler: { [weak self] in
             MainActor.assumeIsolated {
-                guard let self else { return }
+                guard let self, self.jumps == jump else { return }
                 self.jumping = false
                 // Text that came during the glide: the end as it is now, and pinned from here.
                 self.scrollToBottom()
@@ -502,6 +505,13 @@ final class TranscriptView: NSView {
     /// `notDelivered`: the messages marked «Not Delivered»; nil keeps those marked now (a reload of the same chat).
     func load(_ all: [Message], notDelivered: Set<UUID>? = nil) {
         Diag.mark("transcript.load")
+        // A glide to the end of the chat left would finish on this one, over the place it opens at.
+        if jumping {
+            jumps += 1
+            jumping = false
+            let clip = scrollView.contentView
+            NSAnimationContext.runAnimationGroup { $0.duration = 0; clip.animator().setBoundsOrigin(clip.bounds.origin) }
+        }
         if let notDelivered { self.notDelivered = notDelivered }
         // Kept from earlier chat files: answers that said only «No response requested.» (Message).
         let messages = all.filter { !$0.isQuietReply }
