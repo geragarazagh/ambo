@@ -525,7 +525,7 @@ struct RemoteDevice: Codable, Sendable {
                     if self.device == nil, let data, data.count > RemoteSession.maxStrangerFrame { self.close(); return }
                     if let data {
                         if opcode == .binary { self.received(file: data) } else if let f = Frame.from(data) { self.handle(f) }
-                    }
+                    } else if opcode == .binary { self.received(file: Data()) }   // an empty file: without its answer the phone's queue stood
                     self.receive()
                 }
             }
@@ -569,6 +569,7 @@ struct RemoteDevice: Codable, Sendable {
             show(id)
         case .helpers:
             wantsHelpers = true
+            lastHelpers = nil   // the phone forgot them when it left the chat
             sendHelpers()
         case .send:
             if again(f) { return }
@@ -1246,7 +1247,9 @@ struct RemoteDevice: Codable, Sendable {
         // new version, and the phone fetches it anew.
         let paths = Array(Set(snap.closed.filter { $0.kind == nil }.flatMap { RemoteFiles.references($0).map(\.path) }))
         FileWatch.shared.watch(paths, by: self) { [weak self] _ in self?.scheduleChat() }
-        let waiting = ctl.queued.map(\.text)
+        let waiting = ctl.queued.map { q in
+            q.text.isEmpty ? q.attachments.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") : q.text
+        }
         f.queued = waiting.isEmpty ? nil : waiting
         f.streaming = snap.streaming
         let l = line(ctl)
