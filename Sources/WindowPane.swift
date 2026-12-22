@@ -295,6 +295,8 @@ import AppKit
         }
         guard let id, Store.shared.chat(id) != nil else {
             transcript.load([], notDelivered: [])
+            // No chat behind the field: what stood there is in its own chat's draft, and Send here led nowhere.
+            composer.draft = ComposerDraft()
             queue.show([])
             transcript.setStatus(nil, running: false)
             setTokens("")
