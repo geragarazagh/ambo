@@ -1146,7 +1146,7 @@ final class AmboModel {
     static func effort(_ e: String, for m: RemoteModel?, fallback: String) -> String {
         guard let m, let lowest = m.efforts.first else { return "" }
         if m.efforts.contains(e) { return e }
-        let all = ["low", "medium", "high", "xhigh", "max"]
+        let all = ["low", "medium", "high", "xhigh", "max", "ultra"]
         guard let rank = all.firstIndex(of: e) else { return m.efforts.contains(fallback) ? fallback : lowest }
         return m.efforts.last { (all.firstIndex(of: $0) ?? 0) <= rank } ?? lowest
     }
