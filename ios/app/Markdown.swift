@@ -190,7 +190,7 @@ enum ProseRenderer {
         }
 
         let listItem = /^(\s*)([-*+]|\d{1,9}[.)])\s+(.*)$/
-        let heading = /^(#{1,6})\s+(.*?)\s*#*\s*$/
+        let heading = /^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$/
         for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
             var line = String(raw)
             var isQuote = false
