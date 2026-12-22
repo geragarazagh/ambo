@@ -562,7 +562,7 @@ struct TableView: View {
 
     var body: some View {
         ScrollView(.horizontal) {
-            Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 6) {
+            Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in

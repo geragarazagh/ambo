@@ -400,9 +400,9 @@ import AppKit
     func chatStatusChanged() {
         guard let c = controller else { return }
         if wasBusy, !c.busy, view.window?.isKeyWindow == true, NSWorkspace.shared.isVoiceOverEnabled {
-            let said = c.lastError ?? c.chat?.messages.suffix(while: { $0.role != .user }).last { $0.kind == nil && $0.role == .assistant && !$0.isQuietReply }.map { PlainText.from(markdown: $0.text, limit: 300) } ?? ""
-            NSAccessibility.post(element: view.window as Any, notification: .announcementRequested,
-                                 userInfo: [.announcement: said, .priority: NSAccessibilityPriorityLevel.medium.rawValue])
+            let said = c.lastError ?? c.chat.map { PlainText.from(markdown: Commands.answer($0), limit: 300) } ?? ""
+            if !said.isEmpty { NSAccessibility.post(element: view.window as Any, notification: .announcementRequested,
+                                 userInfo: [.announcement: said, .priority: NSAccessibilityPriorityLevel.medium.rawValue]) }
         }
         wasBusy = c.busy
         composer.setBusy(c.busy)
