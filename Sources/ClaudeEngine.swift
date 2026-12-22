@@ -238,7 +238,8 @@ import Foundation
             "--model", model,
             "--replay-user-messages",
         ]
-        if Self.thinkingDisplay { arguments += ["--thinking-display", "summarized"] }
+        flagged = Self.thinkingDisplay
+        if flagged { arguments += ["--thinking-display", "summarized"] }
         // "": a model that takes no effort (Haiku 4.5, as the CLI's model list says).
         if !effort.isEmpty { arguments += ["--effort", effort] }
         if let sessionId { arguments += ["--resume", sessionId] }
@@ -300,13 +301,15 @@ import Foundation
     /// The flag stands in no help of Claude Code's: a version that no longer knows it is started without it, and only the thinking's
     /// words are missing. The CLI updates by itself, and every Claude chat would have failed that day.
     private static var thinkingDisplay = true
+    /// This process was started with it: chats started together fail together, and each is started again.
+    private var flagged = false
 
     private func exited(code: Int32, generation gen: Int) {
         guard gen == generation else { return }
         child = nil
         for callback in pendingControls.values { callback("Claude Code stopped") }
         pendingControls.removeAll()
-        if !isShutDown, !initSeen, code != 0, Self.thinkingDisplay, stderr.lastLines.contains("--thinking-display") {
+        if !isShutDown, !initSeen, code != 0, flagged, stderr.lastLines.contains("--thinking-display") {
             Self.thinkingDisplay = false
             let messages = unconfirmed
             if start() {
