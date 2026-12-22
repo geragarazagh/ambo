@@ -469,6 +469,12 @@ final class MarkdownRenderer {
                     currentBlock = nil
                     var p = Para(kind: .table)
                     p.wraps = wraps(from: comps)
+                    if let item = innermostListItem(comps) {
+                        p.listItem = item.identity
+                        if seenItems.insert(item.identity).inserted {
+                            paras.append(Para(kind: .text(heading: 0), wraps: p.wraps, marker: (item.ordered, item.ordinal, item.depth), listItem: p.listItem))
+                        }
+                    }
                     if case .table(let columns) = tableComp.kind {
                         p.tableAlignments = columns.map {
                             switch $0.alignment {
@@ -524,6 +530,9 @@ final class MarkdownRenderer {
                         seenItems.insert(item.identity)
                         if case .text = p.kind {
                             p.marker = (item.ordered, item.ordinal, item.depth)
+                        } else {
+                            // An item that begins with code: its number stands on a line of its own over the block.
+                            paras.append(Para(kind: .text(heading: 0), wraps: p.wraps, marker: (item.ordered, item.ordinal, item.depth), listItem: p.listItem))
                         }
                     }
                 }
@@ -643,6 +652,8 @@ final class MarkdownRenderer {
         var string = text
         if intent.contains(.lineBreak) { string = "\u{2028}" }
         if intent.contains(.softBreak) { string = " " }
+        // The one tag models write in a table's cell, where Markdown has no line break of its own.
+        if intent.contains(.inlineHTML), string.wholeMatch(of: /<br\s*\/?>/.ignoresCase()) != nil { string = "\u{2028}" }
         let bold = intent.contains(.stronglyEmphasized)
         let italic = intent.contains(.emphasized)
         let code = intent.contains(.code)
