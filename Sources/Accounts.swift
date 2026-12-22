@@ -228,7 +228,7 @@ struct AccountState: Equatable, Sendable {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let file = dir.appendingPathComponent("\(p.rawValue)-setup.command")
         // The script removes itself first (zsh keeps reading the open file), so nothing of it stays in Caches.
-        var script = "#!/bin/zsh -il\nrm -f -- \"$0\"\nclear\n"
+        var script = "#!/bin/zsh -il\nrm -f -- \"$0\"\nsetopt pipefail\nclear\n"   // curl … | bash: offline, bash alone ends well on nothing
         if !before.isEmpty { script += "echo \(Self.quote(before))\necho\n" }
         // The closing line only after the tool succeeded; a failure leaves the tool's own words as the last ones.
         script += "if \(command); then\n  echo\n  echo \(Self.quote(done))\nelse\n  echo\n  echo 'It did not finish: the lines above say why.'\nfi\n"
