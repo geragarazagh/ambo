@@ -181,8 +181,8 @@ private struct ShareSheet: View {
         do {
             for f in item.files { ids.append(try await s.upload(f, name: f.lastPathComponent)) }
         } catch {
-            s.disconnect()
-            return ShareInbox.holds(req) ? .notSent(nil) : .app
+            defer { s.disconnect() }
+            return ShareInbox.holds(req) ? .notSent(s.phase == .live ? error.localizedDescription : nil) : .app
         }
         var f: Frame
         if let chat = item.chat {
