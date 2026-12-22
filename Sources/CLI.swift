@@ -704,13 +704,9 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
     }
 
     /// One poll of `wait`: busy, the answer so far, the turn's error.
-    /// A cut answer, or the one before a message still waiting in the queue, is no answer to what was asked: said, and exit 1.
-    static func turn(_ s: CLIState, _ c: Chat, stopped: Bool = false) -> Data {
+    static func turn(_ s: CLIState, _ c: Chat) -> Data {
         var o: [String: Any] = ["id": c.id.uuidString.lowercased(), "busy": s.busy.contains(c.id), "answer": answer(c)]
         if let e = c.lastError { o["error"] = e }
-        else if c.interrupted == true { o["error"] = "The turn was interrupted; what stands above is not the whole answer." }
-        else if let n = c.queued?.count, n > 0 { o["error"] = n == 1 ? "A message still waits in the queue." : "\(n) messages still wait in the queue." }
-        else if stopped { o["error"] = "The turn was stopped; what stands above is not the whole answer." }
         return json(o)
     }
 
@@ -1193,10 +1189,7 @@ enum CommandSocket {
                 return .none
             }
         case "wait":
-            switch chat(w[0]) {
-            case .success(let c): return .ok(Commands.turn(s, c, stopped: Chats.shared.existing(c.id)?.stoppedLast ?? false))
-            case .failure(let e): return .error(e.message)
-            }
+            switch chat(w[0]) { case .success(let c): return .ok(Commands.turn(s, c)); case .failure(let e): return .error(e.message) }
         case "status": return .ok(Commands.json(Commands.status(s, app: app)))
 
         case "new":
@@ -1998,7 +1991,7 @@ enum CommandSocket {
     guard CommandServer.answering else {
         switch CLIState.offline.find(call.words[0]) {
         case .failure(let e): fail(e.message)
-        case .success(let c): finish(Commands.turn(CLIState.offline, c, stopped: c.turn != nil))   // its work was under way when Ambo ended
+        case .success(let c): finish(Commands.turn(CLIState.offline, c))
         }
     }
     var chat = call.words[0]
