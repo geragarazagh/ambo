@@ -242,6 +242,7 @@ final class ChildProcess: @unchecked Sendable { // see the safety note below
         guard FileManager.default.fileExists(atPath: cwd, isDirectory: &isFolder), isFolder.boolValue else {
             throw ChildProcessError(description: "the folder \(cwd.isEmpty ? "(none)" : cwd) does not exist")
         }
+        guard access(cwd, X_OK) == 0 else { throw ChildProcessError(description: "the folder \(cwd) cannot be opened: \(String(cString: strerror(errno)))") }
         var inPipe: [Int32] = [-1, -1]
         var outPipe: [Int32] = [-1, -1]
         var errPipe: [Int32] = [-1, -1]
