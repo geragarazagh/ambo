@@ -151,7 +151,8 @@ private enum Text {
     private func evaluate(_ r: UUID) {
         let ctl = Chats.shared.existing(r)
         if ctl?.working == true, ctl?.isShown == true, let p = place(r) {
-            if watches[r] == nil {
+            // The session was lost and begun anew: its helpers are in another folder.
+            if watches[r] == nil || watches[r]?.folder != p.folder {
                 watches[r] = Watch(folder: p.folder, cwd: p.cwd)
                 startTimer()
             }

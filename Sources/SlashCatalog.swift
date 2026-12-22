@@ -111,7 +111,7 @@ import Foundation
     /// on disk shows the next time). A test copy reads them only from AMBO_CODEX_BIN's stand-in.
     private var codexProbing: Set<String> = []
     private func ensureCodex(folder: String) {
-        guard codexProbing.insert(folder).inserted, let path = EngineBinary.codex() else { return }
+        guard let path = EngineBinary.codex(), codexProbing.insert(folder).inserted else { return }   // looked for again once Codex is there
         if TestBuild.on, (ProcessInfo.processInfo.environment["AMBO_CODEX_BIN"] ?? "").isEmpty { codexProbing.remove(folder); return }
         Task.detached(priority: .utility) {
             let skills = Self.codexSkills(path, folder: folder)
