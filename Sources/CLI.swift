@@ -1973,6 +1973,10 @@ enum CommandSocket {
     while Date() < until {
         let v = NSDictionary(contentsOf: plist)?["CFBundleShortVersionString"] as? String ?? before
         if v != before && CommandServer.answering { print("Updated to \(installing); running."); exit(0) }
+        // The app holds the install while chats work: it goes in by itself later, and nothing failed.
+        if v == before, let r = CommandServer.send(sent, within: 5), r.first == 0,
+           let o = (try? JSONSerialization.jsonObject(with: Data(r.dropFirst()))) as? [String: Any],
+           let l = (o["lines"] as? [[String]])?.first, l.count == 2, l[0] == "waiting" { print(l[1]); exit(0) }
         usleep(500_000)
     }
     fail("The update to \(installing) did not finish in 2 minutes.")
