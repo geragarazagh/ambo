@@ -544,6 +544,19 @@ struct CodeView: View {
     }
 }
 
+/// A cell as wide as its words up to 260 pt, then wrapped. A frame alone is asked for its height in a scroll view that offers no
+/// width, answers for one line, and long cells were cut.
+private struct CappedCell: ViewModifier {
+    private struct Capped: Layout {
+        private func fit(_ s: LayoutSubview) -> ProposedViewSize { ProposedViewSize(width: min(s.sizeThatFits(.unspecified).width, 260), height: nil) }
+        func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { subviews.first.map { $0.sizeThatFits(fit($0)) } ?? .zero }
+        func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+            if let s = subviews.first { s.place(at: bounds.origin, proposal: fit(s)) }
+        }
+    }
+    func body(content: Content) -> some View { Capped { content } }
+}
+
 struct TableView: View {
     let rows: [[String]]
 
@@ -555,8 +568,7 @@ struct TableView: View {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(Self.inline(cell))
                                 .font(i == 0 ? .subheadline.weight(.semibold) : .subheadline)
-                                .frame(maxWidth: 260, alignment: .leading)
-                                .fixedSize(horizontal: false, vertical: true)
+                                .modifier(CappedCell())
                         }
                     }
                     if i == 0 { Divider().gridCellUnsizedAxes(.horizontal) }
