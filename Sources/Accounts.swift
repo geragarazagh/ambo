@@ -147,11 +147,16 @@ struct AccountState: Equatable, Sendable {
                 // Antigravity says «signed in» only by answering with its quotas, which needs the network: offline, what was
                 // known stays («Not signed in» and a Sign In button stood there for a signed-in person).
                 // The same when the tool answered with a fault of the service.
-                for (p, st) in found where st.installed && st.signed == .unknown { found[p] = accounts.states[p] ?? st }
+                for (p, st) in found where st.installed && st.signed == .unknown {
+                    // Just installed: what was known before is that it was not there.
+                    if let was = accounts.states[p], was.installed { found[p] = was }
+                }
                 if !Reachability.shared.online {
                     for (p, st) in found where st.installed && !st.ready { found[p] = accounts.states[p] ?? AccountState(installed: true, signed: .unknown) }
                 }
+                let joined = found.filter { $0.value.ready && accounts.states[$0.key].map { !$0.ready } ?? false }.map(\.key)
                 accounts.states = found
+                joined.forEach(ModelDiscovery.shared.connected)
                 // Signed out or removed: the plan's old limits are no longer this account's, and were shown until each
                 // window's reset passed, up to a week (Codex's go the same way, ModelDiscovery).
                 for p in [Provider.claude, .gemini] where found[p].map({ !$0.installed || $0.signed == .no }) ?? false {

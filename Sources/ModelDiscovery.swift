@@ -62,9 +62,16 @@ import AppKit
         }
     }
 
+    /// The provider was just installed or signed in: its list, empty until now, is asked for again.
+    func connected(_ p: Provider) {
+        attempted[p] = nil
+        refresh(p, ifOlderThan: 0)
+    }
+
     private func refresh(_ p: Provider, ifOlderThan age: TimeInterval) {
         let now = Date()
-        if let f = ModelList.shared.fetched(p), now.timeIntervalSince(f) < age { return }
+        // A date ahead of now was written while the clock was wrong.
+        if let f = ModelList.shared.fetched(p), (0..<max(age, .ulpOfOne)).contains(now.timeIntervalSince(f)) { return }
         // Settings opened twice in a row asks once.
         if let a = attempted[p], now.timeIntervalSince(a) < 60 { return }
         if p == .codex { refreshCodex(at: now); return }
