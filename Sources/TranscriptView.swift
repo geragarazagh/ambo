@@ -192,6 +192,10 @@ final class TranscriptView: NSView {
                                                name: NSScrollView.willStartLiveScrollNotification, object: scrollView)
         NotificationCenter.default.addObserver(self, selector: #selector(liveScrollEnded),
                                                name: NSScrollView.didEndLiveScrollNotification, object: scrollView)
+        // Posted on any thread.
+        dayToken = NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { if let self, !self.messages.isEmpty { self.reloadKeepingPlace() } }
+        }
         NotificationCenter.default.addObserver(self, selector: #selector(zoomDidChange),
                                                name: Self.zoomDidChange, object: nil)
         Self.all.add(self)
@@ -1328,6 +1332,8 @@ final class TranscriptView: NSView {
         NotificationCenter.default.post(name: zoomDidChange, object: nil)
     }
 
+    private var dayToken: NSObjectProtocol?
+    isolated deinit { dayToken.map(NotificationCenter.default.removeObserver) }
     @objc private func zoomDidChange() {
         Diag.mark("zoom")
         let size = Self.zoomSizes[Self.zoomStep]
