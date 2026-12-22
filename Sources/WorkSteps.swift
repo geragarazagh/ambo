@@ -160,7 +160,8 @@ enum ToolSummary {
     /// An edit as a unified-diff-like hunk: every old line with «-», every new line with «+».
     private static func diff(old: String, new: String, all: Bool) -> String {
         func mark(_ text: String, _ sign: String) -> [String] {
-            text.isEmpty ? [] : text.split(separator: "\n", omittingEmptySubsequences: false).map { sign + $0 }
+            // «\r\n» is one Character, no «\n»: an edit of a Windows file was one line for the whole text.
+            text.isEmpty ? [] : text.replacingOccurrences(of: "\r\n", with: "\n").split(separator: "\n", omittingEmptySubsequences: false).map { sign + $0 }
         }
         return ([all ? "@@ every occurrence @@" : "@@"] + mark(old, "-") + mark(new, "+")).joined(separator: "\n")
     }

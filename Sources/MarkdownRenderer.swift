@@ -878,7 +878,7 @@ final class MarkdownRenderer {
     /// copy control at the end of the first line. Used by answers and by the open steps of work (TranscriptWork).
     func codeParagraph(_ code: String, copy: CodeCopyAttachment, indent x: CGFloat, spacingBefore: CGFloat) -> NSMutableAttributedString {
         let s = style.scale
-        let body = code.isEmpty ? " " : code
+        let body = code.isEmpty ? " " : code.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
         let font = style.font(size: style.codeSize, mono: true)
         let para = NSMutableParagraphStyle()
         let padH = TranscriptMetrics.codePadH * s

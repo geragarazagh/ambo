@@ -603,8 +603,9 @@ enum PlainText {
     static func from(markdown: String, limit: Int) -> String {
         var prose: [String] = [], code: [String] = []
         var fence: String?
-        for raw in markdown.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = String(raw)
+        // At most 3000 characters of a line: the expressions below take seconds on one of 100 KB (JSON on one line).
+        for raw in (markdown.utf8.contains(13) ? markdown.replacingOccurrences(of: "\r\n", with: "\n") : markdown).split(separator: "\n", omittingEmptySubsequences: false) {
+            let line = String(raw.prefix(3000))
             let t = line.trimmingCharacters(in: .whitespaces)
             if let f = fence {
                 if t.hasPrefix(f) { fence = nil } else { code.append(t) }
