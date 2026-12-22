@@ -557,8 +557,8 @@ final class ImageAttachment: TranscriptAttachment {
     private let maxHeight: CGFloat
     /// What the answer says of the picture: VoiceOver's words for it.
     let alt: String
-    @MainActor let gallery: [String]
-    @MainActor let index: Int
+    @MainActor var gallery: [String]
+    @MainActor var index: Int
     @MainActor let context: TranscriptContext
 
     @MainActor init(path: String, naturalSize: CGSize, stamp: FileStamp?, maxHeight: CGFloat, gallery: [String], index: Int,

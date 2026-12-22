@@ -860,6 +860,8 @@ final class MarkdownRenderer {
                 ImageAttachment(path: path, naturalSize: size, stamp: stamp, maxHeight: (style.size * 38).rounded(),
                                 gallery: gallery.isEmpty ? [path] : gallery, index: gallery.isEmpty ? 0 : index, context: context, alt: alt)
             }
+            // Kept from an earlier flush, it knew only the pictures there were then: ← → in Quick Look had nowhere to go.
+            if !gallery.isEmpty { image.gallery = gallery; image.index = index }
             result = attachmentParagraph(image, indent: x, spacingBefore: space, copy: "![\(alt)](\(path))")
             prev = .block
 
@@ -881,6 +883,7 @@ final class MarkdownRenderer {
                     FileAttachment(path: path, title: title, shown: shown!, stamp: stamp, gallery: gallery,
                                    index: min(index, gallery.count - 1), style: style, context: context)
                 }
+                if let f = row as? FileAttachment { f.gallery = gallery; f.index = min(index, gallery.count - 1) }
             }
             result = attachmentParagraph(row, indent: x, spacingBefore: space, copy: "![\(title)](\(path))")
             prev = .block

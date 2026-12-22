@@ -28,8 +28,8 @@ final class FileAttachment: TranscriptAttachment {
     let title: String
     private(set) var shown: ShownFile
     @MainActor private(set) var stamp: FileStamp?
-    @MainActor let gallery: [String]
-    @MainActor let index: Int
+    @MainActor var gallery: [String]
+    @MainActor var index: Int
     @MainActor let context: TranscriptContext
     let font: NSFont
     let scale: CGFloat
