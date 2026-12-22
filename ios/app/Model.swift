@@ -207,6 +207,8 @@ final class AmboModel {
     @ObservationIgnored private var noticeClear: Task<Void, Never>?
     @ObservationIgnored private var searchTask: Task<Void, Never>?
     @ObservationIgnored private var searchQuery = ""
+    /// The list as last written for the Share sheet.
+    @ObservationIgnored private var keptChats: [Vault.CachedChat]?
     /// Titles the user gave that the Mac has not echoed yet: shown over the list's older ones.
     @ObservationIgnored private var renames: [UUID: String] = [:]
     /// The Mac's files fetched for the chats' pictures and chips, by variant, version and path; the same file asked twice
@@ -347,6 +349,7 @@ final class AmboModel {
     /// message's chat still being made was not let go, and the next message joined it and took the user there.
     func newChat() {
         newAsked = nil
+        showsDeleted = false   // the new chat stands in the other list
         selection = .new
     }
 
@@ -388,6 +391,7 @@ final class AmboModel {
         // Another Mac's: its figures and lists are not this one's.
         if p.mac != macName { usage = []; spend = nil; Vault.chats = [] }
         macName = p.mac
+        keptChats = nil
         chats = []
         deleted = []
         showsDeleted = false
@@ -529,7 +533,8 @@ final class AmboModel {
             chats = list
             deleted = f.deleted ?? []
             keepNote = f.keepNote ?? ""
-            Vault.chats = chats.filter { !$0.draft }.map { Vault.CachedChat(id: $0.id, title: $0.title, updated: $0.updated) }
+            let cached = chats.filter { !$0.draft }.map { Vault.CachedChat(id: $0.id, title: $0.title, updated: $0.updated) }
+            if cached != keptChats { Vault.chats = cached; keptChats = cached }
             // A turn that ends while its chat is on this screen is read here: the Mac cannot know what the screen shows.
             if active, case .chat(let id)? = selection, id != heldUnread, let i = chats.firstIndex(where: { $0.id == id }), chats[i].unread == true {
                 chats[i].unread = nil
@@ -835,7 +840,11 @@ final class AmboModel {
         guard reached() else { return }
         deleted.removeAll { ids.contains($0.id) }
         if case .chat(let open) = selection, ids.contains(open) { selection = nil }
-        for id in ids { tell(.erase, id) }
+        for id in ids {
+            tell(.erase, id)
+            // What was typed there and not sent goes too: nothing could reach it any more.
+            for a in drafts.removeValue(forKey: .chat(id))?.attachments ?? [] { try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent()) }
+        }
     }
 
     private func tell(_ kind: Frame.Kind, _ id: UUID) {
