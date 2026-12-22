@@ -103,8 +103,10 @@ private enum Text {
         let kept = ids.compactMap { Store.shared.chats[$0] }.filter { !$0.messages.isEmpty || $0.isKeptDraft }.map(\.id)
         ids.forEach(Chats.shared.delete)
         step(kept, name: kept.count > 1 ? Text.deletes : Text.delete, in: window) {
-            kept.forEach(Chats.shared.recover)
-            for (id, unread, resume) in was where Store.shared.chats[id] != nil { Store.shared.update(id) { $0.unread = unread; $0.autoResume = resume } }
+            // One written to meanwhile is back by itself, with an answer of its own.
+            let back = kept.filter { Store.shared.deleted[$0] != nil }
+            back.forEach(Chats.shared.recover)
+            for (id, unread, resume) in was where back.contains(id) { Store.shared.update(id) { $0.unread = unread; $0.autoResume = resume } }
             if let open { reopenChat(open, in: window) }
         } redo: { sleepIdle(kept) }
     }
