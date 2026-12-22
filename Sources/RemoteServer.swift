@@ -846,6 +846,7 @@ struct RemoteDevice: Codable, Sendable {
     private func received(file data: Data) {
         guard let up = pendingUpload else { return }
         pendingUpload = nil
+        guard data.count == up.size else { send(.error(Text.uploadFailed, upload: up.id)); return }
         // Written off the main thread (a 200 MB video would hold the Mac's window); names are taken one at a time on
         // the writer's serial queue, so two files of one name never meet.
         RemoteSession.writer.async { [weak self] in
