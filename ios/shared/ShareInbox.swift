@@ -62,10 +62,16 @@ enum ShareInbox {
         }
     }
 
+    /// The app has it: the record, then its files.
+    static func finish(_ w: (record: URL, item: SharedItem)) {
+        try? FileManager.default.removeItem(at: w.record)
+        if let slot = w.item.files.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: slot) }
+    }
+
     /// Folders no record names, a day after the last change in them: the sheet was swiped away before Send, and iOS tells nobody.
-    static func sweep(except used: Set<String>) {
+    static func sweep() {
         let fm = FileManager.default
-        let named = used.union(waiting().flatMap { $0.item.files.map { $0.deletingLastPathComponent().lastPathComponent } })
+        let named = Set(waiting().flatMap { $0.item.files.map { $0.deletingLastPathComponent().lastPathComponent } })
         for u in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         where u.pathExtension != "json" && !named.contains(u.lastPathComponent) {
             guard let at = try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,

@@ -107,6 +107,8 @@ final class AmboModel {
     private nonisolated enum Text {
         static let notConnected = "Not connected to the Mac."
         static let copied = "Copied"
+        static let shareWaits = "A shared item could not be saved on this device."
+        static let changeLost = "A change did not reach the Mac."
         static let lostFile = "A file is gone. Attach it again."
         static let pastedText = "Pasted Text"
         static let rename = "Rename"
@@ -1106,21 +1108,27 @@ final class AmboModel {
         try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent())
     }
 
+    /// Shares in the app's list that could not be written to disk yet: their own copies stay until it is.
+    @ObservationIgnored private var unfinished: [(record: URL, item: SharedItem)] = []
+
     /// What the Share extension left for the app: not sent, its files and text land in that chat's field, and the chat opens;
     /// sent out with no answer, it goes on as any message the Mac has not confirmed, under the same id.
     private func takeShared() {
-        let waiting = ShareInbox.waiting()
-        for (_, item) in waiting {
+        let waiting = ShareInbox.waiting().filter { w in !unfinished.contains { $0.record == w.record } }
+        var taken: [(record: URL, item: SharedItem)] = []
+        for (record, item) in waiting {
             var files: [Attachment] = []
             for f in item.files {
                 let slot = Self.outboxSlot().appendingPathComponent(f.lastPathComponent)
-                if (try? FileManager.default.moveItem(at: f, to: slot)) != nil { files.append(Attachment(url: slot)) }
-                // Not moved (a full disk): it is sent from where it lies.
-                else if FileManager.default.fileExists(atPath: f.path) { files.append(Attachment(url: f)) }
+                if (try? FileManager.default.copyItem(at: f, to: slot)) != nil { files.append(Attachment(url: slot)) }
             }
-            if let slot = item.files.first?.deletingLastPathComponent(), !files.contains(where: { $0.url.deletingLastPathComponent().path == slot.path }) {
-                try? FileManager.default.removeItem(at: slot)
+            // Not all of them (a full disk): the share waits whole for the next time.
+            guard files.count == item.files.filter({ FileManager.default.fileExists(atPath: $0.path) }).count else {
+                for a in files { try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent()) }
+                show(Text.shareWaits)
+                continue
             }
+            taken.append((record, item))
             let here = item.mac == nil || item.mac == macPin
             if item.transmitted == true, let req = item.req {
                 guard !outgoing.contains(where: { $0.id == req }) else { continue }
@@ -1140,10 +1148,13 @@ final class AmboModel {
             selection = route
         }
         // Now, not in half a second: the share's own record goes after it.
-        Outbox.save(drafts: drafts, outgoing: outgoing)
-        for (record, _) in waiting { try? FileManager.default.removeItem(at: record) }
-        let held = drafts.values.flatMap(\.attachments) + outgoing.flatMap(\.draft.attachments)
-        ShareInbox.sweep(except: Set(held.map { $0.url.deletingLastPathComponent().lastPathComponent }))
+        let saved = Outbox.save(drafts: drafts, outgoing: outgoing)
+        for t in taken {
+            // Held in memory now, so not taken twice in this run; on disk both ways until the list is written.
+            if saved { ShareInbox.finish(t) } else { unfinished.append(t) }
+        }
+        if saved { unfinished.forEach(ShareInbox.finish); unfinished = [] }
+        ShareInbox.sweep()
         pump()
     }
 

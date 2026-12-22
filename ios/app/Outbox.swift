@@ -70,20 +70,23 @@ enum Outbox {
         return k
     }
 
-    @MainActor static func save(drafts: [Route: Draft], outgoing: [Outgoing]) {
-        guard !unread else { return }
+    /// False when it could not be written.
+    @discardableResult @MainActor static func save(drafts: [Route: Draft], outgoing: [Outgoing]) -> Bool {
+        guard !unread else { return false }
         let kept = drafts.filter { !$0.value.isEmpty }
-        guard !kept.isEmpty || !outgoing.isEmpty else { try? FileManager.default.removeItem(at: file); return }
+        guard !kept.isEmpty || !outgoing.isEmpty else { try? FileManager.default.removeItem(at: file); return true }
         let k = Kept(drafts: kept.map { .init(route: $0.key, draft: $0.value) }, outgoing: outgoing)
         // Readable after the first unlock, as the token: the app may be woken behind the lock screen.
         do {
             // nosemgrep (the app must reach the unsent words behind the lock screen after the first unlock, so the file is protected until first user authentication, not completely)
             try JSONEncoder().encode(k).write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             failing = false
+            return true
         } catch {
             // The only copy of unsent words: a full disk is told once, until a save works again (keep() saves on every change).
             Diag.log("outbox.error", ["why": error.localizedDescription])
             if !failing { failing = true; trouble?() }
+            return false
         }
     }
 
