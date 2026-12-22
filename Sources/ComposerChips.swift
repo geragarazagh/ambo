@@ -256,6 +256,14 @@ final class ChipsBar: NSView {
         onChange?()
     }
 
+    /// The others off, the row staying where it was scrolled to.
+    func keep(only some: [String]) {
+        for c in chips where !some.contains(c.path) { c.removeFromSuperview() }
+        paths = some
+        isHidden = some.isEmpty
+        onChange?()
+    }
+
     func set(_ all: [String]) {
         paths = []
         stack.arrangedSubviews.forEach { $0.removeFromSuperview() }

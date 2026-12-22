@@ -330,7 +330,8 @@ private enum Text {
         let old = chips.paths
         guard old != new else { return }
         textView.breakUndoCoalescing()
-        if new.count > old.count, Array(new.prefix(old.count)) == old { chips.add(Array(new.dropFirst(old.count))) } else { chips.set(new) }
+        if new.count > old.count, Array(new.prefix(old.count)) == old { chips.add(Array(new.dropFirst(old.count))) }
+        else if new == old.filter(new.contains) { chips.keep(only: new) } else { chips.set(new) }
         guard let um = textView.undoManager else { return }
         um.registerUndo(withTarget: self) { c in MainActor.assumeIsolated { c.setChips(old, action: action) } }
         um.setActionName(action)
