@@ -34,7 +34,7 @@ import AppKit
             self?.composer.addFiles($0)
         }
         v.target = { [weak self] in self?.chatID }
-        v.onLateFiles = { [weak self] paths, chat in
+        let late: ([String], UUID?) -> Void = { [weak self] paths, chat in
             guard let self, let chat, chat != self.chatID else { self?.composer.addFiles(paths); return }
             // Another chat was opened while the source wrote the file: it joins the draft it was dropped on. Through that
             // chat's controller, which owns the draft: written into the store alone, the file was gone as soon as the
@@ -46,6 +46,8 @@ import AppKit
             c.draftEdited(d, by: nil)
             c.saveDraft(d)
         }
+        v.onLateFiles = late
+        composer.onChosenFiles = late
         view = v
         transcript.translatesAutoresizingMaskIntoConstraints = false
         pocket.translatesAutoresizingMaskIntoConstraints = false
@@ -57,7 +59,10 @@ import AppKit
             guard let c = self?.controller, let chat = c.chat else { return nil }
             return (chat.runFolder, !c.working)
         }
-        composer.onFolder = { [weak self] in self?.controller?.moveTo(folder: $0) }
+        composer.onFolder = { folder, chat in
+            guard let chat, Store.shared.chat(chat) != nil else { return }
+            Chats.shared.controller(chat).moveTo(folder: folder)
+        }
         jump.target = self
         jump.action = #selector(jumpToBottom(_:))
         transcript.onAwayChange = { [weak self] away in self?.jump.show(away) }

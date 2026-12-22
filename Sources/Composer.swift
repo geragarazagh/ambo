@@ -31,7 +31,9 @@ private enum Text {
     var onSend: ((_ text: String, _ attachments: [String], _ quote: String?) -> Void)?
     /// The chat's folder, and whether it can be changed now (nothing of the chat runs); the choice goes to `onFolder`.
     var folder: (() -> (path: String, free: Bool)?)?
-    var onFolder: ((String) -> Void)?
+    var onFolder: ((String, UUID?) -> Void)?
+    /// Files chosen in the Open panel, with the chat it was opened for.
+    var onChosenFiles: (([String], UUID?) -> Void)?
     var onStop: (() -> Void)?
     var chatID: (() -> UUID?)?
     var onModel: ((String) -> Void)?
@@ -394,7 +396,7 @@ private enum Text {
         return m
     }
 
-    @objc private func folderChosen(_ i: NSMenuItem) { if let p = i.representedObject as? String { onFolder?(p) } }
+    @objc private func folderChosen(_ i: NSMenuItem) { if let p = i.representedObject as? String { onFolder?(p, chatID?()) } }
 
     @objc private func otherFolder() {
         guard let w = window else { return }
@@ -404,8 +406,9 @@ private enum Text {
         panel.canCreateDirectories = true
         panel.prompt = "Choose"
         panel.directoryURL = (folder?()?.path).map { URL(fileURLWithPath: $0) }
+        let chat = chatID?()   // another may stand in the window by the time a folder is chosen
         panel.beginSheetModal(for: w) { [weak self] r in
-            MainActor.assumeIsolated { if r == .OK, let u = panel.url { self?.onFolder?(u.path) } }
+            MainActor.assumeIsolated { if r == .OK, let u = panel.url { self?.onFolder?(u.path, chat) } }
         }
     }
 
@@ -416,10 +419,12 @@ private enum Text {
         panel.canChooseFiles = true
         panel.canChooseDirectories = true
         panel.resolvesAliases = true
+        let chat = chatID?()
         panel.beginSheetModal(for: w) { [weak self] r in
             MainActor.assumeIsolated {
                 guard r == .OK, let self else { return }
-                self.addFiles(panel.urls.map(\.path))
+                let paths = panel.urls.map(\.path)
+                if let f = self.onChosenFiles { f(paths, chat) } else { self.addFiles(paths) }
             }
         }
     }
