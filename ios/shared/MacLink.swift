@@ -193,7 +193,21 @@ final class MacLink {
                 let md = context?.protocolMetadata(definition: NWProtocolWebSocket.definition) as? NWProtocolWebSocket.Metadata
                 switch md?.opcode {
                 case .text?:
-                    if let d = data, let f = Frame.from(d) { self.onEvent?(.frame(f)) }
+                    // A whole chat is a megabyte of JSON, up to three times a second while the model works: decoded off the main
+                    // thread, the next frame read only after it, so their order holds.
+                    if let d = data {
+                        Self.decoder.async {
+                            let f = Frame.from(d)
+                            DispatchQueue.main.async {
+                                MainActor.assumeIsolated {
+                                    guard self.connection === c else { return }
+                                    if let f { self.onEvent?(.frame(f)) }
+                                    if self.connection === c { self.receive(c) }
+                                }
+                            }
+                        }
+                        return
+                    }
                 case .binary?:
                     if let d = data { self.onEvent?(.binary(d)) }
                 case .close?:
@@ -208,11 +222,29 @@ final class MacLink {
         }
     }
 
+    private nonisolated static let decoder = DispatchQueue(label: "ambo.link.decode", qos: .userInitiated)
+
+    /// An upload past `uploadQuiet` whose bytes still leave is no lost Mac: a long film went again from its beginning, without end.
+    private var report: NWConnection.PendingDataTransferReport?
+    private func watchUpload(_ c: NWConnection) {
+        let last = report
+        report = c.startDataTransferReport()
+        last?.collect(queue: .main) { [weak self] r in
+            MainActor.assumeIsolated {
+                let path = r.aggregatePathReport
+                guard let self, self.connection === c, self.binaryOut > 0, path.sentTransportByteCount > path.retransmittedTransportByteCount else { return }
+                self.binarySince = Date()
+            }
+        }
+    }
+
     private func startPings(_ c: NWConnection) {
         pongWaiting = false
+        report = nil
         pingTimer = Timer.scheduledTimer(withTimeInterval: Self.pingInterval, repeats: true) { [weak self] _ in
             MainActor.assumeIsolated {
                 guard let self, self.connection === c else { return }
+                if self.binaryOut > 0 { self.watchUpload(c) } else { self.report = nil }
                 // An upload on its way: no ping now (it would wait behind the upload's bytes); the next tick after it.
                 if self.binaryOut > 0, let since = self.binarySince, Date().timeIntervalSince(since) < Self.uploadQuiet {
                     self.pongWaiting = false; return
