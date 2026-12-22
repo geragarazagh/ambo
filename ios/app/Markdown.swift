@@ -104,7 +104,7 @@ enum MarkdownSegments {
         var from = line.startIndex
         while let open = line[from...].range(of: "![") {
             guard let close = line[open.upperBound...].range(of: "]("),
-                  let end = line[close.upperBound...].firstIndex(of: ")") else { return nil }
+                  let end = closing(line, from: close.upperBound) else { return nil }
             let alt = String(line[open.upperBound..<close.lowerBound])
             var dest = line[close.upperBound..<end].trimmingCharacters(in: .whitespaces)
             if dest.hasPrefix("<"), let gt = dest.firstIndex(of: ">") { dest = String(dest[dest.index(after: dest.startIndex)..<gt]) }
@@ -116,6 +116,16 @@ enum MarkdownSegments {
             from = open.upperBound
         }
         return nil
+    }
+
+    /// The «)» that ends a link's address: brackets in pairs belong to the address («Screenshot (1).png»), as all do within <…>.
+    private static func closing(_ line: Substring, from: Substring.Index) -> Substring.Index? {
+        if line[from...].drop(while: { $0 == " " }).first == "<", let gt = line[from...].firstIndex(of: ">") { return line[gt...].firstIndex(of: ")") }
+        var depth = 0
+        for i in line[from...].indices {
+            if line[i] == "(" { depth += 1 } else if line[i] == ")" { if depth == 0 { return i }; depth -= 1 }
+        }
+        return line[from...].firstIndex(of: ")")
     }
 
     private static func opens(_ line: Substring, inList: Bool) -> (char: Character, count: Int)? {
