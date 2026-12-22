@@ -618,7 +618,8 @@ struct UsageBar: Identifiable, Sendable, Equatable {
     /// The bars of a span, each provider apart, from the summary's hours at or after `start`.
     static func bars(_ s: UsageSummary, period: UsagePeriod, start: Date, now: Date, calendar cal: Calendar = .current) -> [UsageBar] {
         let unit = period.unit(from: start, now: now)
-        let from = Int(start.timeIntervalSince1970 / 3600)
+        // Whole hours from the start on: in a zone with a half hour the one before began in the day before, and drew a bar of its own.
+        let from = Int((start.timeIntervalSince1970 / 3600).rounded(.up))
         var sums: [String: UsageBar] = [:]
         for (p, slice) in s.providers {
             for (hour, t) in slice.byHour where hour >= from && t.total > 0 {
