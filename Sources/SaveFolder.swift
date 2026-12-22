@@ -88,6 +88,7 @@ enum SaveFolder {
     nonisolated private static func report(_ error: any Error) {
         // Not in a block of the main queue: the queue would stand still until OK (answers, the phone, saves).
         RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { _ = NSAlert(error: error).runModal() } }
+        CFRunLoopWakeUp(CFRunLoopGetMain())   // a block given to the loop does not wake it
     }
 }
 
