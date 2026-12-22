@@ -176,7 +176,7 @@ private final class SlashRowView: NSTableRowView {
         // the row the user moved to while it still matches, else the first.
         func index(_ f: (SlashEntry) -> Bool) -> Int? { rows.firstIndex { if case .entry(let e) = $0 { return f(e) } else { return false } } }
         selected = index { !typed.isEmpty && ($0.name == typed || ($0.aliases ?? []).contains(typed)) }
-            ?? index { $0 == keep } ?? index { _ in true }
+            ?? (moved ? index { $0 == keep } : nil) ?? index { !typed.isEmpty && $0.name.hasPrefix(typed) } ?? index { _ in true }
         table.reloadData()
         let content = rows.reduce(CGFloat(0)) { $0 + height($1) }
         let visible = rows.prefix(Self.maxVisible + 1).reduce(CGFloat(0)) { $0 + height($1) }
@@ -194,7 +194,11 @@ private final class SlashRowView: NSTableRowView {
         refreshChosen()
     }
 
+    /// The arrows chose the row: it stays while it matches.
+    private var moved = false
+
     func hide() {
+        moved = false
         guard panel.isVisible else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
@@ -211,6 +215,7 @@ private final class SlashRowView: NSTableRowView {
         repeat { i += delta } while rows.indices.contains(i) && !isEntry(i)
         guard rows.indices.contains(i) else { return }
         selected = i
+        moved = true
         table.scrollRowToVisible(i)
         refreshChosen()
     }
