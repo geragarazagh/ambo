@@ -28,10 +28,11 @@ private enum Text {
     static let addUncheckedNote = "A newer version joins this list unchecked. The picker stays as it is."
     static let latest = "Latest"
     static let reorder = "Reorder"
+    static let up = "Move Up", down = "Move Down"
     static let lastShown = "At least one model stays in the picker."
 }
 
-@MainActor final class ModelsSettings: NSViewController, NSTableViewDataSource, NSTableViewDelegate, SettingsPane {
+@MainActor final class ModelsSettings: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate, SettingsPane {
     private static let rowType = NSPasteboard.PasteboardType("com.geragaraza.ambo.models-row")
     private enum Row {
         case provider(Provider)
@@ -92,6 +93,9 @@ private enum Text {
         table.registerForDraggedTypes([Self.rowType])
         table.setDraggingSourceOperationMask(.move, forLocal: true)
         table.draggingDestinationFeedbackStyle = .gap
+        let menu = NSMenu()
+        menu.delegate = self
+        table.menu = menu
         let scroll = NSScrollView()
         scroll.documentView = table
         scroll.hasVerticalScroller = true
@@ -145,6 +149,7 @@ private enum Text {
         let codex = !CodexCLI.installed ? Text.codexMissing : CodexCLI.signedIn == false ? Text.codexSignedOut : nil
         note.stringValue = Text.note + (codex.map { " " + $0 } ?? "")
         let listed = Catalog.listed
+        let old = rows.map(key)
         switch prefs.layout {
         case .byProvider:
             rows = prefs.orderedProviders.flatMap { p -> [Row] in
@@ -154,8 +159,52 @@ private enum Text {
         case .oneList:
             rows = listed.map { .model($0) }
         }
-        table.reloadData()
+        // The same rows are brought up to date in place: rebuilt at every tick of a box, the list threw the focus out.
+        guard old == rows.map(key) else { table.reloadData(); return }
+        table.enumerateAvailableRowViews { [weak self] _, i in
+            guard let self, self.rows.indices.contains(i), case .model(let m) = self.rows[i],
+                  let cell = self.table.view(atColumn: 0, row: i, makeIfNecessary: false) as? ModelRow else { return }
+            self.fill(cell, m)
+        }
     }
+    private func key(_ r: Row) -> String { switch r { case .provider(let p): "p:" + p.rawValue; case .model(let m): "m:" + m.id } }
+
+    /// Up or down by one place without the mouse: what a drag of the row does (VoiceOver's actions, the row's menu).
+    private func shift(_ key: String, by step: Int) {
+        guard let i = rows.firstIndex(where: { self.key($0) == key }) else { return }
+        switch rows[i] {
+        case .provider(let p):
+            var order = prefs.orderedProviders
+            let listed = rows.compactMap { r -> Provider? in if case .provider(let q) = r { return q }; return nil }
+            guard let at = listed.firstIndex(of: p), listed.indices.contains(at + step), let a = order.firstIndex(of: p), let b = order.firstIndex(of: listed[at + step]) else { return }
+            order.swapAt(a, b)
+            var next = Catalog.prefs
+            next.providers = order
+            Catalog.prefs = next
+        case .model(let m):
+            guard rows.indices.contains(i + step), case .model(let other) = rows[i + step] else { return }
+            var l = Catalog.lineup
+            if step < 0 { l.move(m.id, before: other.id, in: Catalog.models) } else { l.move(m.id, after: other.id, in: Catalog.models) }
+            Catalog.lineup = l
+        }
+    }
+    private func moves(_ key: String) -> [NSAccessibilityCustomAction] {
+        [(Text.up, -1), (Text.down, 1)].map { name, step in
+            NSAccessibilityCustomAction(name: name) { [weak self] in MainActor.assumeIsolated { self?.shift(key, by: step) }; return true }
+        }
+    }
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        menu.removeAllItems()
+        guard rows.indices.contains(table.clickedRow) else { return }
+        for (name, step) in [(Text.up, -1), (Text.down, 1)] {
+            let it = NSMenuItem(title: name, action: #selector(moveClicked(_:)), keyEquivalent: "")
+            it.target = self
+            it.tag = step
+            it.representedObject = key(rows[table.clickedRow])
+            menu.addItem(it)
+        }
+    }
+    @objc private func moveClicked(_ s: NSMenuItem) { if let k = s.representedObject as? String { shift(k, by: s.tag) } }
 
     @objc private func groupChosen() {
         guard let raw = groupPopup.selectedItem?.representedObject as? String, let l = PickerLayout(rawValue: raw) else { return }
@@ -188,30 +237,37 @@ private enum Text {
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         switch rows[row] {
         case .provider(let p):
-            return ProviderHeader(title: Catalog.name(of: p))
+            let header = ProviderHeader(title: Catalog.name(of: p))
+            header.setAccessibilityCustomActions(moves(key(rows[row])))
+            return header
         case .model(let m):
             let id = NSUserInterfaceItemIdentifier("modelRow")
             let cell = tableView.makeView(withIdentifier: id, owner: nil) as? ModelRow ?? ModelRow(identifier: id)
-            let lineup = Catalog.lineup
-            let all = Catalog.models
-            let shown = lineup.isShown(m.id)
-            cell.box.title = m.name
-            cell.box.state = shown ? .on : .off
-            // The last checked box is greyed out instead of refusing a click: the rule shows before the user tries.
-            let canChange = lineup.canSet(m.id, shown: !shown, in: all)
-            cell.box.isEnabled = canChange
-            cell.toolTip = canChange ? Self.ids(m) : Text.lastShown
-            let fresh = prefs.isFresh(m.id)
-            cell.detail.stringValue = fresh ? ModelsText.new : Self.detail(m, among: all)
-            cell.detail.textColor = fresh ? .controlAccentColor : .secondaryLabelColor
-            // One list has no headers, so each row names its provider.
-            cell.provider.stringValue = prefs.layout == .oneList ? Catalog.name(of: m.provider) : ""
-            cell.onToggle = { on in
-                var l = Catalog.lineup
-                l.setShown(m.id, on, in: Catalog.models)
-                Catalog.lineup = l
-            }
+            fill(cell, m)
             return cell
+        }
+    }
+
+    private func fill(_ cell: ModelRow, _ m: ModelInfo) {
+        let lineup = Catalog.lineup
+        let all = Catalog.models
+        let shown = lineup.isShown(m.id)
+        cell.box.title = m.name
+        cell.box.state = shown ? .on : .off
+        // The last checked box is greyed out instead of refusing a click: the rule shows before the user tries.
+        let canChange = lineup.canSet(m.id, shown: !shown, in: all)
+        cell.box.isEnabled = canChange
+        cell.box.setAccessibilityCustomActions(moves("m:" + m.id))
+        cell.toolTip = canChange ? Self.ids(m) : Text.lastShown
+        let fresh = prefs.isFresh(m.id)
+        cell.detail.stringValue = fresh ? ModelsText.new : Self.detail(m, among: all)
+        cell.detail.textColor = fresh ? .controlAccentColor : .secondaryLabelColor
+        // One list has no headers, so each row names its provider.
+        cell.provider.stringValue = prefs.layout == .oneList ? Catalog.name(of: m.provider) : ""
+        cell.onToggle = { on in
+            var l = Catalog.lineup
+            l.setShown(m.id, on, in: Catalog.models)
+            Catalog.lineup = l
         }
     }
 
