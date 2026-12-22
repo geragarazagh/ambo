@@ -1161,6 +1161,16 @@ final class TranscriptView: NSView {
         return NSRange(location: starts[i], length: max(0, min(next, end) - starts[i]))
     }
 
+    /// The message whose piece holds a place in the text, and that piece as it stands now.
+    fileprivate func message(at location: Int) -> UUID? {
+        guard let p = piece(at: location), let i = starts.lastIndex(where: { $0 == p.location }) else { return nil }
+        return messages[i].kind == nil ? messages[i].id : runKey(containing: i)
+    }
+    fileprivate func range(of id: UUID) -> NSRange? {
+        guard let i = messages.firstIndex(where: { $0.id == id }), starts.indices.contains(i) else { return nil }
+        return piece(at: starts[i])
+    }
+
     /// One message's text as Copy gives it (its paragraphs, a table's Markdown, a picture's path), trimmed.
     fileprivate func messageText(_ r: NSRange) -> String {
         plainText(in: [r]).trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1670,7 +1680,7 @@ final class TranscriptTextView: NSTextView {
             menu.addItem(NSMenuItem(title: Text.copy, action: #selector(copy(_:)), keyEquivalent: ""))
         } else if let r = owner?.messageRange(at: convert(event.locationInWindow, from: nil)) {
             // No selection: the message under the pointer, as Messages and Telegram act on the bubble right-clicked.
-            menuMessage = r
+            menuMessage = owner?.message(at: r.location)
             menu.addItem(NSMenuItem(title: Text.quote, action: #selector(quoteMessage(_:)), keyEquivalent: ""))
             menu.addItem(NSMenuItem(title: Text.copy, action: #selector(copyMessage(_:)), keyEquivalent: ""))
         }
@@ -1681,6 +1691,7 @@ final class TranscriptTextView: NSTextView {
             item.representedObject = link
             menu.addItem(item)
         }
+        menuPiece = owner?.message(at: at)
         menu.addItem(NSMenuItem(title: Text.selectAll, action: #selector(selectMessage(_:)), keyEquivalent: ""))
         for item in menu.items { item.target = self }
         return menu
@@ -1694,7 +1705,7 @@ final class TranscriptTextView: NSTextView {
 
     /// The context menu's Select All: the message under the pointer, as its Quote and Copy take.
     @objc private func selectMessage(_ sender: Any?) {
-        if let r = menuMessage { setSelectedRange(r) } else { selectAll(sender) }
+        if let r = (menuMessage ?? menuPiece).flatMap({ owner?.range(of: $0) }) { setSelectedRange(r) } else { selectAll(sender) }
     }
 
     /// The piece the mouse went down in, while it is down: a drag past its edge selects to the edge and no further.
@@ -1742,17 +1753,19 @@ final class TranscriptTextView: NSTextView {
         owner?.quoteSelection()
     }
 
-    /// The message a right-click without a selection landed on (menu(for:)).
-    private var menuMessage: NSRange?
+    /// The message a right-click without a selection landed on (menu(for:)), and the piece under the pointer, a run of work too.
+    /// Kept by id: text that came while the menu stood open moved the ranges, and Copy took other words or raised.
+    private var menuMessage: UUID?
+    private var menuPiece: UUID?
 
     @objc private func quoteMessage(_ sender: Any?) {
-        guard let r = menuMessage, let owner else { return }
+        guard let owner, let r = menuMessage.flatMap(owner.range(of:)) else { return }
         let text = owner.messageText(r)
         if !text.isEmpty { owner.onQuote?(text) }
     }
 
     @objc private func copyMessage(_ sender: Any?) {
-        guard let r = menuMessage, let owner else { return }
+        guard let owner, let r = menuMessage.flatMap(owner.range(of:)) else { return }
         let text = owner.messageText(r)
         guard !text.isEmpty else { return }
         let pb = TranscriptView.pasteboard
@@ -1765,7 +1778,7 @@ final class TranscriptTextView: NSTextView {
         guard let e = NSEvent.mouseEvent(with: .rightMouseDown, location: convert(point, to: nil), modifierFlags: [], timestamp: 0,
                                          windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
               let m = menu(for: e) else { return ([], nil) }
-        return (m.items.map(\.title), menuMessage.flatMap { owner?.messageText($0) })
+        return (m.items.map(\.title), menuMessage.flatMap { owner?.range(of: $0) }.flatMap { owner?.messageText($0) })
     }
 
     /// ⌘↓ (and End, Fn-→) with the focus in the transcript: to the end as the jump-to-bottom button goes, following
