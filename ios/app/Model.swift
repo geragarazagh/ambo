@@ -373,6 +373,8 @@ final class AmboModel {
         showsDeleted = false
         current = nil
         selection = nil
+        // Before the link is closed: its end counts as one try without an answer, the third undoes the pairing.
+        unanswered = 0
         session.disconnect()
         retryDelay = 1
         unanswered = 0
@@ -390,6 +392,7 @@ final class AmboModel {
 
     /// Forget This Mac: the device is as before its first pairing. What was not sent stays, for that Mac when it is paired again.
     func forgetMac() {
+        unanswered = 0
         session.disconnect()
         Vault.forget()
         paired = false
