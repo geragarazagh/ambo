@@ -17,6 +17,7 @@ private enum Text {
     static let dictate = "Dictate"
     static let cancel = "Cancel"
     static let done = "Done"
+    static let recognizing = "Recognizing"
     static let sttBusy = "STT is busy with another dictation."
     static let notHeard = "The dictation was not recognised."
     // Undo step names, as Mail names its own (Edit ▸ Undo Paste, File ▸ Attach Files…, Remove Attachments).
@@ -173,6 +174,7 @@ private enum Text {
         spinner.style = .spinning
         spinner.controlSize = .small
         spinner.isDisplayedWhenStopped = false
+        spinner.setAccessibilityLabel(Text.recognizing)
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         controls.orientation = .horizontal

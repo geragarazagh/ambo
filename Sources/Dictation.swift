@@ -75,8 +75,15 @@ import Security
         sendAfter = send
         say(["do": "stop"])
     }
-    /// Esc while the last words are read: they come into the field, unsent.
-    func unsend() { sendAfter = false }
+    /// Esc while the last words are read: they come into the field, unsent. Esc again: not waited for any more. STT that never
+    /// answered held the field for good, with nothing to press; words that come after all go into the chat's draft.
+    func unsend() {
+        if sendAfter { sendAfter = false; return }
+        guard state == .reading else { return }
+        late = chat
+        over()
+    }
+    private var late: UUID?
     /// Begun a moment ago: the second click of a double click on the microphone lands on what took its place.
     var justBegun: Bool { if case .recording(let since) = state { Date().timeIntervalSince(since) < 0.6 } else { false } }
     func cancel() {
@@ -250,6 +257,7 @@ import Security
             // By STT's key: the composer in front takes it.
             if field == nil { field = front(); chat = field?.dictationChat }
             levels = []
+            late = nil
             sendAfter = false
             askedAt = .distantPast
             show(.recording(since: Date()))
@@ -259,7 +267,8 @@ import Security
             field?.dictationChanged()
         case "reading": show(.reading)
         case "text":
-            let text = d["text"] as? String ?? "", f = field, chat = self.chat, send = sendAfter
+            let text = d["text"] as? String ?? "", f = field, chat = self.chat ?? late, send = sendAfter
+            late = nil
             keep(text: text, marked: d["marked"] as? String ?? text, chat: chat)
             over()
             if let f, f.dictationChat == chat {

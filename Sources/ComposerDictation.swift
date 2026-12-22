@@ -15,6 +15,7 @@ import AppKit
         time.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         time.textColor = .secondaryLabelColor
         time.translatesAutoresizingMaskIntoConstraints = false
+        time.setAccessibilityLabel("Recording")
         addSubview(time)
         NSLayoutConstraint.activate([time.trailingAnchor.constraint(equalTo: trailingAnchor), time.centerYAnchor.constraint(equalTo: centerYAnchor),
                                      heightAnchor.constraint(equalToConstant: 26)])
