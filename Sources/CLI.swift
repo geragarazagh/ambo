@@ -1085,7 +1085,8 @@ enum CommandSocket {
     /// prompt). A test copy holds no grants of its own and is driven from scripts outside it: free, unless
     /// AMBO_CLI_GUARD is set (the self-test that checks this).
     static func refusal(_ call: CLICall, text: Data) -> String? {
-        if isTestCopy, ProcessInfo.processInfo.environment["AMBO_CLI_GUARD"] == nil { return nil }
+        // By what the build was signed with, not the folder's name: Ambo copied to «Ambo Test.app» kept its privacy grants and lost this.
+        if TestBuild.on, ProcessInfo.processInfo.environment["AMBO_CLI_GUARD"] == nil { return nil }
         let w = call.words
         let what: String
         switch call.cmd {
