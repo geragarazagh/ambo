@@ -97,7 +97,8 @@ extension NSToolbarItem.Identifier {
         fitSidebar()
 
         sidebar.onSelect = { [weak self] id, byKeyboard in
-            guard let self else { return }
+            // A closed window holds no chat, and its list moving on must not load one or bring it back.
+            guard let self, self.pane.chatID != nil || self.window?.isVisible == true else { return }
             self.show(id)
             // Not when the list moved on by itself (the open chat deleted from elsewhere): what is being typed would
             // go to the neighbour.
@@ -110,7 +111,7 @@ extension NSToolbarItem.Identifier {
                 }
             }
         }
-        sidebar.onEmpty = { [weak self] in self?.newChat(nil) }
+        sidebar.onEmpty = { [weak self] in if let self, self.pane.chatID != nil { self.newChat(nil) } }
         pane.selection = { [weak self] in self?.sidebar.selectedChats ?? [] }
         // The open chat came back from Recently Deleted (written to, recovered here, on the phone or by ambo-cli): the list goes with it.
         tokens.append(NotificationCenter.default.addObserver(forName: Chats.recovered, object: nil, queue: nil) { [weak self] n in
