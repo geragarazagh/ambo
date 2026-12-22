@@ -68,16 +68,14 @@ extension Harness {
         sent = nil
         d.take(["is": "text", "text": "Первому.", "marked": "Первому."])
         check("the words go to the chat they were said in", went?.chat == first && went?.text == "Первому." && went?.send == true && sent == nil, true)
-        // STT that never answers: Esc takes the Send back, a second one stops waiting; words that come after all go to the chat, unsent.
-        went = nil
-        let late = here
+        // Esc while the words are read: they still come into the field, unsent, however often it is pressed.
+        composer.draft = ComposerDraft()
         d.take(["is": "recording"]); press(keyCode: 36, []); d.take(["is": "reading"])
-        d.unsend()
-        check("the first Esc still waits for the words", d.state == .reading, true)
-        d.unsend()
-        check("the second gives the field back", d.state == .ready && buttons().contains("Dictate"), true)
-        d.take(["is": "text", "text": "Поздно.", "marked": "Поздно."])
-        check("late words go into their chat's draft", went?.chat == late && went?.text == "Поздно." && went?.send == false, true)
+        d.unsend(); d.unsend()
+        check("Esc still waits for the words", d.state == .reading, true)
+        sent = nil
+        d.take(["is": "text", "text": "Дождались.", "marked": "Дождались."])
+        check("they come into the field, unsent", composer.draft.text == "Дождались." && sent == nil, true)
         composer.chatID = nil; d.deliver = { _, _, _ in }; composer.draft = ComposerDraft()
         d.take(["is": "ready", "model": false])
         check("STT without a model, no button", buttons(), ["Attach Files", "Send"])
