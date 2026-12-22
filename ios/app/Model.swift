@@ -711,7 +711,11 @@ final class AmboModel {
         for a in lost {
             // Meant for what ran then: later it would stop another turn, or press another line.
             // Anything else is good for ten minutes: a Delete repeated in the evening took a chat worked in since morning.
-            if Date().timeIntervalSince(a.made) > ([.stop, .statusAction].contains(a.frame.t) ? 45 : 600) { show(Text.notConnected); continue }
+            if Date().timeIntervalSince(a.made) > ([.stop, .statusAction].contains(a.frame.t) ? 45 : 600) {
+                if a.frame.t == .rename, let id = a.frame.chat { renames[id] = nil }
+                show(Text.changeLost)
+                continue
+            }
             act(a.frame)
         }
     }
