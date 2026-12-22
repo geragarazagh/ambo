@@ -276,6 +276,10 @@ final class AmboModel {
 
     func becameActive() {
         active = true
+        if let kept = Outbox.again() {
+            for (r, d) in kept.drafts where drafts[r]?.isEmpty ?? true { drafts[r] = d }
+            outgoing = kept.outgoing + outgoing
+        }
         takePairingFile()
         takeShared()
         if phase == .idle { retryDelay = 1; session.connect() }

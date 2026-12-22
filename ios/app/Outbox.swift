@@ -41,7 +41,9 @@ enum Outbox {
 
     static func load() -> (drafts: [Route: Draft], outgoing: [Outgoing]) {
         guard FileManager.default.fileExists(atPath: file.path) else { sweep([]); return ([:], []) }
-        guard let d = try? Data(contentsOf: file) else { return ([:], []) }   // behind the lock, perhaps: nothing is thrown away
+        // Behind the lock, perhaps (started before the first unlock): nothing is written over it until it is read (again()).
+        guard let d = try? Data(contentsOf: file) else { unread = true; return ([:], []) }
+        unread = false
         guard let k = try? JSONDecoder().decode(Kept.self, from: d) else {
             // Set aside with its files, not deleted: these are the only copies of what was written.
             try? FileManager.default.moveItem(at: file, to: folder.appendingPathComponent("unread-\(Int(Date().timeIntervalSince1970)).json"))
@@ -53,7 +55,23 @@ enum Outbox {
         return (drafts, k.outgoing)
     }
 
+    /// The list was there at launch and could not be read: `save` would have deleted or replaced it.
+    nonisolated(unsafe) private static var unread = false
+
+    /// Read once more when the app is in front (so the device is unlocked); nil when there is nothing owed. A file that still
+    /// cannot be read is set aside, as a damaged one.
+    @MainActor static func again() -> (drafts: [Route: Draft], outgoing: [Outgoing])? {
+        guard unread else { return nil }
+        let k = load()
+        if unread {
+            unread = false
+            try? FileManager.default.moveItem(at: file, to: folder.appendingPathComponent("unread-\(Int(Date().timeIntervalSince1970)).json"))
+        }
+        return k
+    }
+
     @MainActor static func save(drafts: [Route: Draft], outgoing: [Outgoing]) {
+        guard !unread else { return }
         let kept = drafts.filter { !$0.value.isEmpty }
         guard !kept.isEmpty || !outgoing.isEmpty else { try? FileManager.default.removeItem(at: file); return }
         let k = Kept(drafts: kept.map { .init(route: $0.key, draft: $0.value) }, outgoing: outgoing)
