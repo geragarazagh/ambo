@@ -611,6 +611,7 @@ enum ChatFilter: String, CaseIterable {
     // MARK: rename in place
 
     func beginRename(_ id: UUID) {
+        if let other = renaming, other != id { view.window?.makeFirstResponder(table) }   // ends that one with what was typed
         if !rows.contains(.chat(id)) { clearSearch(); filter = .chats }
         guard let i = rows.firstIndex(of: .chat(id)) else { return }
         table.scrollRowToVisible(i)
@@ -636,7 +637,7 @@ enum ChatFilter: String, CaseIterable {
         let name = f.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
         v.endEditing(commit: true)
         renaming = nil
-        if !name.isEmpty { ChatUndo.rename(id, to: name, in: view.window) }
+        if !name.isEmpty, name != Store.shared.chat(id)?.listTitle { ChatUndo.rename(id, to: name, in: view.window) }
         reload()
     }
 }
