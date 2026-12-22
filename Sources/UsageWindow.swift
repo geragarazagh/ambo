@@ -25,7 +25,17 @@ import SwiftUI
         super.init(window: w)
         w.center()
         w.setFrameAutosaveName("Usage")
+        // The limits are read again every few minutes while chats work: the tokens under them follow while the window stands open.
+        token = NotificationCenter.default.addObserver(forName: UsageLimits.didChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.window?.isVisible == true, Date().timeIntervalSince(self.loadedAt) > 60 else { return }
+                self.loadedAt = Date()
+                self.model.load()
+            }
+        }
     }
+    private var token: NSObjectProtocol?
+    private var loadedAt = Date.distantPast
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func show() {
@@ -35,6 +45,7 @@ import SwiftUI
             if let p = env["AMBO_USAGE_PERIOD"].flatMap(Int.init).flatMap(UsagePeriod.init) { model.period = p }
             if let h = env["AMBO_USAGE_HEIGHT"].flatMap(Double.init) { window?.setContentSize(NSSize(width: 620, height: h)) }
         }
+        loadedAt = Date()
         model.load()
         for provider in ProviderColors.shown { UsageLimits.of(provider).refresh(ifOlderThan: 30) }
         showWindow(nil)
@@ -167,7 +178,7 @@ private struct PeriodDetail: View {
         // Every bar's provider is named in the table above by the same colour.
         .chartLegend(.hidden)
         // From the period's first hour to the end of the bar now running, so the last bar is whole and clear of the axis.
-        .chartXScale(domain: (model.starts[period] ?? model.now)...(Calendar.current.dateInterval(of: unit, for: model.now)?.end ?? model.now))
+        .chartXScale(domain: (model.starts[period].map { Calendar.current.dateInterval(of: unit, for: $0)?.start ?? $0 } ?? model.now)...(Calendar.current.dateInterval(of: unit, for: model.now)?.end ?? model.now))
         .chartYAxis {
             AxisMarks(position: .trailing, values: .automatic(desiredCount: 4)) { v in
                 AxisGridLine()
