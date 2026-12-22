@@ -32,7 +32,7 @@ enum RemoteFiles {
     @MainActor static func references(_ m: Message) -> [(path: String, src: String?)] {
         var out: [(String, String?)] = m.attachments.map { ($0, nil) }
         if m.role == .assistant, m.kind == nil, m.text.contains("![") {
-            for (path, src) in pictures(in: m.text) where isShown(path) && !out.contains(where: { $0.0 == path }) {
+            for (path, src) in found(m).pictures where isShown(path) && !out.contains(where: { $0.0 == path }) {
                 out.append((path, src))
             }
         }
@@ -122,12 +122,24 @@ enum RemoteFiles {
         return t.conforms(to: .image)
     }
 
+    /// What a message's Markdown names, parsed once for each state of its text: every picture the phone asked for, and every frame of a
+    /// chat, parsed the whole chat again on the main thread.
+    @MainActor private static var parsed: [UUID: (length: Int, pictures: [(path: String, src: String)], links: [String])] = [:]
+    @MainActor private static func found(_ m: Message) -> (pictures: [(path: String, src: String)], links: [String]) {
+        let n = m.text.utf8.count
+        if let p = parsed[m.id], p.length == n { return (p.pictures, p.links) }
+        if parsed.count > 5000 { parsed = [:] }
+        let made = (n, pictures(in: m.text), links(in: m.text))
+        parsed[m.id] = made
+        return (made.1, made.2)
+    }
+
     /// Every path the chat references: what `fetch` may serve for it.
     @MainActor static func allowed(_ c: Chat) -> Set<String> {
         var out = Set<String>()
         for m in c.messages where m.kind == nil {
             for r in references(m) { out.insert(r.path) }
-            if m.role == .assistant, m.text.contains("](") { for p in links(in: m.text) where isShown(p) { out.insert(p) } }
+            if m.role == .assistant, m.text.contains("](") { for p in found(m).links where isShown(p) { out.insert(p) } }
         }
         return out
     }
