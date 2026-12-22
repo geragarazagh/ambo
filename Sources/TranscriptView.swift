@@ -1508,6 +1508,24 @@ final class TranscriptView: NSView {
         return true
     }
 
+    /// From the end to the beginning of the answer that waits there (AnswerStart.swift), a few lines of what stands before
+    /// it left in sight; false, the view still at the end and following it, when the whole answer is in sight from there.
+    /// Never moves a reader who is not at the end.
+    @discardableResult func showAnswerStart() -> Bool {
+        guard pinnedToBottom, let id = AnswerStart.message(in: messages), let i = messages.firstIndex(where: { $0.id == id }) else { return false }
+        layoutSubtreeIfNeeded()
+        readerScrolled(up: true)
+        scroll(to: Anchor(message: i, offset: 0, fraction: 0), down: (renderer.style.size * 5).rounded())
+        // The scroll stops at the end: there the answer's beginning is in sight already.
+        let fits = isAtBottom()
+        if fits {
+            readerScrolled(up: false)
+            scrollToBottom()
+        }
+        updateAway()
+        return !fits
+    }
+
     var debugPinned: Bool { pinnedToBottom }
     /// A reader's move up by `points`, as a wheel event does it (TranscriptScrollView): told first, then scrolled.
     /// Opened from a search: the last place the words stand (the line the list showed), scrolled into view with the

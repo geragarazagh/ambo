@@ -96,7 +96,10 @@ import AppKit
         }
         // A title written later (Rename, the model's title after the first answer) reaches the bar at once.
         storeObserver = NotificationCenter.default.addObserver(forName: Store.didChange, object: nil, queue: nil) { [weak self] _ in
-            MainActor.assumeIsolated { self?.updateTitleView() }
+            MainActor.assumeIsolated {
+                self?.updateTitleView()
+                self?.unreadChanged()
+            }
         }
 
         let g = Self.gutter
@@ -176,11 +179,26 @@ import AppKit
             transcript.beginAssistant()
             transcript.appendAssistant(s)
         }
-        if let p = places[c.id] { transcript.restore(p) }
+        if let p = places[c.id] { transcript.restore(p) } else if waits, !c.busy { transcript.showAnswerStart() }
+    }
+
+    /// The chat shown has an answer the user has not read: as it was when the pane took the chat, since showing it reads
+    /// it, sometimes before the pane has its size and its text (`pendingLoad`).
+    private var waits = false
+    /// The answer ended in this pane while the user could not see it (another app over the window, another space, the
+    /// window minimised): the text was followed to its end, and the user comes back to where it begins, as on opening the
+    /// chat. A window in sight is left alone, even behind the active app: someone may be reading along in it.
+    private func unreadChanged() {
+        guard !pendingLoad else { return }   // the load still to come reads `waits`
+        let now = controller?.chat?.isUnread ?? false
+        guard now != waits else { return }
+        waits = now
+        if now, let w = view.window, !w.occlusionState.contains(.visible) { transcript.showAnswerStart() }
     }
 
     /// Each chat's reading place for this run of the app (TranscriptView.Place): taken when the pane leaves a chat,
-    /// given back when it shows the chat again; a chat left at its end has none and opens at its end.
+    /// given back when it shows the chat again; a chat left at its end has none and opens at its end, or at the beginning
+    /// of the answer that came meanwhile (`waits`).
     private var places: [UUID: TranscriptView.Place] = [:]
 
     /// The narrowest pane that shows the composer whole.
@@ -232,6 +250,7 @@ import AppKit
         }
         let c = Chats.shared.controller(id)
         controller = c
+        waits = c.chat?.isUnread ?? false
         c.attach(self)
         if view.window != nil, view.bounds.width > 0 { loadTranscript() } else { pendingLoad = true }
         composer.draft = c.draft
