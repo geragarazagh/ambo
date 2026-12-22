@@ -456,8 +456,18 @@ enum JSONLine {
     }
 
     static func decode(_ line: Data) -> [String: Any]? {
-        (try? JSONSerialization.jsonObject(with: line)) as? [String: Any]
+        if let o = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any] { return o }
+        // Half of a surrogate pair (Claude Code cuts a long output by UTF-16 units, inside an emoji too): Foundation refuses the
+        // whole line for it. The lone half becomes U+FFFD and the line is read once more.
+        guard let text = String(data: line, encoding: .utf8), text.contains("\\u"), let half,
+              case let fixed = half.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: "$1\\\\ufffd"),
+              fixed != text else { return nil }
+        return (try? JSONSerialization.jsonObject(with: Data(fixed.utf8))) as? [String: Any]
     }
+    /// A high half with no low half after it, or a low one with no high one before it; `$1`: the even run of backslashes
+    /// before it (an escaped backslash is no start of an escape).
+    private static let half = try? NSRegularExpression(
+        pattern: #"(?<!\\)((?:\\\\)*)(?:\\u[dD][89abAB][0-9a-fA-F]{2}(?!\\u[dD][c-fC-F][0-9a-fA-F]{2})|(?<!\\u[dD][89abAB][0-9a-fA-F]{2})\\u[dD][c-fC-F][0-9a-fA-F]{2})"#)
 }
 
 /// The last few hundred characters a CLI wrote to stderr, kept for the error shown when it stops.
