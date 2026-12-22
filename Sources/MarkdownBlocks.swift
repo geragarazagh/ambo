@@ -67,7 +67,9 @@ enum MarkdownBlocks {
             let last = text[cut...]
             let trimmed = last.drop(while: { $0 == " " })
             let first = trimmed.first
-            let risky = first == "`" || first == "~" || first == "|"
+            // One or two backticks may yet be a fence; `code` that opens a sentence is not held back.
+            let fence = first == "`" || first == "~" ? trimmed.prefix(3).allSatisfy { $0 == first } : false
+            let risky = fence || first == "|"
                 || (trimmed.count < 3 && (first.map { "-*+#>_=".contains($0) || $0.isNumber } ?? false))
             if risky { text = String(text[..<cut]) }
         }
@@ -122,7 +124,13 @@ enum MarkdownBlocks {
         let u = line.utf8
         let indent = u.prefix(while: { $0 == space }).count
         guard indent <= 3 else { return nil }
-        let rest = u.dropFirst(indent)
+        var rest = u.dropFirst(indent)
+        // «1. ```bash»: past one list marker.
+        let digits = rest.prefix { (48...57).contains($0) }.count
+        let mark = digits > 0 && digits <= 9 ? rest.dropFirst(digits) : rest
+        if let m = mark.first, digits > 0 ? m == UInt8(ascii: ".") || m == UInt8(ascii: ")") : "-*+".utf8.contains(m), mark.dropFirst().first == space {
+            rest = mark.dropFirst().drop { $0 == space }
+        }
         guard let c = rest.first, c == UInt8(ascii: "`") || c == UInt8(ascii: "~") else { return nil }
         let run = rest.prefix(while: { $0 == c }).count
         guard run >= 3 else { return nil }
@@ -133,8 +141,7 @@ enum MarkdownBlocks {
     private static func closesFence(_ line: Substring, byte: UInt8, count: Int) -> Bool {
         let u = line.utf8
         let indent = u.prefix(while: { $0 == space }).count
-        guard indent <= 3 else { return false }
-        let rest = u.dropFirst(indent)
+        let rest = u.dropFirst(indent)   // any indentation: a block in a list is closed as deep as its item stands
         let run = rest.prefix(while: { $0 == byte }).count
         return run >= count && rest.dropFirst(run).allSatisfy { $0 == space || $0 == tab }
     }
