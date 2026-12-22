@@ -209,7 +209,7 @@ enum AutoResumeText {
 
     /// The CLI's reset clause, with the separator before it: «· resets 6am (Europe/Kiev)», «resets Dec 15, 5pm».
     private static let resetClause = try? NSRegularExpression(
-        pattern: #"(?:\s*[·•|,-]\s*|\s+)?resets\s+(?:([A-Za-z]{3,9})\s+(\d{1,2}),?\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?"#,
+        pattern: #"(?:\s*[·•|,-]\s*|\s+)?resets\s+(?:([A-Za-z]{3,9})\s+(\d{1,2}),?\s+(?:at\s+)?)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)(?:\s*\(([^)]+)\))?"#,
         options: [.caseInsensitive])
 
     /// A limit notice as the app shows it: the CLI's own reset clause (its 12-hour clock and its zone label) taken out,
