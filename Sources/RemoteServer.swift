@@ -1391,14 +1391,9 @@ enum RemoteSearch {
     }
 
     static func snippet(_ q: String, _ c: Chat) -> String {
-        let opts: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        let said = c.messages.filter { $0.kind == nil && !$0.isQuietReply }
-        let thought = c.messages.filter { $0.kind == .thinking }
-        for m in said + thought {
-            if let r = m.text.range(of: q, options: opts) { return around(r, in: m.text) }
-        }
-        if let d = c.draft?.text, let r = d.range(of: q, options: opts) { return around(r, in: d) }
-        return c.preview
+        guard let h = c.hit(q), let text = h.text else { return c.preview }
+        guard !h.file, let r = SearchWords(q).best(in: text) else { return text }
+        return around(r, in: text)
     }
 
     /// About 40 characters before the match and 120 after, on one line, cut at words, «…» where cut; the Markdown's marks

@@ -70,8 +70,10 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
                                                 interrupted: a turn cut by Ambo's end, waiting for Continue);
                                                 --unread only the unread ones; --deleted: Recently Deleted
                                                 instead (numbered after the chats)
-       \(cliName) search TEXT [--deleted] [--json]   chats whose title, draft or messages hold TEXT (as the sidebar's
-                                                search); --deleted: in Recently Deleted
+       \(cliName) search TEXT [--deleted] [--json]   chats where one message, with the title, holds every word of TEXT, in
+                                                any order, in what it says or in the names of its files (as the
+                                                sidebar's search; words in quotes are one piece); --deleted: in
+                                                Recently Deleted
        \(cliName) cat CHAT [--conversation]     the chat as Markdown, as Copy Chat with Steps (with --conversation as
                                                 Copy Chat: your messages and each turn's final answer only)
        \(cliName) copy CHAT [--conversation]    puts that Markdown on the clipboard

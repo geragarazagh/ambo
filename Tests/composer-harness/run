@@ -7,7 +7,7 @@ out=${1:-${TMPDIR:-/tmp}/ambo-composer-harness}
 mkdir -p "$out"
 : ${CHIPS_FILES:=$("$app"/Tests/make-chip-files "$out/chip-files")}; export CHIPS_FILES
 swiftc -O -swift-version 6 -strict-concurrency=complete -warnings-as-errors -target arm64-apple-macos27.0 \
-  "$app"/Sources/Composer*.swift "$app"/Sources/{EngineEnvironment,QuoteText,TranscriptLayout,Menus,Store,Models,WorkingFolder,QuickLook,WorkSteps,FileThumbnails,SaveFolder,FinderPictures,FileWatch,Diag,ChatMarkdown,NewChatActions,Slash,SlashMenu,ChatTitler}.swift "$here"/Stubs.swift "$here"/Chips.swift "$here"/Lineup.swift "$here"/Picker1213.swift "$here"/SendKey.swift "$here"/Undo1212.swift "$here"/NewChat1213.swift "$here"/main.swift \
+  "$app"/Sources/Composer*.swift "$app"/Sources/{EngineEnvironment,QuoteText,TranscriptLayout,Menus,Store,SearchWords,ChatSearch,Models,WorkingFolder,QuickLook,WorkSteps,FileThumbnails,SaveFolder,FinderPictures,FileWatch,Diag,ChatMarkdown,NewChatActions,Slash,SlashMenu,ChatTitler}.swift "$here"/Stubs.swift "$here"/Chips.swift "$here"/Lineup.swift "$here"/Picker1213.swift "$here"/SendKey.swift "$here"/Undo1212.swift "$here"/NewChat1213.swift "$here"/main.swift \
   -o "$out/composer-harness"
 # The model lists: the seed (an empty model folder of its own), the CLIs' printed lists from fixtures/.
 rm -rf "$out/models"; mkdir -p "$out/models"

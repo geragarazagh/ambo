@@ -106,7 +106,7 @@ extension NSToolbarItem.Identifier {
             let q = self.sidebar.activeQuery
             if !q.isEmpty {
                 DispatchQueue.main.async { [weak self] in
-                    MainActor.assumeIsolated { _ = self?.pane.transcript.reveal(q) }
+                    MainActor.assumeIsolated { _ = self?.pane.transcript.reveal(q, in: Store.shared.chat(id)?.hit(q)?.message) }
                 }
             }
         }

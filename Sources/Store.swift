@@ -179,29 +179,29 @@ struct Chat: Codable, Identifiable, Sendable {
         var attachments = 0
     }
 
-    /// Where a search found the chat, for its row (Messages: «matching terms in a conversation are in bold»): the
-    /// newest message that holds the words, cut around them to one line; nil when only the title matched.
+    /// Where a search finds the chat (ChatSearch.swift); nil when it does not.
+    func hit(_ query: String) -> ChatSearch.Hit? {
+        ChatSearch.hit(SearchWords(query), title: title, draft: draft?.text, messages: messages)
+    }
+
+    /// The found place for its row (Messages: «matching terms in a conversation are in bold»), cut around the words to
+    /// one line, or the file's name; nil when only the title matched.
     func snippet(_ query: String) -> String? {
-        let opts: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        let said = messages.last { $0.kind == nil && $0.text.range(of: query, options: opts) != nil }
-        guard let m = said ?? messages.last(where: { $0.text.range(of: query, options: opts) != nil }) else {
-            if let d = draft?.text, d.range(of: query, options: opts) != nil { return Self.around(d, query) }
-            return nil
-        }
-        return Self.around(m.text, query)
+        guard let h = hit(query), let text = h.text else { return nil }
+        return h.file ? text : Self.around(text, SearchWords(query))
     }
 
     /// The text from a little before the words, on one line, with «…» where it was cut.
-    static func around(_ text: String, _ query: String) -> String {
+    static func around(_ text: String, _ words: SearchWords) -> String {
         let plain = PlainText.from(markdown: text, limit: 100_000)
         var one = plain.components(separatedBy: .newlines).joined(separator: " ")
         // The plain text keeps the first lines of prose and leaves code out: a hit below them or in a code block is
         // shown from the message as written.
-        if one.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) == nil {
+        if !words.missing(from: one).isEmpty {
             one = text.components(separatedBy: .newlines).map { $0.trimmingCharacters(in: .whitespaces) }
                 .filter { !$0.isEmpty }.joined(separator: " ")
         }
-        guard let r = one.range(of: query, options: [.caseInsensitive, .diacriticInsensitive]) else { return String(one.prefix(300)) }
+        guard let r = words.best(in: one) else { return String(one.prefix(300)) }
         let before = one.distance(from: one.startIndex, to: r.lowerBound)
         let lead = 24
         if before <= lead { return String(one.prefix(300)) }
@@ -212,10 +212,7 @@ struct Chat: Codable, Identifiable, Sendable {
     }
 
     func matches(_ query: String) -> Bool {
-        let opts: String.CompareOptions = [.caseInsensitive, .diacriticInsensitive]
-        if title.range(of: query, options: opts) != nil { return true }
-        if let d = draft?.text, d.range(of: query, options: opts) != nil { return true }
-        return messages.contains { $0.text.range(of: query, options: opts) != nil }
+        ChatSearch.found(SearchWords(query), title: title, draft: draft?.text, messages: messages[...])
     }
 }
 

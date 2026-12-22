@@ -1513,10 +1513,17 @@ final class TranscriptView: NSView {
     /// Opened from a search: the last place the words stand (the line the list showed), scrolled into view with the
     /// system's find indicator, and the view stops following the end, as a reader who scrolled there (Messages: «the
     /// transcript opens at the location of the search result»). False when the words are not in the text.
-    @discardableResult func reveal(_ query: String) -> Bool {
-        let s = textView.string as NSString
-        let r = s.range(of: query, options: [.caseInsensitive, .diacriticInsensitive, .backwards])
-        guard r.location != NSNotFound else { return false }
+    /// `message`: the one the list's line came from. Where its text as drawn does not hold the words (a file's name, a
+    /// folded piece of thinking) the view opens at that message, with nothing to point at.
+    @discardableResult func reveal(_ query: String, in message: UUID? = nil) -> Bool {
+        guard let r = drawnPlace(of: SearchWords(query), in: message) else {
+            guard let message, let i = messages.firstIndex(where: { $0.id == message }) else { return false }
+            layoutSubtreeIfNeeded()
+            readerScrolled(up: true)
+            scroll(to: Anchor(message: i, offset: 0, fraction: 0), down: scrollView.contentView.bounds.height / 3)
+            updateAway()
+            return true
+        }
         if let tlm = textView.textLayoutManager { tlm.ensureLayout(for: tlm.documentRange) }
         readerScrolled(up: true)
         scrollingProgrammatically = true
@@ -1539,6 +1546,26 @@ final class TranscriptView: NSView {
         updateAway()
         return true
     }
+    /// Where the words stand in the text as drawn: in the message given, else in the last one that holds
+    /// them all.
+    private func drawnPlace(of words: SearchWords, in message: UUID?) -> NSRange? {
+        let s = textView.string as NSString
+        func place(_ i: Int) -> NSRange? {
+            guard starts.indices.contains(i), starts[i] < contentEnd, let p = piece(at: starts[i]) else { return nil }
+            let text = s.substring(with: p)
+            return words.best(in: text).map { r in
+                let n = NSRange(r, in: text)
+                return NSRange(location: p.location + n.location, length: n.length)
+            }
+        }
+        if let message, let i = messages.firstIndex(where: { $0.id == message }) { return place(i) }
+        // Only a message that holds them all: a chat found by its title opens at its end, not at some «the».
+        return messages.indices.reversed().lazy.compactMap { i in
+            starts.indices.contains(i) && starts[i] < contentEnd && (piece(at: starts[i]).map { words.missing(from: s.substring(with: $0)).isEmpty } ?? false)
+                ? place(i) : nil
+        }.first
+    }
+
     /// The range the last reveal showed (self-tests).
     private(set) var revealed: NSRange?
 

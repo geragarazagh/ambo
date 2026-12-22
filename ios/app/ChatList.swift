@@ -331,11 +331,10 @@ struct ChatList: View {
     /// The searched words in the label colour, the rest as the row has it (Mail's search results).
     static func marked(_ s: String, _ q: String) -> AttributedString {
         var a = AttributedString(s)
-        var from = a.startIndex
-        while from < a.endIndex, let r = a[from...].range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) {
+        for r in SearchWords(q).ranges(in: s) {
+            guard let r = Range(r, in: a) else { continue }
             a[r].foregroundColor = .primary
             a[r].inlinePresentationIntent = .stronglyEmphasized
-            from = r.upperBound
         }
         return a
     }

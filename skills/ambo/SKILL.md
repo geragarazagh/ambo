@@ -26,7 +26,7 @@ A CHAT is an id (or its first 8 characters), a title, or a number from `list`. N
 
 ```sh
 ambo-cli list [--unread] [--json]
-ambo-cli search "router" [--json]               # titles, drafts and messages
+ambo-cli search "router" [--json]               # every word in any order, in one message, its title or its files; "\"exact phrase\""
 ambo-cli cat CHAT --conversation                # the user's messages and the final answers; without the flag, everything
 ambo-cli send CHAT "text" [--attach FILE] [--wait [--timeout S]]   # `-` instead of the text reads standard input
 ambo-cli interrupt CHAT                         # stops the running turn

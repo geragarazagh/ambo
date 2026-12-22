@@ -31,6 +31,7 @@ targets:
       - path: ../Sources/Slash.swift
       - path: ../Sources/MarkdownBlocks.swift
       - path: ../Sources/QuoteText.swift
+      - path: ../Sources/SearchWords.swift
       - path: ../Sources/Diag.swift
       - path: ../Sources/NewChatActions.swift
       - path: ../Resources/Ambo.icon
