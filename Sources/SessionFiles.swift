@@ -115,9 +115,11 @@ import Foundation
             }
         }
         let projects = root + "/projects"
-        let slugs = (try? fm.contentsOfDirectory(atPath: projects)) ?? []
+        let found = try? fm.contentsOfDirectory(atPath: projects)
+        let slugs = found ?? []
         for s in slugs { clear(projects + "/" + s) }
         for d in ["file-history", "session-env", "tasks", "todos", "debug", "dev-mods", "uploads", "image-cache"] { clear(root + "/" + d) }
+        guard found != nil || !fm.fileExists(atPath: projects) else { return false }
         return !slugs.contains { fm.fileExists(atPath: projects + "/" + $0 + "/" + id + ".jsonl") }
     }
 
