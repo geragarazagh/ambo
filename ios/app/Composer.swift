@@ -51,10 +51,10 @@ struct Composer: View {
         let live = model.phase == .live
         VStack(spacing: 6) {
             if let n = model.notice {
-                SwiftUI.Text(n).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
+                SwiftUI.Text(n).font(.footnote).foregroundStyle(.secondary).lineLimit(4).modifier(OnGlass())
                     .accessibilityIdentifier("notice")
             } else if !live {
-                SwiftUI.Text(model.phase == .connecting ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary)
+                SwiftUI.Text(model.phase == .connecting ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary).modifier(OnGlass())
             }
             // What has not reached the model yet: queued on the Mac behind the running reply, and what the Mac does not have.
             ForEach(Array(queued.enumerated()), id: \.offset) { _, t in
@@ -292,6 +292,13 @@ struct PickedFile: Transferable {
         let dest = AmboModel.outboxSlot().appendingPathComponent(file.lastPathComponent)
         try FileManager.default.copyItem(at: file, to: dest)
         url = dest
+    }
+}
+
+/// The list's notice's capsule (ChatList, `listNotice`).
+private struct OnGlass: ViewModifier {
+    func body(content: Content) -> some View {
+        content.padding(.horizontal, 14).padding(.vertical, 7).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
