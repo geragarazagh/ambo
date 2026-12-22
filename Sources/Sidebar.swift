@@ -466,10 +466,12 @@ enum ChatFilter: String, CaseIterable {
 
     /// Only chats are selected, also by a Shift run or ⌘A across the headings.
     func tableView(_ tableView: NSTableView, selectionIndexesForProposedSelection proposed: IndexSet) -> IndexSet {
-        return IndexSet(proposed.filter { i in
+        let chats = IndexSet(proposed.filter { i in
             guard i < rows.count, case .chat = rows[i] else { return false }
             return true
         })
+        // A click on a heading chooses nothing and takes nothing off either.
+        return chats.isEmpty && !proposed.isEmpty ? tableView.selectedRowIndexes : chats
     }
 
     func tableViewSelectionDidChange(_ notification: Notification) {
