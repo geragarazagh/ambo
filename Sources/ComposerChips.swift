@@ -42,6 +42,11 @@ final class FileThumbView: NSView {
         reload()
     }
 
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        reload()
+    }
+
     /// Asks for the picture of the file as it is now (shown, or changed on disk); the one drawn stays until it comes.
     func reload() {
         guard let window else { return }

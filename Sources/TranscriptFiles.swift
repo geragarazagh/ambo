@@ -235,6 +235,12 @@ class FileTileView: NSView, NSDraggingSource {
         askPicture()
     }
 
+    /// Moved to a sharper display: asked again at its scale.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        askPicture()
+    }
+
     /// For the kinds: on screen, off it, another version on disk.
     func came() {}
     func left() {}

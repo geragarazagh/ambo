@@ -650,15 +650,24 @@ private final class InlineImageView: NSView {
         shownStamp = stamp
         if let hit = ImageLoader.shared.cached(path: attachment.path, stamp: stamp, maxPixel: wanted) {
             image = hit
+            drawn = (stamp, wanted)
             needsDisplay = true
             return
         }
         ImageLoader.shared.load(path: attachment.path, stamp: stamp, maxPixel: wanted) { [weak self] image in
-            // A picture of a version already replaced is not drawn.
-            guard let self, let image, stamp == self.shownStamp else { return }
+            // A picture of a version already replaced is not drawn, nor a smaller one that ended after the larger.
+            guard let self, let image, stamp == self.shownStamp, self.drawn.stamp != stamp || wanted >= self.drawn.pixel else { return }
             self.image = image
+            self.drawn = (stamp, wanted)
             self.needsDisplay = true
         }
+    }
+    private var drawn: (stamp: FileStamp?, pixel: Int) = (nil, 0)
+
+    /// Moved to a sharper display: asked again at its scale.
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        requestImageIfNeeded()
     }
 
     override func draw(_ dirtyRect: NSRect) {
