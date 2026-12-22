@@ -61,11 +61,15 @@ struct ChatScreen: View {
             .onAppear { if route == .new { model.requestUsage(limitsOnly: true) } }
             .onChange(of: model.models, initial: true) { _, _ in
                 defer { takeAsk() }
+                if route == .new, newModel.isEmpty, let p = model.newPick, !(model.drafts[.new]?.isEmpty ?? true), model.model(p[0]) != nil {
+                    (newModel, newEffort, newFolder) = (p[0], p[1], p[2].isEmpty ? nil : p[2])
+                }
                 guard route == .new, model.model(newModel) == nil else { return }
                 newModel = model.defaultModel
                 newEffort = AmboModel.effort(model.defaultEffort, for: model.model(newModel), fallback: model.defaultEffort)
             }
             .onChange(of: model.newChatAsk) { _, _ in takeAsk() }
+            .onChange(of: [newModel, newEffort, newFolder ?? ""]) { _, p in if route == .new, !p[0].isEmpty { model.newPick = p } }
             // A folder the Mac no longer offers: back to its working folder, as the subtitle then showed none and the Mac
             // refused the message. An empty list is the Mac not heard yet, not every folder gone.
             .onChange(of: model.folders) { _, fs in
@@ -82,7 +86,7 @@ struct ChatScreen: View {
         guard route == .new, model.newChatAsk.pending, !model.models.isEmpty else { return }
         if let p = model.newChatAsk.provider {
             if let m = model.models.first(where: { $0.provider == p }) { newModel = m.id }
-        } else {
+        } else if model.drafts[.new]?.isEmpty ?? true {
             // New Chat: the user's default model and effort, whatever this screen was set to.
             newModel = model.defaultModel
             newEffort = AmboModel.effort(model.defaultEffort, for: model.model(newModel), fallback: model.defaultEffort)

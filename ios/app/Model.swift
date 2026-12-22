@@ -901,6 +901,7 @@ final class AmboModel {
         guard let d = drafts[route], !d.isEmpty, (loadingFiles[route] ?? 0) == 0 else { return }
         let o = Outgoing(id: UUID(), route: route, draft: d, model: model, effort: effort, folder: folder, mac: macPin, follows: route == .new ? newAsked : nil)
         outgoing.append(o)
+        if route == .new { newPick = nil }
         if route == .new, newAsked == nil { newAsked = o.id }
         drafts[route] = nil
         sends += 1
@@ -912,6 +913,12 @@ final class AmboModel {
     /// The first message of the New Chat on the screen: the chat the Mac makes of it takes the user there (`created`). nil again when
     /// the user leaves the screen.
     @ObservationIgnored private var newAsked: UUID?
+
+    /// New Chat's model, effort and folder («»: the Mac's working folder), chosen with a text not sent yet: they lived on the
+    /// screen alone, so the text came back after a look at another chat and went to the default folder's agent.
+    @ObservationIgnored var newPick: [String]? = UserDefaults.standard.stringArray(forKey: "newPick").flatMap { $0.count == 3 ? $0 : nil } {
+        didSet { if newPick != oldValue { UserDefaults.standard.set(newPick, forKey: "newPick") } }
+    }
 
     func outgoing(in route: Route) -> [Outgoing] { outgoing.filter { $0.route == route } }
 
