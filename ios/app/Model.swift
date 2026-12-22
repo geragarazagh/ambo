@@ -1168,9 +1168,10 @@ final class AmboModel {
             // A chat of a Mac no longer paired is not here.
             let route: Route = here ? item.chat.map { .chat($0) } ?? .new : .new
             var d = drafts[route, default: Draft()]
-            if !item.text.isEmpty { d.text = d.text.isEmpty ? item.text : d.text + "\n" + item.text }
             d.attachments += files
             drafts[route] = d
+            // Through the field's own way: a long text becomes a file, as a long paste does.
+            if !item.text.isEmpty { setText(d.text.isEmpty ? item.text : d.text + "\n" + item.text, in: route) }
             selection = route
         }
         // Now, not in half a second: the share's own record goes after it.
