@@ -171,6 +171,7 @@ final class FileChip: ChipBackground {
         if bounds.contains(convert(event.locationInWindow, from: nil)), checkFile() { onOpen?() }
     }
     override func mouseDown(with event: NSEvent) {}
+    override func accessibilityPerformPress() -> Bool { if checkFile() { onOpen?() }; return true }
     override func menu(for event: NSEvent) -> NSMenu? {
         checkFile()
         return FileMenu.make(path: path, preview: { [weak self] in self?.onOpen?() }, remove: { [weak self] in self?.onRemove?() })
