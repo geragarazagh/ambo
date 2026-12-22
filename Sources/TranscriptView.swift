@@ -5,6 +5,7 @@ private enum Text {
     static let quote = "Quote"
     static let copy = "Copy"
     static let selectAll = "Select All"
+    static let copyLink = "Copy Link"
 }
 
 // One chat as one read-only TextKit 2 text view: native selection kept inside one message (his word 2026-12-19: a chat is
@@ -1650,9 +1651,22 @@ final class TranscriptTextView: NSTextView {
             menu.addItem(NSMenuItem(title: Text.quote, action: #selector(quoteMessage(_:)), keyEquivalent: ""))
             menu.addItem(NSMenuItem(title: Text.copy, action: #selector(copyMessage(_:)), keyEquivalent: ""))
         }
+        let at = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+        if let s = textStorage, at < s.length, let link = s.attribute(.link, at: at, effectiveRange: nil).flatMap({ ($0 as? URL)?.absoluteString ?? $0 as? String }),
+           !link.hasPrefix("ambo-action:") {
+            let item = NSMenuItem(title: Text.copyLink, action: #selector(copyLink(_:)), keyEquivalent: "")
+            item.representedObject = link
+            menu.addItem(item)
+        }
         menu.addItem(NSMenuItem(title: Text.selectAll, action: #selector(selectMessage(_:)), keyEquivalent: ""))
         for item in menu.items { item.target = self }
         return menu
+    }
+
+    @objc private func copyLink(_ sender: NSMenuItem) {
+        guard let link = sender.representedObject as? String else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(link, forType: .string)
     }
 
     /// The context menu's Select All: the message under the pointer, as its Quote and Copy take.

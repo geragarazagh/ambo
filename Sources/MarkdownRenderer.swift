@@ -655,7 +655,7 @@ final class MarkdownRenderer {
             para.hasInlineCode = true
         }
         if intent.contains(.strikethrough) { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-        if let link = run.link { attrs[.link] = link }
+        if let link = run.link { attrs[.link] = link; attrs[.toolTip] = link.absoluteString }
         let result = NSMutableAttributedString(string: string, attributes: attrs)
         if run.link == nil, !code, Self.mayContainURL(string) {
             Self.detectLinks(in: result)
