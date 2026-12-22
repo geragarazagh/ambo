@@ -170,7 +170,7 @@ enum ProseRenderer {
         let body = UIFont.preferredFont(forTextStyle: .body, compatibleWith: traits)
         let out = NSMutableAttributedString()
         var paragraph: [String] = []
-        var quote = false
+        var quote = false, blank = false
 
         func emit(_ s: NSAttributedString) {
             if out.length > 0 { out.append(NSAttributedString(string: "\n")) }
@@ -202,8 +202,10 @@ enum ProseRenderer {
             if isQuote != quote { flush(); quote = isQuote }
             if line.trimmingCharacters(in: .whitespaces).isEmpty {
                 flush()
+                blank = true
                 continue
             }
+            defer { blank = false }
             if let m = line.wholeMatch(of: heading) {
                 flush()
                 let level = m.1.count
@@ -259,6 +261,12 @@ enum ProseRenderer {
             }
             // A continuation line of a list item (indented, no marker) joins the item.
             if paragraph.isEmpty, raw.first == " ", out.length > 0 {
+                let above = out.attribute(.paragraphStyle, at: out.length - 1, effectiveRange: nil) as? NSParagraphStyle
+                if blank, let style = above?.mutableCopy() as? NSMutableParagraphStyle {
+                    style.firstLineHeadIndent = style.headIndent
+                    emit(inline(line.trimmingCharacters(in: .whitespaces), font: body, color: quote ? .secondaryLabel : .label, style: style))
+                    continue
+                }
                 out.append(inline(" " + line.trimmingCharacters(in: .whitespaces), font: body,
                                   color: quote ? .secondaryLabel : .label,
                                   style: out.attribute(.paragraphStyle, at: out.length - 1, effectiveRange: nil) as? NSParagraphStyle
