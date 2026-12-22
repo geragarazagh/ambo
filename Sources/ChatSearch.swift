@@ -22,7 +22,7 @@ enum ChatSearch {
         let left = words.missing(from: title)
         // The title holds them all: a message that does too still says more than the title.
         let wanted = left.isEmpty ? words.words : left
-        for m in messages.reversed() where m.kind == nil { if let h = hit(wanted, m) { return h } }
+        for m in messages.reversed() where m.kind == nil && !m.isQuietReply { if let h = hit(wanted, m) { return h } }
         for m in messages.reversed() where m.kind != nil { if let h = hit(wanted, m) { return h } }
         if let draft, holds(draft, wanted) { return Hit(message: nil, text: draft) }
         return left.isEmpty ? Hit() : nil
@@ -32,7 +32,7 @@ enum ChatSearch {
     static func found(_ words: SearchWords, title: String, draft: String?, messages: ArraySlice<Message>) -> Bool {
         guard !words.isEmpty else { return false }
         let left = words.missing(from: title)
-        return left.isEmpty || draft.map { holds($0, left) } ?? false || messages.contains { hit(left, $0) != nil }
+        return left.isEmpty || draft.map { holds($0, left) } ?? false || messages.contains { !$0.isQuietReply && hit(left, $0) != nil }
     }
 
     private static func hit(_ words: [String], _ m: Message) -> Hit? {
