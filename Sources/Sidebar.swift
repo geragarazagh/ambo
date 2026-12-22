@@ -181,6 +181,11 @@ enum ChatFilter: String, CaseIterable {
         tokens.append(NotificationCenter.default.addObserver(forName: .NSCalendarDayChanged, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.scheduleReload() }
         })
+        for name in [NSLocale.currentLocaleDidChangeNotification, .NSSystemTimeZoneDidChange] {
+            tokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { ChatRowView.clockChanged(); self?.scheduleReload() }
+            })
+        }
         for name in [Store.didChange, ChatController.statusChanged, KeepDeleted.changed] {
             tokens.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { [weak self] n in
                 MainActor.assumeIsolated { self?.scheduleReload() }
@@ -843,9 +848,19 @@ final class ChatRowView: NSTableCellView {
         }
         return dateFormat.string(from: d)
     }
-    private static let timeFormat: DateFormatter = { let f = DateFormatter(); f.dateStyle = .none; f.timeStyle = .short; return f }()
-    private static let weekdayFormat: DateFormatter = { let f = DateFormatter(); f.setLocalizedDateFormatFromTemplate("EEEE"); return f }()
-    private static let dateFormat: DateFormatter = { let f = DateFormatter(); f.dateStyle = .short; f.timeStyle = .none; return f }()
+    private static var timeFormat: DateFormatter { formats.time }
+    private static var weekdayFormat: DateFormatter { formats.weekday }
+    private static var dateFormat: DateFormatter { formats.date }
+    /// Made again when the person changes the time zone, the region or the 24-hour clock: a formatter keeps those it was made with.
+    private static var formats = makeFormats()
+    private static func makeFormats() -> (time: DateFormatter, weekday: DateFormatter, date: DateFormatter) {
+        let t = DateFormatter(), w = DateFormatter(), d = DateFormatter()
+        t.dateStyle = .none; t.timeStyle = .short
+        w.setLocalizedDateFormatFromTemplate("EEEE")
+        d.dateStyle = .short; d.timeStyle = .none
+        return (t, w, d)
+    }
+    static func clockChanged() { NSTimeZone.resetSystemTimeZone(); formats = makeFormats() }
 }
 
 /// A section's heading in the list («Pinned», «Drafts», «Chats»), as Notes draws its «Pinned»: semibold, the secondary
