@@ -654,7 +654,9 @@ enum ChatFilter: String, CaseIterable {
         v.endEditing(commit: true)
         renaming = nil
         if !name.isEmpty, name != Store.shared.chat(id)?.listTitle { ChatUndo.rename(id, to: name, in: view.window) }
-        reload()
+        // Not at once: the click that ended the name is still finding its row (a list that caught up under it opened another
+        // chat), or this comes out of a reload that took the row away.
+        scheduleReload()
     }
 }
 
