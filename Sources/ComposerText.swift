@@ -124,7 +124,7 @@ final class ComposerTextView: NSTextView {
                 onReturn?()
             }
         case #selector(cancelOperation(_:)), #selector(complete(_:)):
-            onEscape?()
+            escape()
         default:
             super.doCommand(by: selector)
         }
@@ -132,6 +132,12 @@ final class ComposerTextView: NSTextView {
 
     override func cancelOperation(_ sender: Any?) {
         if let f = onSlashKey, f(#selector(cancelOperation(_:))) { return }
+        escape()
+    }
+
+    /// Held down, Esc repeats: the first closed the «/» list and the next ones stopped the reply, then the helpers too.
+    private func escape() {
+        if let e = NSApp.currentEvent, e.type == .keyDown, e.isARepeat { return }
         onEscape?()
     }
 
