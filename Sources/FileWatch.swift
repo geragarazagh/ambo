@@ -157,20 +157,30 @@ final class FileWatch {
     }
 
     /// Read off the main thread: a file on a network share that went away held every change of window for as long as the system waits.
+    /// Folder by folder: one that does not answer holds only its own files. Asked again while a folder is being read, it is read once more.
     func recheckAll(reason: String) {
-        guard !rechecking, !entries.isEmpty else { return }
-        rechecking = true
-        let paths = Array(entries.keys)
-        Task.detached(priority: .userInitiated) {
-            let stamps = paths.map { ($0, FileStamp.of($0)) }
-            await MainActor.run {
-                let me = FileWatch.shared
-                me.rechecking = false
-                me.apply(stamps, reason: reason)
+        for dir in byDir.keys { recheckAside(dir, reason: reason) }
+    }
+
+    private func recheckAside(_ dir: String, reason: String) {
+        guard reading[dir] == nil else { reading[dir] = true; return }
+        guard let paths = byDir[dir], !paths.isEmpty else { return }
+        reading[dir] = false
+        let before = paths.map { ($0, entries[$0]?.stamp) }
+        DispatchQueue.global(qos: .userInitiated).async {
+            let read = before.map { ($0.0, $0.1, FileStamp.of($0.0)) }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let me = FileWatch.shared
+                    // A stamp an event brought meanwhile is the newer one.
+                    me.apply(read.filter { me.entries[$0.0]?.stamp == $0.1 }.map { ($0.0, $0.2) }, reason: reason)
+                    if me.reading.removeValue(forKey: dir) == true { me.recheckAside(dir, reason: reason) }
+                }
             }
         }
     }
-    private var rechecking = false
+    /// The folders being read; true: asked for once more meanwhile.
+    private var reading: [String: Bool] = [:]
 
     /// Tells the owners of `path` it changed when only what is known of it did (a film's size learned late, ShownFile).
     func tell(_ path: String) {
