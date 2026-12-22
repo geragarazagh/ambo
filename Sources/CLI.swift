@@ -71,8 +71,6 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
                                                 --unread only the unread ones; --deleted: Recently Deleted
                                                 instead (numbered after the chats)
                                                 (--json also gives the question the last answer ends with)
-       \(cliName) search TEXT [--deleted] [--json]   chats whose title, draft or messages hold TEXT (as the sidebar's
-                                                search); --deleted: in Recently Deleted
        \(cliName) search TEXT [--deleted] [--json]   chats where one message, with the title, holds every word of TEXT, in
                                                 any order, in what it says or in the names of its files (as the
                                                 sidebar's search; words in quotes are one piece); --deleted: in
