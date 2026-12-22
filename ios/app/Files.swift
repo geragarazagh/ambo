@@ -124,13 +124,16 @@ struct MacFileLinks: ViewModifier {
     @Environment(AmboModel.self) private var model
     let chat: UUID?
     @State private var quickLook: URL?
+    @State private var coming: Set<String> = []
 
     func body(content: Content) -> some View {
         content
             .environment(\.openMacFile, chat.map { chat in MacFileOpener(chat: chat) { path in
                 // No stamp is known for it, so what was fetched before is not taken for what the file is now.
                 let file = RemoteFile(path: path, name: (path as NSString).lastPathComponent, stamp: "link-\(Date().timeIntervalSince1970)")
+                guard coming.insert(path).inserted else { return }
                 Task {
+                    defer { coming.remove(path) }
                     do { quickLook = try await model.file(file, chat: chat, preview: false) } catch { model.say(error.localizedDescription) }
                 }
             } })
