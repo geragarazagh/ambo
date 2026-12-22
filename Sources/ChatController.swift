@@ -591,8 +591,9 @@ struct ComposerDraft {
         var m = Message(id: UUID(), role: .user, text: command, attachments: [], quote: nil, date: Date())
         m.auto = true
         m.model = Catalog.canonical(c.model); m.provider = c.provider
-        guard e.compact() else { return false }
+        // Before the call: an engine that cannot start says so from within it.
         compactTurn = true
+        guard e.compact() else { compactTurn = false; return false }
         idleNotice = nil
         compactNext = false
         store.update(id) {
