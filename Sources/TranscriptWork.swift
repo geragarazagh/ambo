@@ -352,11 +352,12 @@ extension MarkdownRenderer {
 
     /// A quiet one-line paragraph in the secondary colour, figures tabular (the live «Working 0:42» and the
     /// «Worked for» line); a copy of the transcript leaves it out (it is the app's, not the conversation's).
-    func statusParagraph(_ text: String, gapBefore: CGFloat) -> NSMutableAttributedString {
+    /// `wraps`: what stands after a turn (an error, a limit) is read whole; the live line, changing every second, keeps to one line.
+    func statusParagraph(_ text: String, gapBefore: CGFloat, wraps: Bool = false) -> NSMutableAttributedString {
         let font = NSFont.monospacedDigitSystemFont(ofSize: style.smallSize, weight: .regular)
         let p = NSMutableParagraphStyle()
         p.paragraphSpacingBefore = gapBefore
-        p.lineBreakMode = .byTruncatingTail
+        p.lineBreakMode = wraps ? .byWordWrapping : .byTruncatingTail
         return NSMutableAttributedString(string: text, attributes: [
             .font: font, .foregroundColor: NSColor.secondaryLabelColor, .paragraphStyle: p,
             .amboBlock: BlockInfo(kind: .text, scale: style.scale), .amboCopy: "",

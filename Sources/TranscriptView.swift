@@ -789,7 +789,7 @@ final class TranscriptView: NSView {
         var parts = text.components(separatedBy: "\u{1}")
         let whole = parts[0].hasPrefix("\u{2}")
         if whole { parts[0].removeFirst() }
-        let piece = renderer.statusParagraph(parts[0], gapBefore: statusGap)
+        let piece = renderer.statusParagraph(parts[0], gapBefore: statusGap, wraps: !turnRunning)
         if whole {
             piece.addAttributes([.amboWorkToggle: Self.statusToggle, .cursor: NSCursor.pointingHand],
                                 range: NSRange(location: 0, length: piece.length))
@@ -798,7 +798,7 @@ final class TranscriptView: NSView {
             // A line with no words before its actions (an error the CLI sent with an empty message, kept as the chat's
             // lastError): the attributes come from a one-space line, since an empty piece has none at index 0 (reading
             // them raised NSRangeException, on every opening of that chat), and the first action needs no « · ».
-            let attrs = (piece.length > 0 ? piece : renderer.statusParagraph(" ", gapBefore: statusGap))
+            let attrs = (piece.length > 0 ? piece : renderer.statusParagraph(" ", gapBefore: statusGap, wraps: !turnRunning))
                 .attributes(at: 0, effectiveRange: nil)
             for (i, word) in parts.dropFirst().enumerated() {
                 if piece.length > 0 { piece.append(NSAttributedString(string: " · ", attributes: attrs)) }
