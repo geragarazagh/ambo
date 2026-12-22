@@ -216,7 +216,8 @@ import AppKit
         let snap = c.snapshot()
         transcript.load(snap.closed, notDelivered: c.notDelivered)
         if let s = snap.streaming {
-            transcript.beginAssistant()
+            let m = c.chat?.messages.last
+            transcript.beginAssistant(id: m?.id ?? UUID(), date: m?.date ?? Date())
             transcript.appendAssistant(s)
         }
         if waits, !c.busy { transcript.showAnswerStart() } else if let p = places[c.id] { transcript.restore(p) }

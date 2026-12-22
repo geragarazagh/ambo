@@ -1357,10 +1357,10 @@ final class TranscriptView: NSView {
         lastContainerWidth = 0
         updateColumn()
         let streaming = stream
-        if streaming != nil { messages.removeLast() }
+        let written = streaming != nil ? messages.removeLast() : nil
         load(messages)
-        if let streaming {
-            beginAssistant()
+        if let streaming, let written {
+            beginAssistant(id: written.id, date: written.date)
             stream?.source = streaming.source
             flush(final: false)
         }
