@@ -3,6 +3,7 @@
 // extension ended) the app takes on its next activation and sends under the same id (AmboModel.takeShared), which the Mac
 // takes once.
 import Foundation
+import ImageIO
 import UniformTypeIdentifiers
 
 struct SharedItem: Codable, Sendable {
@@ -24,6 +25,22 @@ enum SharedName {
         let ext = (name as NSString).pathExtension
         let known = !ext.isEmpty && (ext.lowercased() == file.pathExtension.lowercased() || UTType(filenameExtension: ext).map { !$0.isDynamic } ?? false)
         return known || file.pathExtension.isEmpty ? name : name + "." + file.pathExtension
+    }
+}
+
+/// A picture the Mac's model may not read (HEIC, TIFF) as a JPEG, off the main thread and at most 4096 pixels long: decoded whole, a
+/// 48-megapixel photo took more memory than iOS gives a Share sheet.
+enum JPEGCopy {
+    static let most = 4096
+    static func write(_ source: URL, to jpg: URL) async -> Bool {
+        await Task.detached(priority: .userInitiated) {
+            guard let src = CGImageSourceCreateWithURL(source as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
+                  let image = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
+                      kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most] as CFDictionary),
+                  let dest = CGImageDestinationCreateWithURL(jpg as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
+            CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
+            return CGImageDestinationFinalize(dest)
+        }.value
     }
 }
 

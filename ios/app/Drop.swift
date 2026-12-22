@@ -33,9 +33,10 @@ enum DropIntake {
                 return u
             }
             // HEIC, TIFF and the like: the picture itself, as a JPEG.
-            if let d = await data(p, type: .image), let img = UIImage(data: d), let jpeg = img.jpegData(compressionQuality: 0.9) {
+            if let u = await copy(p, type: .image, name: "source") {
+                defer { try? FileManager.default.removeItem(at: u.deletingLastPathComponent()) }
                 let url = AmboModel.outboxSlot().appendingPathComponent(name(p, ext: "jpg", index: index, of: count))
-                if (try? jpeg.write(to: url)) != nil { return url }
+                if await JPEGCopy.write(u, to: url) { return url }
             }
         }
         // Text alone (a selection dragged from Safari or Notes) is text, not a file; a URL of a web page too.
@@ -62,11 +63,6 @@ enum DropIntake {
         }
     }
 
-    private static func data(_ p: NSItemProvider, type: UTType) async -> Data? {
-        await withCheckedContinuation { (k: CheckedContinuation<Data?, Never>) in
-            _ = p.loadDataRepresentation(for: type) { d, _ in k.resume(returning: d) }
-        }
-    }
 
     private static func text(_ p: NSItemProvider) async -> String? {
         guard p.canLoadObject(ofClass: String.self) else { return nil }

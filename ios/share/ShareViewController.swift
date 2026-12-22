@@ -241,15 +241,13 @@ enum ShareLoader {
            !p.hasItemConformingToTypeIdentifier(UTType.png.identifier),
            !p.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
             if let u = await copy(p, type: .image, into: folder) {
-                if let img = UIImage(contentsOfFile: u.path), let d = img.jpegData(compressionQuality: 0.9) {
-                    var jpg = u.deletingPathExtension().appendingPathExtension("jpg")
-                    if FileManager.default.fileExists(atPath: jpg.path) {
-                        jpg = folder.appendingPathComponent(UUID().uuidString.prefix(4) + " " + jpg.lastPathComponent)
-                    }
-                    if (try? d.write(to: jpg)) != nil {
-                        try? FileManager.default.removeItem(at: u)
-                        return .file(jpg)
-                    }
+                var jpg = u.deletingPathExtension().appendingPathExtension("jpg")
+                if FileManager.default.fileExists(atPath: jpg.path) {
+                    jpg = folder.appendingPathComponent(UUID().uuidString.prefix(4) + " " + jpg.lastPathComponent)
+                }
+                if await JPEGCopy.write(u, to: jpg) {
+                    try? FileManager.default.removeItem(at: u)
+                    return .file(jpg)
                 }
                 return .file(u)
             }
