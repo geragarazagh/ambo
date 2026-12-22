@@ -694,7 +694,10 @@ extension Composer {
     }
 
     @objc private func chose(_ item: NSMenuItem) {
-        select(item)
+        // The list may have been made anew while its menu was open (a model's name came, a reply ended): the same row of the new one.
+        let now = itemArray.contains(item) ? item : itemArray.first { ($0.representedObject as? String) == (item.representedObject as? String) }
+        guard let now else { return }
+        select(now)
         if let action { sendAction(action, to: target) }
     }
 }
