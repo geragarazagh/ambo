@@ -54,8 +54,29 @@ enum MarkdownBlocks {
     /// All groups of a finished message, in order.
     static func groups(_ source: String) -> [String] {
         let s = split(source)
-        return s.complete + (s.open.isEmpty ? [] : [s.open])
+        let all = s.complete + (s.open.isEmpty ? [] : [s.open])
+        let known = definitions(source)
+        guard !known.isEmpty else { return all }
+        // Each group is parsed alone, so the addresses of its «[Docs][1]» go with it. Not into a block of code.
+        return all.map { g in
+            let used = known.filter { g.localizedCaseInsensitiveContains("[" + $0.label + "]") && !g.contains($0.line) }
+            return used.isEmpty || g.contains("```") || g.contains("~~~") ? g : g + "\n\n" + used.map(\.line).joined(separator: "\n")
+        }
     }
+
+    /// The lines that give a reference link its address: «[1]: https://…», at most three spaces in, not a footnote.
+    static func definitions(_ source: String) -> [(label: String, line: String)] {
+        guard source.contains("]: ") else { return [] }
+        var fenced = false
+        return source.split(separator: "\n").compactMap { l in
+            let t = l.drop { $0 == " " }
+            if t.hasPrefix("```") || t.hasPrefix("~~~") { fenced.toggle() }
+            guard !fenced, t.first == "[", l.count - t.count <= 3, let end = t.range(of: "]: "),
+                  t.range(of: pattern, options: .regularExpression) != nil else { return nil }
+            return (String(t[t.index(after: t.startIndex)..<end.lowerBound]), String(t))
+        }
+    }
+    private static let pattern = #"^\[[^\]\^][^\]]*\]: +(<[^>]+>|\S+)( +("[^"]*"|'[^']*'|\([^)]*\)))? *$"#
 
     // While streaming, the unfinished last line is held back when its first characters may still change the
     // kind of block it becomes (a fence's language, a table header before its delimiter row): showing it early
