@@ -107,7 +107,7 @@ private enum Text {
     /// pane shows another chat, a window becomes key, the app becomes active.
     func readShown() {
         let shown = appActive ? Self.chatShown(in: keyWindow) : nil
-        if heldByHand != nil, heldByHand != shown { heldByHand = nil }
+        if heldByHand != nil, shown != nil, heldByHand != shown { heldByHand = nil }
         guard let id = shown, heldByHand != id, Store.shared.chat(id)?.isUnread == true else { return }
         Store.shared.update(id) { $0.unread = nil }
     }
