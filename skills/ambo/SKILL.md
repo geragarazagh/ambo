@@ -25,7 +25,7 @@ If neither works, tell the user Ambo is not installed and stop.
 A CHAT is an id (or its first 8 characters), a title, or a number from `list`. Numbers move as chats get messages: use ids.
 
 ```sh
-ambo-cli list [--unread] [--json]
+ambo-cli list [--unread] [--json]                # --json: also "question", the one the last answer ends with
 ambo-cli search "router" [--json]               # titles, drafts and messages
 ambo-cli cat CHAT --conversation                # the user's messages and the final answers; without the flag, everything
 ambo-cli send CHAT "text" [--attach FILE] [--wait [--timeout S]]   # `-` instead of the text reads standard input

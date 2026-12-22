@@ -70,6 +70,7 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
                                                 interrupted: a turn cut by Ambo's end, waiting for Continue);
                                                 --unread only the unread ones; --deleted: Recently Deleted
                                                 instead (numbered after the chats)
+                                                (--json also gives the question the last answer ends with)
        \(cliName) search TEXT [--deleted] [--json]   chats whose title, draft or messages hold TEXT (as the sidebar's
                                                 search); --deleted: in Recently Deleted
        \(cliName) cat CHAT [--conversation]     the chat as Markdown, as Copy Chat with Steps (with --conversation as
@@ -583,6 +584,8 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
         if let t = c.contextTokens { o["contextTokens"] = t }
         if let p = c.contextPercent { o["contextPercent"] = p }
         if let e = c.lastError { o["lastError"] = e }
+        // What the chat waits to be told: the question its last answer ends with (AskedQuestion.swift).
+        if let q = c.question { o["question"] = q }
         if let d = c.deletedAt { o["deletedAt"] = iso.string(from: d) }
         if let r = c.autoResume { o["autoResume"] = iso.string(from: r) }
         // Cut by Ambo's end (Interrupted.swift): with autoResume it continues by itself then, without it it waits.
