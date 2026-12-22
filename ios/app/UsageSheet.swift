@@ -56,6 +56,8 @@ struct UsageSheet: View {
                     .listRowInsets(EdgeInsets())
                     if let p = periods.first(where: { $0.title == period }) {
                         ForEach(p.providers, id: \.provider) { s in spendRows(s) }
+                    } else if model.phase != .live {
+                        SwiftUI.Text("Not Connected").foregroundStyle(.secondary)
                     } else {
                         HStack { Spacer(); ProgressView(); Spacer() }
                     }
@@ -75,6 +77,7 @@ struct UsageSheet: View {
         }
         .presentationDetents([.medium, .large])
         .onAppear { model.requestUsage() }
+        .onChange(of: model.phase) { _, p in if p == .live { model.requestUsage() } }
     }
 
     @ViewBuilder private func limits(_ p: RemoteLimits) -> some View {

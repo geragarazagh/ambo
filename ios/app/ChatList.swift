@@ -78,8 +78,13 @@ struct ChatList: View {
                 // A first pairing that does not get through stood on a blank list, with no word of what to look at.
                 ContentUnavailableView(String(format: Text.lookingFor, model.macName.isEmpty ? Text.thisMac : model.macName),
                                        systemImage: "laptopcomputer.and.iphone", description: SwiftUI.Text(Text.notReached))
+            } else if !q.isEmpty, model.hitsQuery != q, model.phase != .live {
+                ContentUnavailableView(Text.notConnected, systemImage: "wifi.slash")
             } else if q.isEmpty, model.showsDeleted {
-                if model.deleted.isEmpty { ContentUnavailableView(Text.noDeleted, systemImage: "trash") }
+                if model.deleted.isEmpty {
+                    if model.phase == .live { ContentUnavailableView(Text.noDeleted, systemImage: "trash") }
+                    else { ContentUnavailableView(Text.notConnected, systemImage: "wifi.slash") }
+                }
             } else if q.isEmpty, model.chats.isEmpty, model.phase == .live {
                 ContentUnavailableView(Text.noChats, systemImage: "bubble.left.and.bubble.right")
             } else if !q.isEmpty, model.hitsQuery == q, model.hits.isEmpty {
