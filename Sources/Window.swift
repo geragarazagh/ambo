@@ -364,7 +364,9 @@ extension NSToolbarItem.Identifier {
     }
 
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
-        let saved = pane.chatID.flatMap { Store.shared.chats[$0] }.map { !$0.messages.isEmpty } ?? false
+        var saved = pane.chatID.flatMap { Store.shared.chats[$0] }.map { !$0.messages.isEmpty } ?? false
+        // Several chats selected: these two are for one, as Mail and Finder grey theirs.
+        if item.menu?.supermenu === NSApp.mainMenu, sidebarShown, sidebar.selectedChats.count > 1 { saved = false }
         switch item.action {
         case #selector(openChatInNewWindow(_:)): return saved
         case #selector(renameChat(_:)): return saved
