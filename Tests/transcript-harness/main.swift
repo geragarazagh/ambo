@@ -380,6 +380,8 @@ final class Harness {
         view.appendAssistant("Первые слова ответа, которые он выделяет, пока ответ ещё пишется")
         RunLoop.main.run(until: Date().addingTimeInterval(0.1))
         let tv = view.debugTextView
+        // The first words are drawn 30 ms after they come, later under load: waited for, not guessed at.
+        for _ in 0..<40 where !(tv.textStorage?.string ?? "").contains("Первые слова") { RunLoop.main.run(until: Date().addingTimeInterval(0.05)) }
         let picked = ((tv.textStorage?.string ?? "") as NSString).range(of: "Первые слова ответа")
         tv.setSelectedRange(picked)
         for i in 1...5 { view.appendAssistant(" и ещё \(i)"); RunLoop.main.run(until: Date().addingTimeInterval(0.06)) }
