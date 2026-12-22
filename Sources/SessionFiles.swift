@@ -74,7 +74,8 @@ import Foundation
                 // Codex's tokens are not in the history (UsageHistory.defaultSources), only its limits.
                 _ = await UsageHistory.shared.summary(since: .distantFuture)
                 let ok = switch d.provider {
-                case .claude: claude.map { deleteClaude(d.session, root: $0) } ?? false
+                // Under the fallback environment a CLAUDE_CONFIG_DIR of the person's is not known: tried again until the shell answers.
+                case .claude: (claude.map { deleteClaude(d.session, root: $0) } ?? false) && (EngineEnvironment.answered || TestBuild.on)
                 case .gemini: agy.map { deleteAntigravity(d.session, agy: $0) } ?? false
                 case .codex: codex.flatMap { ACPOnce.run($0, arguments: ["app-server"], cwd: NSTemporaryDirectory(),
                                                          initialize: SlashCatalog.codexInitialize, initialized: true,

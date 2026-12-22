@@ -70,6 +70,7 @@ enum EngineEnvironment {
                 let again = load()
                 guard again.probed else { return }
                 known.withLock { $0 = again.env }
+                heard.withLock { $0 = true }
                 retryAt.withLock { $0 = .distantFuture }
                 DispatchQueue.main.async { NotificationCenter.default.post(name: found, object: nil) }
             }
@@ -81,6 +82,7 @@ enum EngineEnvironment {
     private static let first: (env: [String: String], probed: Bool) = {
         let r = load()
         known.withLock { $0 = r.env }
+        heard.withLock { $0 = r.probed }
         // The first retry not at once: the shell that just took 10 s gets time to settle.
         retryAt.withLock { $0 = Date().addingTimeInterval(20) }
         return r
@@ -89,6 +91,9 @@ enum EngineEnvironment {
     /// The same, or nil while the login shell is still being asked (up to 10 s): for the main thread, which must not wait for it.
     static var ready: [String: String]? { known.withLock { $0 } }
     private static let known = Mutex<[String: String]?>(nil)
+    /// The login shell itself answered: `ready` is not the fallback.
+    static var answered: Bool { heard.withLock { $0 } }
+    private static let heard = Mutex(false)
 
     /// What every CLI Ambo starts gets: the person's, and with «Update automatically» off (Settings ▸ Accounts) the
     /// makers' documented switches that keep a CLI from updating itself (CLIUpdates.swift). Read at each start, since
