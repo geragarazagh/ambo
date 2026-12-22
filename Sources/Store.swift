@@ -322,9 +322,12 @@ extension ChatDraft {
 
     /// Pasted and uploaded files no chat names any more (its chat was deleted, the chip taken off) go a week after they were
     /// written: nothing removed them. Run once a launch; not while a chat file cannot be read, since it may name some.
-    func sweepPasted() {
+    /// `of`: a chat erased for good, whose own files go at once: they stayed readable for a week, and longer while Ambo ran on.
+    func sweepPasted(of gone: Chat? = nil) {
         guard listed, unreadable.isEmpty else { return }
         let all = self.all
+        let its = gone.map { c in Set(((c.draft?.attachments ?? []) + (c.queued ?? []).flatMap(\.attachments) + c.messages.flatMap(\.attachments)).filter { $0.hasPrefix(Store.root.appendingPathComponent("pasted").path + "/") }.map { ($0 as NSString).lastPathComponent }) }
+        if its?.isEmpty == true { return }
         let dir = Store.root.appendingPathComponent("pasted", isDirectory: true)
         DispatchQueue.global(qos: .utility).async {
             var named = Set<String>()
@@ -345,9 +348,9 @@ extension ChatDraft {
             let old = Date().addingTimeInterval(-7 * 86_400)
             for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.contentModificationDateKey])) ?? [] {
                 let name = f.lastPathComponent
-                guard !named.contains(name), !words.contains(name),
+                guard its?.contains(name) ?? true, !named.contains(name), !words.contains(name),
                       !encoded || !words.contains(name.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? name),
-                      let at = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, at < old else { continue }
+                      let at = try? f.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, its != nil || at < old else { continue }
                 try? FileManager.default.removeItem(at: f)
             }
         }
