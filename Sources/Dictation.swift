@@ -46,6 +46,7 @@ import Security
     private var source: DispatchSourceRead?
     private var buffer = Data()
     private var sendAfter = false
+    private var askedAt = Date.distantPast
     private var told = false
     private var retry: Timer?
     private var tokens: [any NSObjectProtocol] = []
@@ -57,6 +58,9 @@ import Security
 
     func start(_ f: DictationField) {
         guard state == .ready else { return }
+        // Until STT answers the button stands there, and a second «start» would be refused as busy.
+        guard Date().timeIntervalSince(askedAt) > 1 else { return }
+        askedAt = Date()
         field = f
         chat = f.dictationChat
         say(["do": "start"])
@@ -69,6 +73,10 @@ import Security
         sendAfter = send
         say(["do": "stop"])
     }
+    /// Esc while the last words are read: they come into the field, unsent.
+    func unsend() { sendAfter = false }
+    /// Begun a moment ago: the second click of a double click on the microphone lands on what took its place.
+    var justBegun: Bool { if case .recording(let since) = state { Date().timeIntervalSince(since) < 0.6 } else { false } }
     func cancel() {
         guard case .recording = state else { return }
         say(["do": "cancel"])

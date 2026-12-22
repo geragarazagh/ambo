@@ -93,7 +93,7 @@ private enum Text {
         // Speaking, Esc cancels that; the model it would stop otherwise goes on.
         textView.onEscape = { [weak self] in
             guard let self else { return }
-            if self.speaking { Dictation.shared.cancel() } else if self.busy { self.onStop?() }
+            if self.speaking { Dictation.shared.cancel() } else if self.reading { Dictation.shared.unsend() } else if self.busy { self.onStop?() }
         }
         textView.onFiles = { [weak self] in self?.addFiles($0, pasted: true) }
         textView.onSlashKey = { [weak self] in self?.slashKey($0) ?? false }
@@ -288,6 +288,7 @@ private enum Text {
     }
 
     func setBusy(_ b: Bool) {
+        if busy, !b { idleAt = Date() }
         guard busy != b else { return }
         busy = b
         refreshSend()
@@ -461,7 +462,14 @@ private enum Text {
     }
 
     @objc private func sendClicked() { sendOrStop(fromReturn: false) }
-    @objc private func micClicked() { Dictation.shared.start(self) }
+    @objc private func micClicked() {
+        // A click meant for Stop as the turn ended: the microphone has just taken its place.
+        guard Date().timeIntervalSince(idleAt) > 0.5 else { return }
+        // Return and Esc end a dictation from the field.
+        window?.makeFirstResponder(textView)
+        Dictation.shared.start(self)
+    }
+    private var idleAt = Date.distantPast
     @objc private func dictationCancelled() { Dictation.shared.cancel() }
     @objc private func dictationFinished() { Dictation.shared.finish(send: false) }
 
@@ -478,7 +486,10 @@ private enum Text {
     private func sendOrStop(fromReturn: Bool) {
         guard !textView.hasMarkedText() else { return }
         // Return and Send while speaking: the words not yet said to the field go with what is in it.
-        if speaking || reading { Dictation.shared.finish(send: true); return }
+        if speaking || reading {
+            if fromReturn || !Dictation.shared.justBegun { Dictation.shared.finish(send: true) }
+            return
+        }
         if hasContent {
             let text = textView.expandedText
             let files = chips.paths

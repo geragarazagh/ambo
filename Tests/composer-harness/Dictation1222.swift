@@ -17,6 +17,9 @@ extension Harness {
         shoot("busy")
         composer.setBusy(false)
         type("Смотри")
+        d.take(["is": "recording"]); d.take(["is": "failed", "why": "busy"])
+        check("a refused second start ends nothing", buttons().contains("Done"), false)
+        d.take(["is": "cancelled"])
 
         d.front = { [composer] in composer }
         d.take(["is": "recording"])
