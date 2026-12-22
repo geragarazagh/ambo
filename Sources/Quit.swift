@@ -116,28 +116,12 @@ enum QuitQuestion {
 }
 
 extension AppDelegate {
-    /// What is typed and said is on the disk, or the person, told that it is not, quits all the same. A logout or a restart is
-    /// not held by it.
-    private static func saved(this app: AppDelegate) -> Bool {
-        app.main?.pane.saveDraftNow()
-        app.standalone.forEach { $0.pane.saveDraftNow() }
-        guard let why = Store.shared.saveAll(), !QuitQuestion.fromSystem, !TestShot.offscreen else { return true }
-        let a = NSAlert()
-        a.alertStyle = .critical
-        a.messageText = "Some chats are not saved. Quit?"
-        a.informativeText = why + " What is not saved will be lost."
-        a.addButton(withTitle: "Cancel")
-        a.addButton(withTitle: "Quit").hasDestructiveAction = true
-        NSApp.activate()
-        return a.runModal() == .alertSecondButtonReturn
-    }
-
     func applicationShouldTerminate(_ sender: NSApplication) -> NSApplication.TerminateReply {
         if quitAnswered { return .terminateNow }
         // Sparkle's installer quitting for an update while chats work: no question, the install waits (Updates.swift).
         if InstallGate.shared.holdsQuit() { return .terminateCancel }
         let now = Chats.shared.workingNow
-        guard now.chats > 0 else { return Self.saved(this: self) ? .terminateNow : .terminateCancel }
+        guard now.chats > 0 else { return .terminateNow }
         // A second ⌘Q while the question is up changes nothing. A logout or restart meanwhile is not cancelled: it waits
         // for the same question, which now ends by itself after the system's timeout (its answer replies to both).
         if quitAsking {
