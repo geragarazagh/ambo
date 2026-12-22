@@ -13,6 +13,7 @@ private enum Text {
     static let connected = "Connected"
     static let never = "Never"
     static let pair = "Pair iPhone or iPad…"
+    static let code = "Pairing code"
     static let revoke = "Revoke"
     static let note = "Your iPhone and iPad reach this Mac's chats over the local network."
     static let scan = "Scan with the camera on your iPhone or iPad"
@@ -84,6 +85,10 @@ private enum Text {
     func reload() {
         let chosen = table.selectedRow >= 0 && table.selectedRow < rows.count ? rows[table.selectedRow].id : nil
         rows = RemoteDevices.shared.all.sorted { ($0.seen ?? $0.paired) > ($1.seen ?? $1.paired) }
+        // Asked every two seconds: rebuilt each time, the list took VoiceOver's place in it away.
+        let now = rows.map { [$0.id.uuidString, $0.name, seen($0)] }
+        guard now != drawn else { return }
+        drawn = now
         // By the device, not the row: the list sorts itself by last seen, and Revoke met another one in its place.
         let selected = chosen.flatMap { id in rows.firstIndex { $0.id == id } } ?? -1
         table.reloadData()
@@ -91,17 +96,17 @@ private enum Text {
         revokeButton.isEnabled = table.selectedRow >= 0
     }
 
+    private var drawn: [[String]]?
+    private func seen(_ d: RemoteDevice) -> String {
+        RemoteServer.shared.connectedDevices.contains(d.id) ? Text.connected
+            : d.seen.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? Text.never
+    }
+
     func numberOfRows(in tableView: NSTableView) -> Int { rows.count }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let d = rows[row]
-        let s: String
-        if tableColumn?.identifier.rawValue == "seen" {
-            s = RemoteServer.shared.connectedDevices.contains(d.id) ? Text.connected
-                : d.seen.map { $0.formatted(date: .abbreviated, time: .shortened) } ?? Text.never
-        } else {
-            s = d.name
-        }
+        let s = tableColumn?.identifier.rawValue == "seen" ? seen(d) : d.name
         let f = NSTextField(labelWithString: s)
         f.lineBreakMode = .byTruncatingTail
         if tableColumn?.identifier.rawValue == "seen" { f.textColor = .secondaryLabelColor }
@@ -159,6 +164,7 @@ private enum Text {
         a.icon = nil
         let image = NSImageView(image: qr)
         image.frame = NSRect(x: 0, y: 0, width: 220, height: 220)
+        image.setAccessibilityLabel(Text.code)
         a.accessoryView = image
         lastQR = qr
         a.addButton(withTitle: Text.done)
