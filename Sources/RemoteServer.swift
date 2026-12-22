@@ -690,7 +690,8 @@ struct RemoteDevice: Codable, Sendable {
         case .usage:
             sendUsage()
             // «limits»: the limits alone (a new chat's line), not the periods read from the CLIs' logs.
-            if f.text != "limits" { sendSpend() }
+            // Asked for by New Chat: what it chooses from comes with them.
+            if f.text != "limits" { sendSpend() } else { sendModels() }
         case .search:
             search(f.text ?? "", deleted: f.on ?? false)
         case .fetch:
