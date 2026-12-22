@@ -637,8 +637,19 @@ private final class InlineImageView: NSView {
         guard let attachment else { return }
         if window == nil {
             FileWatch.shared.unwatch(self)
+            // Its pixels are let go once it has been out of sight for a while (the loader keeps the last ones): every picture ever
+            // scrolled past stayed decoded until the chat was left. Not at once: a row laid out again is back in a moment.
+            letGo?.cancel()
+            letGo = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(20))
+                guard let self, !Task.isCancelled, self.window == nil else { return }
+                self.image = nil
+                self.requestedPixel = 0
+                self.drawn = (nil, 0)
+            }
             return
         }
+        letGo?.cancel()
         FileWatch.shared.watch([attachment.path], by: self) { [weak self] _ in self?.fileChanged() }
         // Changed while it was off screen.
         attachment.refreshFromDisk()
@@ -676,6 +687,7 @@ private final class InlineImageView: NSView {
         }
     }
     private var drawn: (stamp: FileStamp?, pixel: Int) = (nil, 0)
+    private var letGo: Task<Void, Never>?
 
     /// Moved to a sharper display: asked again at its scale.
     override func viewDidChangeBackingProperties() {
