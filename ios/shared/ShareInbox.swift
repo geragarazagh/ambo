@@ -38,10 +38,10 @@ enum ShareInbox {
     }
 
     /// Written again under its id, it replaces itself.
-    static func put(_ item: SharedItem) {
+    @discardableResult static func put(_ item: SharedItem) -> Bool {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        guard let d = try? JSONEncoder().encode(item) else { return }
-        try? d.write(to: file(item.req ?? UUID()), options: .atomic)
+        guard let d = try? JSONEncoder().encode(item) else { return false }
+        return (try? d.write(to: file(item.req ?? UUID()), options: .atomic)) != nil
     }
 
     /// The app has not taken it yet.

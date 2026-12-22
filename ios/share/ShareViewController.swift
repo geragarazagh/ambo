@@ -37,6 +37,8 @@ private struct ShareSheet: View {
         static let waits = "The message waits in Ambo, in that chat's field."
         static let unconfirmedNote = "Your Mac did not confirm the message. Ambo will finish sending it when you open it."
         static let lost = "Some items could not be read."
+        static let unkept = "Not Sent"
+        static let unkeptNote = "The message could not be saved on this device."
         static let ok = "OK"
     }
 
@@ -53,6 +55,7 @@ private struct ShareSheet: View {
     /// The Mac's own words when it refused the message (the chat gone, the model gone).
     @State private var reason: String?
     @State private var lost = false
+    @State private var unkept = false
     private let chats = Vault.chats
     private let paired = Vault.payload != nil
 
@@ -110,6 +113,9 @@ private struct ShareSheet: View {
         .alert(Text.lost, isPresented: $lost) {
             Button(Text.ok) {}
         }
+        .alert(Text.unkept, isPresented: $unkept) {
+            Button(Text.ok) {}
+        } message: { SwiftUI.Text(Text.unkeptNote) }
         .tint(.primary)   // Cancel and Send in label colour, as the app's chrome
         .task {
             var out: [ShareLoader.Loaded] = []
@@ -132,7 +138,7 @@ private struct ShareSheet: View {
         let req = UUID()
         // Kept before anything is sent: the sheet swiped away, or the extension ended, lost it without a word.
         let item = SharedItem(chat: chat, text: full, files: files, req: req, mac: Vault.payload?.pin)
-        ShareInbox.put(item)
+        guard ShareInbox.put(item) else { sending = false; unkept = true; return }
         Task {
             switch await Self.sendNow(item, req: req) {
             case .taken:
