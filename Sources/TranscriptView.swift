@@ -1223,15 +1223,21 @@ final class TranscriptView: NSView {
 
     // MARK: - Streaming
 
+    /// What the last redraw of the open block cost, in seconds.
+    private var flushCost = 0.0
+
     private func scheduleFlush() {
         guard !flushScheduled else { return }
         flushScheduled = true
-        // ~30 ms: one re-render per two frames at most, however fast the deltas come.
-        let timer = Timer(timeInterval: 0.03, repeats: false) { _ in
+        // ~30 ms: one re-render per two frames at most, however fast the deltas come. A long table or block of code is drawn whole
+        // each time: then as rarely as leaves the window two thirds of the time.
+        let timer = Timer(timeInterval: min(0.5, max(0.03, flushCost * 2)), repeats: false) { _ in
             MainActor.assumeIsolated { [weak self] in
                 guard let self, self.flushScheduled else { return }
                 self.flushScheduled = false
+                let began = CFAbsoluteTimeGetCurrent()
                 self.flush(final: false)
+                self.flushCost = CFAbsoluteTimeGetCurrent() - began
             }
         }
         RunLoop.main.add(timer, forMode: .common)
