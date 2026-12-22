@@ -16,7 +16,8 @@ enum ProcessGroups {
     private final class Pending: @unchecked Sendable { // the lock guards `pids`
         private let lock = NSLock()
         private var pids = Set<pid_t>()
-        func add(_ p: pid_t) { lock.withLock { _ = pids.insert(p) } }
+        /// False when it is being ended already.
+        func add(_ p: pid_t) -> Bool { lock.withLock { pids.insert(p).inserted } }
         func remove(_ p: pid_t) { lock.withLock { _ = pids.remove(p) } }
         var all: [pid_t] { lock.withLock { Array(pids) } }
     }
@@ -34,9 +35,10 @@ enum ProcessGroups {
 
     /// SIGTERM to each group now, SIGKILL to what is left of them after `grace`.
     static func end(groups: [pid_t], grace: TimeInterval = 2) {
-        let groups = groups.filter { $0 > 1 && $0 != getpgrp() }
+        // Told already (terminate, then the CLI's own exit): its SIGKILL is on the way too.
+        let groups = groups.filter { $0 > 1 && $0 != getpgrp() && ending.add($0) }
         guard !groups.isEmpty else { return }
-        for g in groups { ending.add(g); kill(-g, SIGTERM) }
+        for g in groups { kill(-g, SIGTERM) }
         DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + grace) {
             for g in groups {
                 _ = kill(-g, SIGKILL)
