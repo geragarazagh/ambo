@@ -132,7 +132,8 @@ enum ChatTitler {
         case .codex:
             var a = ["exec", "--ephemeral", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--model", model]
             if let effort { a += ["-c", "model_reasoning_effort=\(effort)"] }
-            return (a + [whole(prompt)], nil)
+            // Through standard input («-»), not the command line, which every account of the Mac can read in `ps`.
+            return (a + ["-"], Data(whole(prompt).utf8))
         }
     }
 

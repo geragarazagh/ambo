@@ -697,8 +697,9 @@ final class Harness: @unchecked Sendable {
               && rG.arguments.contains("--disable-slash-commands") && rG.arguments.contains("json"),
               "title: agy's request carries the instructions and the message in its prompt")
         let rC = ChatTitler.request(.codex, model: "gpt-6-luna", effort: "low", prompt: "User:\nhello")
-        check(rC.arguments.prefix(2) == ["exec", "--ephemeral"] && rC.arguments.contains("read-only") && rC.arguments.last?.hasSuffix("User:\nhello") == true,
-              "title: Codex's request is ephemeral and read-only")
+        check(rC.arguments.prefix(2) == ["exec", "--ephemeral"] && rC.arguments.contains("read-only") && rC.arguments.last == "-"
+              && rC.stdin.map { String(decoding: $0, as: UTF8.self) }?.hasSuffix("User:\nhello") == true,
+              "title: Codex's request is ephemeral, read-only and not on the command line")
         let aG = ChatTitler.answer(.gemini, Data(#"{"conversation_id":"abc-1","status":"SUCCESS","response":"Белая полоска\n","usage":{}}"#.utf8))
         check(aG.text == "Белая полоска\n" && aG.conversation == "abc-1", "title: agy's answer and the conversation it saved")
         let aF = ChatTitler.answer(.gemini, Data(#"{"conversation_id":"abc-2","status":"ERROR","response":"quota"}"#.utf8))
