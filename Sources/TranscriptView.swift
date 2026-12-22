@@ -532,7 +532,7 @@ final class TranscriptView: NSView {
         prev = .none
         lastRun = nil
         statusLength = 0
-        let groups = messages.map { $0.role == .assistant && $0.kind == nil ? MarkdownBlocks.groups($0.text) : [] }
+        let groups = messages.map { $0.role == .assistant && $0.kind == nil && $0.compacted == nil ? MarkdownBlocks.groups($0.text) : [] }
         renderer.usePreparsed(MarkdownRenderer.parseConcurrently(groups.flatMap { $0 }))
         defer { renderer.usePreparsed([]) }
         let doc = NSMutableAttributedString()
