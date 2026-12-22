@@ -178,6 +178,19 @@ final class AmboModel {
     private(set) var outgoing: [Outgoing] = [] { didSet { if outgoing != oldValue { keep() } } }
     /// Files being read out of the photo library or a drop, by chat: Send waits for them, or the message went without its photo.
     var loadingFiles: [Route: Int] = [:]
+    /// One such reading. New Chat may become a chat while it lasts: what it brings goes where the draft went, not into the next New Chat.
+    final class Loading { fileprivate(set) var route: Route; fileprivate init(_ r: Route) { route = r } }
+    @ObservationIgnored private var loads: [Loading] = []
+    func beginLoading(_ route: Route) -> Loading {
+        let l = Loading(route)
+        loads.append(l)
+        loadingFiles[route, default: 0] += 1
+        return l
+    }
+    func endLoading(_ l: Loading) {
+        loads.removeAll { $0 === l }
+        loadingFiles[l.route, default: 1] -= 1
+    }
     /// Both providers' limits as the Mac's usage detail has them; sent at once when asked and on every change after.
     private(set) var usage: [RemoteLimits] = []
     /// Tokens and dollars per period; nil until the Mac has read its logs.
@@ -582,6 +595,8 @@ final class AmboModel {
             // Only a user still on that New Chat is taken there, with the words in its field: one who went on to another chat stays.
             guard selection == .new, asked == newAsked else { return }
             if let d = drafts.removeValue(forKey: .new) { drafts[.chat(id)] = d }
+            for l in loads where l.route == .new { l.route = .chat(id) }
+            if let n = loadingFiles.removeValue(forKey: .new) { loadingFiles[.chat(id), default: 0] += n }
             newAsked = nil
             current = OpenChat(id: id, title: "", model: "", effort: "")
             selection = .chat(id)

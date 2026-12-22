@@ -96,10 +96,11 @@ extension View {
     /// Anything dropped on the view attaches to the route's draft at once.
     func takesDrops(into route: Route, model: AmboModel) -> some View {
         onDrop(of: [.item], isTargeted: nil) { providers in
-            model.loadingFiles[route, default: 0] += 1
+            let load = model.beginLoading(route)
             Task { @MainActor in
                 let r = await DropIntake.load(providers)
-                model.loadingFiles[route, default: 1] -= 1
+                let route = load.route
+                model.endLoading(load)
                 model.attach(r.files, to: route)
                 if r.files.count + r.text.count < providers.count { model.say("Some items could not be read.") }
                 for t in r.text {

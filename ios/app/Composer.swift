@@ -130,24 +130,23 @@ struct Composer: View {
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
-            model.loadingFiles[route, default: 0] += 1
+            let load = model.beginLoading(route)
             Task {
                 var lost = false
                 for item in items {
-                    if let f = try? await item.loadTransferable(type: PickedFile.self) { model.attach([f.url], to: route) } else { lost = true }
+                    if let f = try? await item.loadTransferable(type: PickedFile.self) { model.attach([f.url], to: load.route) } else { lost = true }
                 }
-                model.loadingFiles[route, default: 1] -= 1
+                model.endLoading(load)
                 if lost { model.say(Text.unreadable) }
             }
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            let route = route
-            model.loadingFiles[route, default: 0] += 1
+            let load = model.beginLoading(route)
             Task {
                 let copied = await Task.detached(priority: .userInitiated) { urls.compactMap(Self.copyIn) }.value
-                model.loadingFiles[route, default: 1] -= 1
-                model.attach(copied, to: route)
+                model.attach(copied, to: load.route)
+                model.endLoading(load)
                 if copied.count < urls.count { model.say(Text.unreadable) }
             }
         }
