@@ -148,6 +148,8 @@ enum ChatFilter: String, CaseIterable {
         table.allowsMultipleSelection = true
         table.dataSource = self
         table.delegate = self
+        table.target = self
+        table.action = #selector(rowClicked)
         let menu = NSMenu()
         menu.delegate = self
         menu.automaticallyInsertsWritingToolsItems = false
@@ -481,7 +483,18 @@ enum ChatFilter: String, CaseIterable {
         guard !programmatic, selected.count == 1, let id = selected.first, id != selectedID else { return }
         selectedID = id
         let byKeyboard = NSApp.currentEvent?.type == .keyDown
+        if !byKeyboard { openedByClick = id }
         onSelect?(id, byKeyboard)
+    }
+
+    /// The chat this very click has just opened (the table's action comes after the selection).
+    private var openedByClick: UUID?
+    /// A search's result that is the open chat already: no selection changes, yet the click asks for the words found.
+    @objc private func rowClicked() {
+        defer { openedByClick = nil }
+        let r = table.clickedRow
+        guard !query.isEmpty, r >= 0, r < rows.count, rows[r] == selectedID.map(Row.chat), openedByClick == nil, selectionOrder.count < 2 else { return }
+        selectedID.map { onSelect?($0, false) }
     }
 
     /// The chats a command from the list acts on: the selection when it holds several, else the open chat.
