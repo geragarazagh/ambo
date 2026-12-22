@@ -235,7 +235,10 @@ enum ShareLoader {
            !p.hasItemConformingToTypeIdentifier(UTType.gif.identifier) {
             if let u = await copy(p, type: .image, into: folder) {
                 if let img = UIImage(contentsOfFile: u.path), let d = img.jpegData(compressionQuality: 0.9) {
-                    let jpg = u.deletingPathExtension().appendingPathExtension("jpg")
+                    var jpg = u.deletingPathExtension().appendingPathExtension("jpg")
+                    if FileManager.default.fileExists(atPath: jpg.path) {
+                        jpg = folder.appendingPathComponent(UUID().uuidString.prefix(4) + " " + jpg.lastPathComponent)
+                    }
                     if (try? d.write(to: jpg)) != nil {
                         try? FileManager.default.removeItem(at: u)
                         return .file(jpg)
@@ -261,7 +264,7 @@ enum ShareLoader {
                 // The sharing app's name for the item, never a path: «../» in it wrote outside the share's folder, into
                 // the app group the reminders and the pairing live in (the app's drops do the same, Drop.swift).
                 let name = (suggested.map { n in
-                    (n as NSString).pathExtension.isEmpty ? n + "." + url.pathExtension : n
+                    SharedName.of(n, file: url)
                 } ?? url.lastPathComponent).replacingOccurrences(of: "/", with: "-")
                 var dest = folder.appendingPathComponent(name)
                 if FileManager.default.fileExists(atPath: dest.path) {

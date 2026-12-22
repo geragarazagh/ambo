@@ -3,6 +3,7 @@
 // extension ended) the app takes on its next activation and sends under the same id (AmboModel.takeShared), which the Mac
 // takes once.
 import Foundation
+import UniformTypeIdentifiers
 
 struct SharedItem: Codable, Sendable {
     var chat: UUID?      // nil: a new chat
@@ -14,6 +15,16 @@ struct SharedItem: Codable, Sendable {
     var mac: String?
     /// The sheet sent it out: the Mac may have it.
     var transmitted: Bool?
+}
+
+/// A shared item's name with its file's extension. «Screen Recording 10.15.32» ends in no extension: what stands after its last dot
+/// is one only when the system knows it as a file's type.
+enum SharedName {
+    static func of(_ name: String, file: URL) -> String {
+        let ext = (name as NSString).pathExtension
+        let known = !ext.isEmpty && (ext.lowercased() == file.pathExtension.lowercased() || UTType(filenameExtension: ext).map { !$0.isDynamic } ?? false)
+        return known || file.pathExtension.isEmpty ? name : name + "." + file.pathExtension
+    }
 }
 
 enum ShareInbox {

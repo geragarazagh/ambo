@@ -54,7 +54,7 @@ enum DropIntake {
                 guard let url else { k.resume(returning: nil); return }
                 var n = name ?? url.lastPathComponent
                 if name == nil, let s = suggested, !s.isEmpty {
-                    n = (s as NSString).pathExtension.isEmpty && !url.pathExtension.isEmpty ? s + "." + url.pathExtension : s
+                    n = SharedName.of(s, file: url)
                 }
                 let dest = AmboModel.outboxSlot().appendingPathComponent(n.replacingOccurrences(of: "/", with: "-"))
                 k.resume(returning: (try? FileManager.default.copyItem(at: url, to: dest)) != nil ? dest : nil)
@@ -85,7 +85,9 @@ enum DropIntake {
     /// The item's own name when it has one, else as the Mac names a screenshot, numbered when several came at once.
     private static func name(_ p: NSItemProvider, ext: String?, index: Int, of count: Int) -> String {
         let e = ext.map { "." + $0 } ?? ""
-        if let s = p.suggestedName, !s.isEmpty { return ((s as NSString).deletingPathExtension) + e }
+        if let s = p.suggestedName, !s.isEmpty { let known = UTType(filenameExtension: (s as NSString).pathExtension).map { !$0.isDynamic } ?? false
+            return (known ? (s as NSString).deletingPathExtension : s) + e
+        }
         return "Image " + stamp.string(from: Date()) + (count > 1 ? " \(index)" : "") + e
     }
 }
