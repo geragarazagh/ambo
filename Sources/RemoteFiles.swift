@@ -185,6 +185,19 @@ enum RemoteFiles {
 
     nonisolated private static func preview(path: String, px: Int, size: Int) -> (Data, String)? {
         let url = URL(fileURLWithPath: path)
+        // Drawn here: iOS shows no SVG file.
+        if UTType(filenameExtension: url.pathExtension)?.conforms(to: .svg) == true {
+            guard let image = NSImage(contentsOf: url), image.size.width > 0, image.size.height > 0 else { return nil }
+            let f = CGFloat(px) / max(image.size.width, image.size.height)
+            let w = Int((image.size.width * f).rounded(.up)), h = Int((image.size.height * f).rounded(.up))
+            guard let rep = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: w, pixelsHigh: h, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true,
+                                             isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0) else { return nil }
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+            image.draw(in: NSRect(x: 0, y: 0, width: w, height: h))
+            NSGraphicsContext.restoreGraphicsState()
+            return rep.representation(using: .png, properties: [:]).map { ($0, (url.lastPathComponent as NSString).deletingPathExtension + ".png") }
+        }
         guard let src = CGImageSourceCreateWithURL(url as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] else { return nil }
         let w = props[kCGImagePropertyPixelWidth] as? Int ?? 0, h = props[kCGImagePropertyPixelHeight] as? Int ?? 0
