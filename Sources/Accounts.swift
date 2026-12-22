@@ -302,7 +302,6 @@ struct AccountState: Equatable, Sendable {
             addArrangedSubview(row)
             row.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
             rows[s.provider] = (version, status, button, spinner)
-            button.setAccessibilityLabel(s.name)
         }
         token = NotificationCenter.default.addObserver(forName: Accounts.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.update() }
@@ -338,6 +337,7 @@ struct AccountState: Equatable, Sendable {
     private func update() {
         for s in ProviderSetup.all {
             guard let r = rows[s.provider] else { continue }
+            defer { r.button.setAccessibilityLabel("\(r.button.title) \(s.name)") }
             let st = Accounts.shared.states[s.provider]
             let pending = Accounts.shared.pending[s.provider]
             switch (st, pending) {
