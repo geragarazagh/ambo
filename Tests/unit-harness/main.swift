@@ -5,6 +5,8 @@ do {
     let g = MarkdownBlocks.groups("See [Docs][1] here.\n\nOther.\n\n```\na [1]\n```\n\n[1]: https://example.com/a \"T\"")
     ck(g[0].hasSuffix("[1]: https://example.com/a \"T\"") && g[1] == "Other." && !g[2].contains("https"), "a reference link's address goes with its paragraph, not into code")
     ck((try? AttributedString(markdown: g[0]))?.runs.contains { $0.link?.host == "example.com" } == true, "and the paragraph parses it as a link")
+    ck(MarkdownBlocks.definitions("1. ```sh\n   ls\n   ```\n\n[1]: https://example.com").count == 1
+       && MarkdownBlocks.definitions("```\n[1]: https://example.com\n```").isEmpty, "an address after code in a list item counts, one inside code does not")
     ck(MarkdownBlocks.definitions("a [^1]: note\n[^1]: note").isEmpty && MarkdownBlocks.definitions("[x]: two words here").isEmpty, "a footnote or a sentence is no address")
 }
 func dec(_ s: String) -> [String: Any]? { JSONLine.decode(Data(s.utf8)) }

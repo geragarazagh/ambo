@@ -67,11 +67,15 @@ enum MarkdownBlocks {
     /// The lines that give a reference link its address: «[1]: https://…», at most three spaces in, not a footnote.
     static func definitions(_ source: String) -> [(label: String, line: String)] {
         guard has(source, "]: ") else { return [] }
-        var fenced = false
+        var fence: (byte: UInt8, count: Int, deep: Int)?
         return source.split(separator: "\n").compactMap { l in
             let t = l.drop { $0 == " " }
-            if t.hasPrefix("```") || t.hasPrefix("~~~") { fenced.toggle() }
-            guard !fenced, t.first == "[", l.count - t.count <= 3, let end = t.range(of: "]: "),
+            if let f = fence {
+                if closesFence(l, byte: f.byte, count: f.count, deep: f.deep) { fence = nil }
+                return nil
+            }
+            if let f = fenceMarker(l) { fence = f; return nil }
+            guard t.first == "[", l.count - t.count <= 3, let end = t.range(of: "]: "),
                   t.range(of: pattern, options: .regularExpression) != nil else { return nil }
             return (String(t[t.index(after: t.startIndex)..<end.lowerBound]), String(t))
         }
