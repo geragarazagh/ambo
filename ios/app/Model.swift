@@ -1061,7 +1061,8 @@ final class AmboModel {
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
         let url = Self.outboxSlot().appendingPathComponent("\(Text.pastedText) \(f.string(from: Date())).txt")
-        if (try? Data(pasted.utf8).write(to: url, options: .atomic)) != nil { attach([url], to: route) }
+        guard (try? Data(pasted.utf8).write(to: url, options: .atomic)) != nil else { return new }   // a full disk: the words stay
+        attach([url], to: route)
         return String(new[..<start]) + String(new[end...])
     }
 

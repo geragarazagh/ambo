@@ -142,7 +142,7 @@ struct Composer: View {
             if copied.count < urls.count { model.say(Text.unreadable) }
         }
         .fullScreenCover(isPresented: $showCamera) {
-            CameraView { url in model.attach([url], to: route) }
+            CameraView { url in if let url { model.attach([url], to: route) } else { model.say(Text.unreadable) } }
                 .ignoresSafeArea()
         }
     }
@@ -354,7 +354,7 @@ struct AttachmentChip: View {
 
 /// The system camera; the photo becomes a JPEG in the outbox, named as the Mac names a screenshot.
 struct CameraView: UIViewControllerRepresentable {
-    var onPhoto: (URL) -> Void
+    var onPhoto: (URL?) -> Void
     @Environment(\.dismiss) private var dismiss
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
@@ -384,7 +384,7 @@ struct CameraView: UIViewControllerRepresentable {
             if let image = info[.originalImage] as? UIImage, let data = image.jpegData(compressionQuality: 0.9) {
                 let name = "Photo " + Self.stamp.string(from: Date()) + ".jpg"
                 let url = AmboModel.outboxSlot().appendingPathComponent(name)
-                if (try? data.write(to: url)) != nil { parent.onPhoto(url) }
+                parent.onPhoto((try? data.write(to: url)) != nil ? url : nil)
             }
             parent.dismiss()
         }
