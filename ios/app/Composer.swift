@@ -39,6 +39,7 @@ struct Composer: View {
     /// the turn the message had just steered.
     @State private var justSent = false
     @ScaledMetric private var glyph: CGFloat = 30
+    @FocusState private var typing: Bool
 
     var body: some View {
         @Bindable var model = model
@@ -108,6 +109,7 @@ struct Composer: View {
                         .lineLimit(1...8)
                         .writingToolsBehavior(.disabled)
                         .padding(.vertical, 7)
+                        .focused($typing)
                         .accessibilityIdentifier("composer")
                         trailing(draft: draft, busy: busy, reading: reading, live: live)
                     }
@@ -123,6 +125,8 @@ struct Composer: View {
         .frame(maxWidth: 760)
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 20,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
+        .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old { typing = true } }
+        .onAppear { if route == .new, model.drafts[.new]?.isEmpty ?? true { typing = true } }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
