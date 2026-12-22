@@ -37,7 +37,7 @@ enum WorkText {
 
     /// «6s», «1m 3s», «1h 2m».
     static func duration(_ t: Double) -> String {
-        let s = max(1, Int(t.rounded()))
+        let s = t.isFinite ? max(1, Int(min(t, 1e9).rounded())) : 1
         if s < 60 { return "\(s)s" }
         if s < 3600 { return s % 60 == 0 ? "\(s / 60)m" : "\(s / 60)m \(s % 60)s" }
         return s / 60 % 60 == 0 ? "\(s / 3600)h" : "\(s / 3600)h \(s / 60 % 60)m"
