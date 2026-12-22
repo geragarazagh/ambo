@@ -62,7 +62,7 @@ struct ChatScreen: View {
             .onChange(of: model.models, initial: true) { _, _ in
                 defer { takeAsk() }
                 if route == .new, newModel.isEmpty, let p = model.newPick, !(model.drafts[.new]?.isEmpty ?? true), model.model(p[0]) != nil {
-                    (newModel, newEffort, newFolder) = (p[0], p[1], p[2].isEmpty ? nil : p[2])
+                    (newModel, newEffort, newFolder) = (p[0], p[1], model.folders.contains { $0.path == p[2] } ? p[2] : nil)
                 }
                 guard route == .new, model.model(newModel) == nil else { return }
                 newModel = model.defaultModel

@@ -909,7 +909,6 @@ final class AmboModel {
         guard let d = drafts[route], !d.isEmpty, (loadingFiles[route] ?? 0) == 0 else { return }
         let o = Outgoing(id: UUID(), route: route, draft: d, model: model, effort: effort, folder: folder, mac: macPin, follows: route == .new ? newAsked : nil)
         outgoing.append(o)
-        if route == .new { newPick = nil }
         if route == .new, newAsked == nil { newAsked = o.id }
         drafts[route] = nil
         sends += 1
@@ -1029,6 +1028,7 @@ final class AmboModel {
         for j in after { outgoing[j].follows = j == after[0] ? nil : outgoing[after[0]].id }
         if newAsked == id { newAsked = after.first.map { outgoing[$0].id } }
         answered(id)
+        if o.route == .new, !o.model.isEmpty { newPick = [o.model, o.effort, o.folder ?? ""] }
         putBack(o.draft, into: o.route)
         return true
     }
