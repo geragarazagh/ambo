@@ -246,6 +246,9 @@ struct Chat: Codable, Identifiable, Sendable {
     private(set) var unreadable: [URL] = []
     /// A save failed (a full disk, a lost permission): its reason, until a save works again. Posted as `trouble`.
     private(set) var saveError: String?
+    /// The chats folder could be listed at launch. When not (a link to a disk that is away) no chat is known, and no pasted
+    /// file may be taken for one that no chat names (sweepPasted).
+    private var listed = false
     private var retrying: Set<UUID> = [], failing: Set<UUID> = []
     /// Files of a chat under other names than its own, as found at launch (`load`).
     private var copies: [UUID: [URL]] = [:]
@@ -266,8 +269,9 @@ struct Chat: Codable, Identifiable, Sendable {
     }
 
     private func load() {
-        let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil))?
-            .filter { $0.pathExtension == "json" } ?? []
+        let found = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)
+        listed = found != nil
+        let files = (found ?? []).filter { $0.pathExtension == "json" }
         // Parsed in parallel: a few hundred long chats would hold the launch otherwise.
         let box = Loaded(count: files.count)
         DispatchQueue.concurrentPerform(iterations: files.count) { i in
@@ -301,7 +305,7 @@ struct Chat: Codable, Identifiable, Sendable {
     /// Pasted and uploaded files no chat names any more (its chat was deleted, the chip taken off) go a week after they were
     /// written: nothing removed them. Run once a launch; not while a chat file cannot be read, since it may name some.
     func sweepPasted() {
-        guard unreadable.isEmpty else { return }
+        guard listed, unreadable.isEmpty else { return }
         let all = self.all
         let dir = Store.root.appendingPathComponent("pasted", isDirectory: true)
         DispatchQueue.global(qos: .utility).async {
@@ -461,7 +465,8 @@ struct Chat: Codable, Identifiable, Sendable {
 
     /// Every pending save written before returning (quit).
     func flushAll() {
-        for id in dirty { write(id) }
+        // Those whose last save failed too: they wait for their next try, and quitting in those 10 s lost them.
+        for id in dirty.union(failing) { write(id) }
         dirty.removeAll()
         writer.sync {}
     }

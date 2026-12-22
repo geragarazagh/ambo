@@ -21,7 +21,16 @@ enum EngineBinary {
     /// AMBO_CODEX_BIN points a test copy or the engine harness at a stand-in app-server script. The real app never reads
     /// it: `open --env AMBO_CODEX_BIN=/tmp/x /Applications/Ambo.app` (or `ambo-cli start`, which passes AMBO_ variables on)
     /// would run any program with Ambo's privacy grants.
-    static let readsStandIns = TestBuild.on || !Bundle.main.bundlePath.hasSuffix(".app")   // a fork's own app is a real one too
+    /// By where the program itself lies: run through ambo-cli's symlink, Bundle.main is the link's folder, and the real app
+    /// took itself for a harness (AMBO_DATA_DIR then changed the person's own chats, unwarned).
+    static let readsStandIns: Bool = {
+        if TestBuild.on { return true }
+        let program = URL(fileURLWithPath: Bundle.main.executablePath ?? CommandLine.arguments[0]).resolvingSymlinksInPath()
+        guard program.path.contains(".app/Contents/MacOS/") else { return true }
+        // An app, a fork's own too, is a real one unless it is a test copy (as CLI.swift tells one).
+        let app = program.deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        return app.lastPathComponent == "Ambo Test.app" || Bundle(url: app)?.object(forInfoDictionaryKey: "AmboTestBuild") as? Bool == true
+    }()
 
     static func codex() -> String? {
         if readsStandIns, let s = ProcessInfo.processInfo.environment["AMBO_CODEX_BIN"], !s.isEmpty {

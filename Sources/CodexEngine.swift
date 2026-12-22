@@ -130,6 +130,9 @@ import Foundation
     func shutdown() {
         guard !isShutDown else { return }
         isShutDown = true
+        // Sent and never handed to the CLI (it was still starting): they stay in the chat as unseen, as Stop leaves them.
+        // Cleared without a word, a quit in those seconds left a message the model never got and nothing said so.
+        if waiting.count + queued.count > 0 { emit(.dropped(waiting.count + queued.count)) }
         generation += 1
         child?.terminate()
         child = nil

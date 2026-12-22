@@ -236,7 +236,10 @@ enum ChatFilter: String, CaseIterable {
         let new = buildRows()
         noResults.isHidden = !(new.isEmpty && !query.isEmpty)
         emptyList.isHidden = !(new.isEmpty && query.isEmpty && filter == .deleted)
-        if new == rows {
+        // The open chat gone for good is a change though no row is: deleted out of the other list, from a phone or by
+        // ambo-cli, it stayed on the screen and took messages that nobody kept.
+        let ghost = selectedID.map { Store.shared.chat($0) == nil } ?? false
+        if new == rows, !ghost {
             refreshVisible()
             return
         }
@@ -274,7 +277,7 @@ enum ChatFilter: String, CaseIterable {
             table.deselectAll(nil)
             programmatic = false
             selectionOrder = []
-        } else if query.isEmpty {
+        } else if query.isEmpty || ghost {
             // The open chat left the list: the one now in its place, else the one before.
             let chats = rows.enumerated().compactMap { (i, r) -> (Int, UUID)? in if case .chat(let id) = r { return (i, id) }; return nil }
             let start = oldIndex ?? 0

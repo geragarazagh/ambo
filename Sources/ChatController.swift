@@ -277,7 +277,7 @@ struct ComposerDraft {
     /// What the composer holds now, kept in memory and in the chat (Store.setDraft).
     /// A key in one pane's composer: the draft in memory at once and in every other pane on this chat; the file is
     /// written by the pane's saveDraft a second later.
-    func draftEdited(_ d: ComposerDraft, by o: ChatObserver) {
+    func draftEdited(_ d: ComposerDraft, by o: ChatObserver?) {
         draft = d
         for x in live where x !== o { x.chatDraftChanged(d) }
     }

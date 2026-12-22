@@ -417,7 +417,8 @@ final class ChildProcess: @unchecked Sendable { // see the safety note below
             var chunk = Data(bytes: buffer, count: count)
             while let newline = chunk.firstIndex(of: 0x0A) {
                 pending.append(chunk[chunk.startIndex..<newline])
-                if !pending.isEmpty { onLine(pending) }
+                // A thread of its own has no pool that empties: what decoding a line leaves stayed until the CLI ended (days).
+                if !pending.isEmpty { autoreleasepool { onLine(pending) } }
                 pending = Data()
                 chunk = chunk[chunk.index(after: newline)...]
             }
@@ -440,7 +441,7 @@ final class ChildProcess: @unchecked Sendable { // see the safety note below
                 break
             }
             if count == 0 { break }
-            onChunk(Data(bytes: buffer, count: count))
+            autoreleasepool { onChunk(Data(bytes: buffer, count: count)) }
         }
     }
 }

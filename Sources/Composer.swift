@@ -388,7 +388,11 @@ private enum Text {
     // MARK: sending
 
     private var hasContent: Bool {
-        !textView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !chips.paths.isEmpty
+        if !chips.paths.isEmpty { return true }
+        guard !textView.string.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        // What would be sent, not what is in the field: a lone U+FFFC left of a pasted picture went as an empty message,
+        // and that chat's Copy and Quote were one message off from then on. Asked only when the field holds one.
+        return !textView.string.contains("\u{FFFC}") || !textView.expandedText.isEmpty
     }
 
     private func refreshSend() {

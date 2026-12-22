@@ -1620,9 +1620,9 @@ enum CommandSocket {
             if now.chats > 0, !call.flags.contains("--force") {
                 return .error(QuitQuestion.sentence(chats: now.chats, tasks: now.tasks) + " Not quit (\(cliName) stop --force quits anyway).")
             }
-            app.quitAnswered = true
-            // After the reply has gone: quitting before it would leave the CLI without an answer.
-            CommandServer.afterReply = { NSApp.terminate(nil) }
+            // After the reply has gone: quitting before it would leave the CLI without an answer. Back from `terminate` means
+            // that a sheet refused the quit: the next ⌘Q asks again.
+            CommandServer.afterReply = { app.quitAnswered = true; NSApp.terminate(nil); app.quitAnswered = false }
             return .none
         default:
             return .error(usage(of: call.cmd))

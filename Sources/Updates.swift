@@ -434,8 +434,8 @@ extension Updates: NSMenuItemValidation {
         if let w = NSApp.keyWindow ?? NSApp.mainWindow, w.attachedSheet == nil, w.isVisible {
             a.beginSheetModal(for: w, completionHandler: done)
         } else {
-            NSApp.activate()
-            done(a.runModal())
+            // Not in the main queue's own block: the queue, and every chat with it, would stand still until OK.
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { NSApp.activate(); if a.runModal() == .alertSecondButtonReturn { InstallGate.shared.installNow() } } }
         }
     }
 }

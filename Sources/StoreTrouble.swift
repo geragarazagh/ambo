@@ -49,7 +49,8 @@ import AppKit
         if let w = NSApp.mainWindow ?? NSApp.windows.first(where: { $0.isVisible && $0.canBecomeMain }), w.attachedSheet == nil {
             a.beginSheetModal(for: w) { r in MainActor.assumeIsolated { then(r) } }
         } else {
-            then(a.runModal())
+            // Not in the main queue's own block: the queue, and every chat with it, would stand still until OK.
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { then(a.runModal()) } }
         }
     }
 }

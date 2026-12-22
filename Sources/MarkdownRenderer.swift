@@ -900,7 +900,9 @@ final class MarkdownRenderer {
             for u in body.utf16 {
                 if u == 9 { tabs.append(NSRange(location: at, length: 4)); at += 4 } else { at += 1 }
             }
-            shown = body.replacingOccurrences(of: "\t", with: "    ")
+            // Literally: the default search takes a tab with a combining mark after it for another character and leaves it,
+            // so the ranges counted above ran past the end and the chat raised an exception at every opening.
+            shown = body.replacingOccurrences(of: "\t", with: "    ", options: .literal)
         }
         let lines = Self.lineSeparated(shown) as NSString
         let firstEnd = lines.range(of: "\u{2028}").location

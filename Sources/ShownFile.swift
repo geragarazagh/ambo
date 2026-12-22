@@ -166,10 +166,13 @@ struct ShownFile: Equatable {
             } else { cell.append(c) }
         }
         if !cell.isEmpty || rows.last?.isEmpty == false { rows[rows.count - 1].append(cell) }
+        // A cell longer than this makes no column: one long cell (or a stray quote that swallows the file) padded every
+        // other row to its width, 205 KB became 416 MB.
+        let widest = 60
         var widths: [Int] = []
-        for r in rows { for (i, c) in r.enumerated() { if i < widths.count { widths[i] = max(widths[i], c.count) } else { widths.append(c.count) } } }
+        for r in rows { for (i, c) in r.enumerated() { if i < widths.count { widths[i] = max(widths[i], min(c.count, widest)) } else { widths.append(min(c.count, widest)) } } }
         return rows.map { r in
-            r.enumerated().map { i, c in i == r.count - 1 ? c : c + String(repeating: " ", count: widths[i] - c.count + 2) }.joined()
+            r.enumerated().map { i, c in i == r.count - 1 ? c : c + String(repeating: " ", count: max(0, widths[i] - c.count) + 2) }.joined()
         }.joined(separator: "\n")
     }
 }

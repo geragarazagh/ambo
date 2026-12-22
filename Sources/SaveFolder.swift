@@ -46,7 +46,8 @@ enum SaveFolder {
                 target = dir.appendingPathComponent(ext.isEmpty ? "\(base) (\(n))" : "\(base) (\(n)).\(ext)")
                 n += 1
             }
-            do { try fm.copyItem(at: URL(fileURLWithPath: path), to: target) } catch { report(error) }
+            // The file itself, not a link to it: «latest.png -> run-12.png» arrived as a link that led nowhere.
+            do { try fm.copyItem(at: URL(fileURLWithPath: path).resolvingSymlinksInPath(), to: target) } catch { report(error) }
         }
     }
 
@@ -68,8 +69,8 @@ enum SaveFolder {
     /// The panel has already asked about a name that is taken. The copy is made beside the target first, so a copy that
     /// fails half-way leaves the file that was there.
     static func replace(_ target: URL, with path: String) {
-        let source = URL(fileURLWithPath: path)
-        guard target.resolvingSymlinksInPath().path != source.resolvingSymlinksInPath().path else { return }
+        let source = URL(fileURLWithPath: path).resolvingSymlinksInPath()   // the file, not a link to it
+        guard target.resolvingSymlinksInPath().path != source.path else { return }
         DispatchQueue.global(qos: .userInitiated).async {
             let fm = FileManager.default
             do {
@@ -85,7 +86,8 @@ enum SaveFolder {
 
     /// A full disk, a folder without permission: the system's own words.
     nonisolated private static func report(_ error: any Error) {
-        DispatchQueue.main.async { MainActor.assumeIsolated { _ = NSAlert(error: error).runModal() } }
+        // Not in a block of the main queue: the queue would stand still until OK (answers, the phone, saves).
+        RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { _ = NSAlert(error: error).runModal() } }
     }
 }
 

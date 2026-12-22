@@ -359,6 +359,12 @@ final class Harness {
     func checkCodeTabsAndStreamingSelection() {
         do {
             let (window, view) = makeWindow(width: 900, height: 800, dark: false)
+            // 2026-12-22: a tab before a combining mark raised an exception; a stray quote in a CSV padded every row to the file's size.
+            view.load([msg(.assistant, "```\na\t\u{0301}\n\t\u{05B0}\t\n```")])
+            let csv = "a,\"" + String(repeating: "x", count: 4_000) + "\nb,c\n" + String(repeating: "1,2\n", count: 2_000)
+            let wide = "k," + String(repeating: "y", count: 4_000) + ",z\n" + String(repeating: "1,2,3\n", count: 2_000)
+            for c in [csv, wide] where ShownFile.columns(c, tab: false).count > 200_000 { failures.append("a CSV with one long cell grew to \(ShownFile.columns(c, tab: false).count)") }
+            if ShownFile.columns("a,b\nccc,d", tab: false) != "a    b\nccc  d" { failures.append("CSV columns no longer line up") }
             view.load([msg(.assistant, "```go\nfunc a() {\n\tif x {\n\t\ty()\n\t}\n}\n```")])
             settle(window, view)
             let length = view.debugTextView.textStorage?.length ?? 0

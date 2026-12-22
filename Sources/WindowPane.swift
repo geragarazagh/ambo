@@ -36,12 +36,15 @@ import AppKit
         v.target = { [weak self] in self?.chatID }
         v.onLateFiles = { [weak self] paths, chat in
             guard let self, let chat, chat != self.chatID else { self?.composer.addFiles(paths); return }
-            // He has gone to another chat while the source wrote the file: it joins the draft it was dropped on.
-            Store.shared.update(chat) {
-                var d = $0.draft ?? ChatDraft(text: "", attachments: [])
-                d.attachments += paths.filter { !d.attachments.contains($0) }
-                $0.draft = d
-            }
+            // Another chat was opened while the source wrote the file: it joins the draft it was dropped on. Through that
+            // chat's controller, which owns the draft: written into the store alone, the file was gone as soon as the
+            // chat was opened again and its controller saved the draft it still held.
+            guard Store.shared.chat(chat) != nil else { return }
+            let c = Chats.shared.controller(chat)
+            var d = c.draft
+            d.attachments += paths.filter { !d.attachments.contains($0) }
+            c.draftEdited(d, by: nil)
+            c.saveDraft(d)
         }
         view = v
         transcript.translatesAutoresizingMaskIntoConstraints = false

@@ -114,7 +114,16 @@ enum ProcessGroups {
         private let lock = NSLock()
         private var live: [pid_t: Double] = [:]
         // nosemgrep (process ids and start times of the CLIs Ambo ran, not sensitive)
-        func set(_ p: pid_t, _ t: Double?) { lock.withLock { live[p] = t; UserDefaults.standard.set(live.map { "\($0.key) \($0.value)" }, forKey: ProcessGroups.key) } }
+        func set(_ p: pid_t, _ t: Double?) {
+            lock.withLock {
+                live[p] = t
+                let rows = live.map { "\($0.key) \($0.value)" }
+                // Written outside the lock, in order: the write waits for observers on the main thread, and the main thread
+                // starting another CLI waited for this lock.
+                saver.async { UserDefaults.standard.set(rows, forKey: ProcessGroups.key) }
+            }
+        }
+        private let saver = DispatchQueue(label: "ambo.processgroups.saver", qos: .userInitiated)
     }
     // nosemgrep (the name of a settings key, not a secret)
     private static let key = "runningCLIs"
