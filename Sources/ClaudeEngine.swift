@@ -536,7 +536,7 @@ import Foundation
                 // The process exits next; `exited` opens a fresh session and the turn goes on there.
                 resumeFailure = message
                 return
-            } else if isError, !(reason ?? "").hasPrefix("aborted"), message == nil || message != noticeThisTurn {
+            } else if isError, !(reason ?? "").hasPrefix("aborted"), message.map({ $0 != noticeThisTurn }) ?? (noticeThisTurn == nil) {   // a limit's notice is not covered by «reported an error»
                 errorShownForProcess = true
                 emit(.error(message ?? "Claude Code reported an error."))
             }
