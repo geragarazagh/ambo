@@ -107,7 +107,7 @@ extension ChatObserver {
 
 @MainActor protocol ChatObserver: AnyObject {
     func chatAppendedUser(_ m: Message)
-    func chatBeganAssistant()
+    func chatBeganAssistant(_ m: Message)
     func chatAppendedAssistant(_ delta: String)
     func chatEndedAssistant()
     /// A thinking piece or a tool step was added (kind set), or one changed: more thinking text, a step finished.
@@ -1493,7 +1493,7 @@ struct ComposerDraft {
         let m = Message(id: UUID(), role: .assistant, text: "", attachments: [], quote: nil, date: Date())
         openAssistant = m.id
         store.update(id, save: .soon) { $0.messages.append(m) }
-        live.forEach { $0.chatBeganAssistant() }
+        live.forEach { $0.chatBeganAssistant(m) }
         store.update(id, save: .soon) { c in
             if let i = c.messages.indices.last, c.messages[i].id == m.id { c.messages[i].text += text }
         }

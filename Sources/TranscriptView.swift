@@ -564,10 +564,11 @@ final class TranscriptView: NSView {
     /// The quiet mark where the conversation was compacted (Message.compacted), drawn as `render` draws it on load.
     func append(mark message: Message) { append(user: message) }
 
-    func beginAssistant() {
+    /// `id`, `date`: the message's in the chat; with an id of the view's own the place kept in it was not found on return.
+    func beginAssistant(id: UUID = UUID(), date: Date = Date()) {
         if stream != nil { endAssistant() }
         let follow = pinnedToBottom
-        let m = Message(id: UUID(), role: .assistant, text: "", attachments: [], quote: nil, date: Date())
+        let m = Message(id: id, role: .assistant, text: "", attachments: [], quote: nil, date: date)
         context.message = m.id.uuidString
         closeLastRun(next: m)
         messages.append(m)
@@ -1029,7 +1030,7 @@ final class TranscriptView: NSView {
     private func renderRun(_ range: Range<Int>) -> NSMutableAttributedString {
         let items = Array(messages[range])
         var seconds: [UUID: Double] = [:]
-        for i in range where messages[i].kind == .thinking && i + 1 < messages.count {
+        for i in range where messages[i].kind == .thinking && i + 1 < messages.count && messages[i + 1].role != .user {   // the person's next message ends no thought
             seconds[messages[i].id] = messages[i + 1].date.timeIntervalSince(messages[i].date)
         }
         let key = items[0].id

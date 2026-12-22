@@ -1294,7 +1294,7 @@ struct RemoteDevice: Codable, Sendable {
             while j < closed.count, closed[j].kind != nil { j += 1 }
             let items = Array(closed[i..<j])
             var seconds: [UUID: Double] = [:]
-            for k in i..<j where all[k].kind == .thinking && k + 1 < all.count {
+            for k in i..<j where all[k].kind == .thinking && k + 1 < all.count && all[k + 1].role != .user {
                 seconds[all[k].id] = all[k + 1].date.timeIntervalSince(all[k].date)
             }
             let isLive = live && j == closed.count
@@ -1368,7 +1368,7 @@ struct RemoteDevice: Codable, Sendable {
     // MARK: ChatObserver
 
     func chatAppendedUser(_ m: Message) { scheduleChat() }
-    func chatBeganAssistant() { scheduleChat() }
+    func chatBeganAssistant(_ m: Message) { scheduleChat() }
     func chatAppendedAssistant(_ delta: String) {
         guard !chatScheduled, !chatOwed, let ctl = open else { return }   // a whole chat on its way carries this delta too
         var f = Frame(.delta)

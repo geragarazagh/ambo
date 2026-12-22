@@ -380,7 +380,7 @@ import AppKit
     }
 
     func chatAppendedUser(_ m: Message) { transcript.append(user: m) }
-    func chatBeganAssistant() { transcript.beginAssistant() }
+    func chatBeganAssistant(_ m: Message) { transcript.beginAssistant(id: m.id, date: m.date) }
     func chatAppendedMark(_ m: Message) { transcript.append(mark: m) }
     func chatAppendedAssistant(_ delta: String) { transcript.appendAssistant(delta) }
     func chatEndedAssistant() { transcript.endAssistant() }
