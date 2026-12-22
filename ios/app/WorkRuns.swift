@@ -91,13 +91,7 @@ private struct TapRoom: ViewModifier {
     }
 }
 
-/// A line's tap area grown up and down into the feed's gaps, nothing drawn moved.
-private struct TapTall: ViewModifier {
-    func body(content: Content) -> some View { content.padding(.vertical, 9).contentShape(Rectangle()).padding(.vertical, -9) }
-}
-
 struct WorkRunView: View {
-    @Environment(\.accessibilityReduceMotion) private var still
     let run: RemoteRun
     /// For a run that ends its turn (`worked`): the turn's answer to copy and when it was answered (Turns.answered).
     var answer = ""
@@ -108,7 +102,7 @@ struct WorkRunView: View {
         let open = model.openRuns.contains(run.id)
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(still ? nil : .snappy(duration: 0.2)) {
+                withAnimation(.snappy(duration: 0.2)) {
                     if open { model.openRuns.remove(run.id) } else { model.openRuns.insert(run.id) }
                 }
             } label: {
@@ -123,7 +117,7 @@ struct WorkRunView: View {
                         .rotationEffect(.degrees(open ? 90 : 0))
                         .accessibilityHidden(true)
                 }
-                .modifier(TapTall())
+                .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workRun")
@@ -143,7 +137,6 @@ struct WorkRunView: View {
 private struct StepView: View {
     let step: RemoteStep
     @Environment(AmboModel.self) private var model
-    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let open = model.openSteps.contains(step.id)
@@ -151,7 +144,7 @@ private struct StepView: View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 guard hasBody else { return }
-                withAnimation(still ? nil : .snappy(duration: 0.2)) {
+                withAnimation(.snappy(duration: 0.2)) {
                     if open { model.openSteps.remove(step.id) } else { model.openSteps.insert(step.id) }
                 }
             } label: {
