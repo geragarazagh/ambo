@@ -143,6 +143,9 @@ import Security
             nc.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { Dictation.shared.connect(); Dictation.shared.tellTakes() }
             },
+            nc.addObserver(forName: NSApplication.didResignActiveNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { Dictation.shared.tellTakes() }
+            },
             // Posted after every event a window handled: where the keyboard is may have changed. Said only on a change.
             nc.addObserver(forName: NSWindow.didUpdateNotification, object: nil, queue: .main) { _ in
                 MainActor.assumeIsolated { Dictation.shared.tellTakes() }
