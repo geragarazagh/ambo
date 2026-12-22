@@ -190,7 +190,6 @@ enum MarkdownSegments {
     }
 }
 
-/// Prose to an attributed string: headings, list items with hanging indents, block quotes, paragraphs.
 /// Links an answer's words lead to: web and mail go at once, any other address starts an app with what the model wrote in it, so it is
 /// shown whole and asked first, as on the Mac.
 @MainActor enum LinkAsk {
@@ -212,6 +211,7 @@ enum MarkdownSegments {
     }
 }
 
+/// Prose to an attributed string: headings, list items with hanging indents, block quotes, paragraphs.
 enum ProseRenderer {
     static func render(_ text: String, size: DynamicTypeSize) -> NSAttributedString {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))

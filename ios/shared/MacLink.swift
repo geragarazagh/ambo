@@ -5,8 +5,8 @@
 // the address that worked last, the payload's addresses, and the Bonjour service of the payload's name (the Mac's
 // addresses change with the network: home Wi-Fi, or the iPhone's hotspot in a power cut).
 //
-// Everything runs on the main queue, so the Network callbacks are main-actor work (MainActor.assumeIsolated); the
-// frames are small and the big upload bytes are handed to Network, which writes them off the main thread.
+// Everything runs on the main queue, so the Network callbacks are main-actor work (MainActor.assumeIsolated), but the
+// decoding of a text frame (a whole chat is a megabyte) and the big upload bytes, which Network writes off the main thread.
 import CryptoKit
 import Foundation
 import Network
@@ -34,7 +34,7 @@ final class MacLink {
     /// cannot come before the last of them has left, and an upload longer than a ping's interval read as a lost Mac.
     private var binaryOut = 0
     /// When the oldest binary frame still being taken was handed over: past `uploadQuiet` the pings go again, so a Mac
-    /// lost during an upload is still found (an upload longer than that fails, as every long one did before).
+    /// lost during an upload is still found. Moved on while bytes leave (watchUpload): a longer upload is not cut.
     private var binarySince: Date?
     private static let uploadQuiet: TimeInterval = 300
 

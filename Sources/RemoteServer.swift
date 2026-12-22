@@ -746,11 +746,12 @@ struct RemoteDevice: Codable, Sendable {
     /// link died before the answer asks again on the next one, and the message must not go to the model twice. On disk once its
     /// chat is, since the phone may ask after Ambo was started again.
     /// `at`: when it was taken, before its chat changed (beforeTaking); nil in a file of a build before 2026-12-20.
-    /// The phone's presses of Stop heard already: one repeated on a new link counted as the second press.
-    private static var stops: [UUID] = []
     private struct Taken: Codable { var req: UUID; var chat: UUID; var saved = false; var at: Date? = nil }
     private static let takenFile = Store.root.appendingPathComponent("remote/taken.json")
     private static var taken: [Taken] = (try? Data(contentsOf: takenFile)).flatMap { try? JSONDecoder().decode([Taken].self, from: $0) } ?? []
+
+    /// The phone's presses of Stop heard already: one repeated on a new link counted as the second press.
+    private static var stops: [UUID] = []
 
     private func took(_ f: Frame, chat: UUID, at: Date) {
         guard let req = f.req else { return }
