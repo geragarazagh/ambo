@@ -66,7 +66,7 @@ enum MarkdownBlocks {
 
     /// The lines that give a reference link its address: «[1]: https://…», at most three spaces in, not a footnote.
     static func definitions(_ source: String) -> [(label: String, line: String)] {
-        guard source.contains("]: ") else { return [] }
+        guard has(source, "]: ") else { return [] }
         var fenced = false
         return source.split(separator: "\n").compactMap { l in
             let t = l.drop { $0 == " " }
@@ -75,6 +75,11 @@ enum MarkdownBlocks {
                   t.range(of: pattern, options: .regularExpression) != nil else { return nil }
             return (String(t[t.index(after: t.startIndex)..<end.lowerBound]), String(t))
         }
+    }
+    /// A byte search: `contains` of a string compares characters, a tenth of a long chat's loading.
+    static func has(_ s: String, _ ascii: StaticString) -> Bool {
+        var s = s
+        return s.withUTF8 { b in memmem(b.baseAddress, b.count, ascii.utf8Start, ascii.utf8CodeUnitCount) != nil }
     }
     private static let pattern = #"^\[[^\]\^][^\]]*\]: +(<[^>]+>|\S+)( +("[^"]*"|'[^']*'|\([^)]*\)))? *$"#
 

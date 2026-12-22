@@ -164,7 +164,7 @@ final class MarkdownRenderer {
         }
 
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        let segments = trimmed.isEmpty ? [] : Self.userSegments(trimmed.replacingOccurrences(of: "\r\n", with: "\n"), font: style.body)
+        let segments = trimmed.isEmpty ? [] : Self.userSegments(trimmed.utf8.contains(13) ? trimmed.replacingOccurrences(of: "\r\n", with: "\n") : trimmed, font: style.body)
         if !segments.isEmpty {
             let padV = TranscriptMetrics.bubblePadV * s
             let qIn = TranscriptMetrics.bubbleQuoteTextInset * s
@@ -403,14 +403,28 @@ final class MarkdownRenderer {
         }
     }
 
-    nonisolated static func parseMarkdown(_ markdown: String) -> AttributedString? {
-        try? AttributedString(markdown: markdown, options: options)
+    /// One run of the parsed text with what is read of it. Taken out of the AttributedString beside its parsing, on all cores: asked
+    /// for run by run on the main thread they were a quarter of a long chat's loading.
+    struct Run: Sendable {
+        let text: String
+        let presentationIntent: PresentationIntent?
+        let inlinePresentationIntent: InlinePresentationIntent?
+        let link: URL?
+        let imageURL: URL?
+    }
+
+    nonisolated static func parseMarkdown(_ markdown: String) -> [Run]? {
+        guard let parsed = try? AttributedString(markdown: markdown, options: options) else { return nil }
+        return parsed.runs.map { r in
+            Run(text: String(parsed.characters[r.range]), presentationIntent: r.presentationIntent,
+                inlinePresentationIntent: r.inlinePresentationIntent, link: r.link, imageURL: r.imageURL)
+        }
     }
 
     /// Parses many groups at once on all cores (the parser is pure Foundation and its result is Sendable);
     /// conversion to attributed paragraphs then runs on the main thread.
-    nonisolated static func parseConcurrently(_ groups: [String]) -> [AttributedString?] {
-        var results = [AttributedString?](repeating: nil, count: groups.count)
+    nonisolated static func parseConcurrently(_ groups: [String]) -> [[Run]?] {
+        var results = [[Run]?](repeating: nil, count: groups.count)
         // Written through the buffer, not the array: each index has one writer, but every write through `results[i]` also
         // touches the array's own reference count, which ThreadSanitizer caught as a race (2026-12-19).
         results.withUnsafeMutableBufferPointer { buffer in
@@ -421,10 +435,10 @@ final class MarkdownRenderer {
     }
 
     /// Parsed groups handed in by `load`, consumed in order by `parse`.
-    var preparsed: [AttributedString?] = []
+    var preparsed: [[Run]?] = []
     private var preparsedIndex = 0
 
-    func usePreparsed(_ items: [AttributedString?]) {
+    func usePreparsed(_ items: [[Run]?]) {
         preparsed = items
         preparsedIndex = 0
     }
@@ -440,7 +454,7 @@ final class MarkdownRenderer {
     }
 
     private func parse(_ markdown: String) -> [Para] {
-        let parsedOrNil: AttributedString?
+        let parsedOrNil: [Run]?
         if preparsedIndex < preparsed.count {
             parsedOrNil = preparsed[preparsedIndex]
             preparsedIndex += 1
@@ -458,9 +472,9 @@ final class MarkdownRenderer {
         var seenItems = Set<Int>()
         var galleryPaths: [String] = []
 
-        for run in parsed.runs {
+        for run in parsed {
             let comps = run.presentationIntent?.components ?? []
-            let text = String(parsed.characters[run.range])
+            let text = run.text
 
             // Tables collect their cells into one paragraph.
             if let tableComp = comps.first(where: { if case .table = $0.kind { return true } else { return false } }) {
@@ -646,7 +660,7 @@ final class MarkdownRenderer {
         return style.body
     }
 
-    private func inline(_ text: String, run: AttributedString.Runs.Run, base: NSFont, color: NSColor,
+    private func inline(_ text: String, run: Run, base: NSFont, color: NSColor,
                         para: inout Para) -> NSAttributedString {
         let intent = run.inlinePresentationIntent ?? []
         var string = text
@@ -891,7 +905,7 @@ final class MarkdownRenderer {
     /// copy control at the end of the first line. Used by answers and by the open steps of work (TranscriptWork).
     func codeParagraph(_ code: String, copy: CodeCopyAttachment, indent x: CGFloat, spacingBefore: CGFloat) -> NSMutableAttributedString {
         let s = style.scale
-        let body = code.isEmpty ? " " : code.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+        let body = code.isEmpty ? " " : code.utf8.contains(13) ? code.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") : code
         let font = style.font(size: style.codeSize, mono: true)
         let para = NSMutableParagraphStyle()
         let padH = TranscriptMetrics.codePadH * s
@@ -908,7 +922,7 @@ final class MarkdownRenderer {
         // stands for (a selection, Quote or a drag gave spaces; the Copy button keeps the code as it is anyway).
         var tabs: [NSRange] = []
         var shown = body
-        if body.contains("\t") {
+        if body.utf8.contains(9) {
             var at = 0
             for u in body.utf16 {
                 if u == 9 { tabs.append(NSRange(location: at, length: 4)); at += 4 } else { at += 1 }
