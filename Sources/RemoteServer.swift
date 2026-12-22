@@ -618,6 +618,18 @@ struct RemoteDevice: Codable, Sendable {
             }
             guard let id = f.chat, let ctl = Chats.shared.existing(id), ctl.busy else { send(.error(Text.notWorking)); return }
             ctl.stop()
+        case .unqueue:
+            // Its words stand nowhere else once it is off the queue: kept, so a phone whose link died before the answer asks again.
+            guard let id = f.chat, let q = f.req else { return }
+            if let m = Chats.shared.existing(id)?.unqueue(q) {
+                if Self.takenOff.count > 50 { Self.takenOff = [:] }
+                Self.takenOff[q] = QuoteText.markdown((m.quote.map { [.quote($0)] } ?? []) + [.text(m.text)])
+            }
+            var r = Frame(.unqueue)
+            r.chat = id
+            r.req = q
+            r.text = Self.takenOff[q]   // none: it has gone to the agent
+            send(r)
         case .upload:
             guard let id = f.upload, let name = f.name, let size = f.size else { return }
             guard size <= RemoteWire.maxUpload else { send(.error(Text.tooBig, upload: id)); return }
@@ -753,6 +765,8 @@ struct RemoteDevice: Codable, Sendable {
     /// `at`: when it was taken, before its chat changed (beforeTaking); nil in a file of a build before 2026-12-20.
     /// The phone's presses of Stop heard already: one repeated on a new link counted as the second press.
     private static var stops: [UUID] = []
+    /// Messages a phone took off the queue, with their words.
+    private static var takenOff: [UUID: String] = [:]
     private struct Taken: Codable { var req: UUID; var chat: UUID; var saved = false; var at: Date? = nil }
     private static let takenFile = Store.root.appendingPathComponent("remote/taken.json")
     private static var taken: [Taken] = (try? Data(contentsOf: takenFile)).flatMap { try? JSONDecoder().decode([Taken].self, from: $0) } ?? []
@@ -1268,6 +1282,8 @@ struct RemoteDevice: Codable, Sendable {
             q.text.isEmpty ? q.attachments.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") : q.text
         }
         f.queued = waiting.isEmpty ? nil : waiting
+        f.queuedIds = waiting.isEmpty ? nil : ctl.queued.map(\.id)
+        f.queuedFiles = waiting.isEmpty ? nil : ctl.queued.map(\.attachments.count)
         f.streaming = snap.streaming
         let l = line(ctl)
         f.line = l.0
