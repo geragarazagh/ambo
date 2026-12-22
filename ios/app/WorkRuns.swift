@@ -173,6 +173,8 @@ private struct StepView: View {
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workStep")
+            .accessibilityValue(hasBody ? open ? "expanded" : "collapsed" : "")
+            .accessibilityRemoveTraits(hasBody ? [] : .isButton)
             if open {
                 VStack(alignment: .leading, spacing: 6) {
                     if step.thinking {
