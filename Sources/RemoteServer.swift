@@ -1306,7 +1306,7 @@ struct RemoteDevice: Codable, Sendable {
                 continue
             }
             var j = i
-            while j < closed.count, closed[j].kind != nil { j += 1 }
+            while j < closed.count, closed[j].kind != nil { j += 1; if closed[j - 1].worked != nil { break } }   // a turn's end closes its run
             let items = Array(closed[i..<j])
             var seconds: [UUID: Double] = [:]
             for k in i..<j where all[k].kind == .thinking && k + 1 < all.count && all[k + 1].role != .user {

@@ -555,8 +555,8 @@ final class TranscriptView: NSView {
             for _ in first..<i { starts.append(piece.length > 0 ? start : doc.length) }
             let last = messages[i - 1]
             if i == messages.count, last.kind != nil { lastRun = messages[first].id }
-            // The end of a turn: its length closes it.
-            if last.role == .assistant, let w = last.worked, i == messages.count || messages[i].role == .user {
+            // The end of a turn: its length closes it, also between two turns of work alone.
+            if last.role == .assistant, let w = last.worked, i == messages.count || messages[i].role == .user || (last.kind != nil && messages[i].kind != nil) {
                 MarkdownRenderer.appendParagraph(renderer.workedLine(w, gapBefore: workedGap, answer: answer(endingAt: i - 1),
                                                                      end: answeredDate(endingAt: i - 1, worked: w)), to: doc)
                 prev = .turn(renderer.style.size * 1.5)
