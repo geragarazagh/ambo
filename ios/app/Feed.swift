@@ -635,6 +635,7 @@ private struct FeedRowView: View {
         } else if y < lastY - 1, gap > 2 {
             // Up without a finger: VoiceOver, Switch Control, a keyboard. Our own glides go down, or let go first.
             follows = false
+            if gap > max(240, bounds.height / 3) { onAway?(true) }   // the button back to the end, as for a finger
         } else if y > lastY + 1, gap <= 2 { follows = true }
         lastY = y
         look()
