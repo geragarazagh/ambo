@@ -191,7 +191,7 @@ extension MarkdownRenderer {
         ]))
         if !detail.isEmpty {
             out.append(NSAttributedString(string: "  " + detail, attributes: [
-                .font: detailFont, .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: detailFont, .foregroundColor: NSColor.secondaryLabelColor,   // the command run and the file: words to be read
             ]))
         }
         let p = NSMutableParagraphStyle()

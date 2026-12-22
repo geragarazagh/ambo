@@ -282,7 +282,7 @@ final class AudioRowView: NSView {
         speed.action = #selector(pickSpeed)
         speed.setAccessibilityLabel("Speed")
         name.font = .systemFont(ofSize: 13 * scale)
-        name.textColor = .tertiaryLabelColor
+        name.textColor = .secondaryLabelColor
         name.lineBreakMode = .byTruncatingMiddle
         name.stringValue = attachment.title
         for v in [button, slider, time, speed, name] as [NSView] { addSubview(v) }

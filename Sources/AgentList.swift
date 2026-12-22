@@ -200,7 +200,7 @@ struct AgentRowData: Equatable {
         line.textColor = .secondaryLabelColor
         line.lineBreakMode = .byTruncatingTail
         kind.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        kind.textColor = .tertiaryLabelColor
+        kind.textColor = .secondaryLabelColor
         kind.lineBreakMode = .byTruncatingTail
         for v in [spinner, check, title, time, line, kind] as [NSView] {
             v.translatesAutoresizingMaskIntoConstraints = false
@@ -239,7 +239,7 @@ struct AgentRowData: Equatable {
             let on = backgroundStyle == .emphasized, white = NSColor.alternateSelectedControlTextColor
             title.textColor = on ? white : .labelColor
             for f in [time, line] { f.textColor = on ? white.withAlphaComponent(0.85) : .secondaryLabelColor }
-            kind.textColor = on ? white.withAlphaComponent(0.7) : .tertiaryLabelColor
+            kind.textColor = on ? white.withAlphaComponent(0.7) : .secondaryLabelColor
             check.contentTintColor = on ? white : .secondaryLabelColor
             spinner.appearance = on ? NSAppearance(named: .darkAqua) : nil
         }

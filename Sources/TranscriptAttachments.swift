@@ -293,7 +293,7 @@ final class CodeCopyView: NSView {
         if !iconOnly { word.draw(at: CGPoint(x: x, y: textY), withAttributes: attrs) }
         if !attachment.language.isEmpty {
             let lang = attachment.language as NSString
-            let la: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: NSColor.tertiaryLabelColor]
+            let la: [NSAttributedString.Key: Any] = [.font: f, .foregroundColor: NSColor.secondaryLabelColor]
             let lw = lang.size(withAttributes: la).width
             lang.draw(at: CGPoint(x: r.minX - Self.padH(bodySize) - lw, y: textY), withAttributes: la)
         }
