@@ -5,7 +5,7 @@ import AppKit
 // system's (word, paragraph, drag), quotes in the user's pill.
 extension Harness {
     func runOnly(_ names: String) {
-        let checks: [String: () -> Void] = ["scroll": checkReaderScrollUp, "shots": renderShots, "code": checkCodeCopy, "select": checkSelection, "quote": checkBubbleQuotes, "narration": checkNarration, "stream": checkStreamSplit, "filechange": checkFileChange, "files": checkFiles, "tabs": checkCodeTabsAndStreamingSelection]
+        let checks: [String: () -> Void] = ["scroll": checkReaderScrollUp, "shots": renderShots, "code": checkCodeCopy, "select": checkSelection, "quote": checkBubbleQuotes, "narration": checkNarration, "stream": checkStreamSplit, "filechange": checkFileChange, "files": checkFiles, "tabs": checkCodeTabsAndStreamingSelection, "night": checkNight, "load": measureLoad]
         for name in names.split(separator: ",").map(String.init) { checks[name]?() }
         print(failures.isEmpty ? "RESULT: all checks passed" : "RESULT: FAILED\n - " + failures.joined(separator: "\n - "))
         exit(failures.isEmpty ? 0 : 1)

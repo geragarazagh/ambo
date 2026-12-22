@@ -64,6 +64,7 @@ final class Harness {
         checkStreamSplit()
         checkFileChange()
         checkFiles()
+        checkNight()
         print("TextKit 1 fallbacks: \(textKit1Fallbacks)")
         if textKit1Fallbacks > 0 { failures.append("TextKit 1 fallback happened") }
         print(failures.isEmpty ? "RESULT: all checks passed" : "RESULT: FAILED\n - " + failures.joined(separator: "\n - "))
