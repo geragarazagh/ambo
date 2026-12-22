@@ -951,11 +951,13 @@ struct RemoteDevice: Codable, Sendable {
     }
 
 
-    private func send(_ f: Frame) {
+    private func send(_ f: Frame, gone: (@MainActor @Sendable () -> Void)? = nil) {
         guard !closed else { return }
         let meta = NWProtocolWebSocket.Metadata(opcode: .text)
         let ctx = NWConnection.ContentContext(identifier: "frame", metadata: [meta])
-        connection.send(content: f.data(), contentContext: ctx, isComplete: true, completion: .contentProcessed { _ in })
+        connection.send(content: f.data(), contentContext: ctx, isComplete: true, completion: .contentProcessed { _ in
+            if let gone { DispatchQueue.main.async { MainActor.assumeIsolated { gone() } } }
+        })
     }
 
     private func welcome() {
@@ -1203,7 +1205,18 @@ struct RemoteDevice: Codable, Sendable {
         }
     }
 
+    /// A chat frame is the whole chat, a megabyte for a long one, wanted up to three times a second: the next waits until the
+    /// last has left, and then carries the newest state. On a slow link they piled up in memory, with no end for a phone
+    /// gone without closing.
+    private var chatInFlight = false, chatOwed = false
+
+    private func chatGone() {
+        chatInFlight = false
+        if chatOwed { chatOwed = false; sendChat() }
+    }
+
     private func sendChat() {
+        guard !chatInFlight else { chatOwed = true; return }
         guard let ctl = open, let c = ctl.chat else { return }
         let snap = ctl.snapshot()
         var f = Frame(.chat)
@@ -1245,7 +1258,8 @@ struct RemoteDevice: Codable, Sendable {
         f.restartable = l.5 >= 0 ? true : nil
         f.tasks = l.5 > 0 ? l.5 : nil
         lastLine = l
-        send(f)
+        chatInFlight = true
+        send(f) { [weak self] in self?.chatGone() }
     }
 
     static func message(_ m: Message) -> RemoteMessage? {
@@ -1335,7 +1349,7 @@ struct RemoteDevice: Codable, Sendable {
     }
 
     private func sendLine() {
-        guard let ctl = open, !chatScheduled else { return }
+        guard let ctl = open, !chatScheduled, !chatOwed else { return }
         let l = line(ctl)
         if let last = lastLine, last == l { return }
         lastLine = l
@@ -1356,7 +1370,7 @@ struct RemoteDevice: Codable, Sendable {
     func chatAppendedUser(_ m: Message) { scheduleChat() }
     func chatBeganAssistant() { scheduleChat() }
     func chatAppendedAssistant(_ delta: String) {
-        guard !chatScheduled, let ctl = open else { return }   // a whole chat on its way carries this delta too
+        guard !chatScheduled, !chatOwed, let ctl = open else { return }   // a whole chat on its way carries this delta too
         var f = Frame(.delta)
         f.chat = ctl.id
         f.text = delta
