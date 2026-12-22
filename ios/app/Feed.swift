@@ -43,12 +43,16 @@ struct FeedRow: Equatable {
     private var runs: [RemoteRun] = []
     private var openRuns: Set<UUID> = [], openSteps: Set<UUID> = []
     private var settled: [FeedRow] = []
+    private var day = Date.distantPast
     private var parsed: [UUID: (message: RemoteMessage, rows: [FeedRow])] = [:]
 
     private static let between: CGFloat = 18, groups: CGFloat = 12, segments: CGFloat = 10
 
     func rows(_ c: OpenChat, openRuns: Set<UUID>, openSteps: Set<UUID>, live: Bool, helpers: Bool) -> [FeedRow] {
-        if settled.isEmpty || c.messages != messages || c.runs != runs || openRuns != self.openRuns || openSteps != self.openSteps {
+        // «Today at 14:32» is of the day it was made on.
+        let today = Calendar.current.startOfDay(for: Date())
+        if today != day || settled.isEmpty || c.messages != messages || c.runs != runs || openRuns != self.openRuns || openSteps != self.openSteps {
+            day = today
             messages = c.messages
             runs = c.runs
             self.openRuns = openRuns
