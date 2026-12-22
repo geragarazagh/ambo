@@ -330,16 +330,19 @@ extension ChatDraft {
             var named = Set<String>()
             func add(_ paths: [String]) { for p in paths where p.hasPrefix(dir.path) { named.insert((p as NSString).lastPathComponent) } }
             var words = "", encoded = false
+            func read(_ t: String?) {
+                guard let t, t.contains("/pasted/") else { return }
+                words += t + "\n" + (t.contains("%") ? t.replacingOccurrences(of: "%20", with: " ") + "\n" : "")
+                if t.contains("%") { encoded = true }
+            }
             for c in all {
                 add(c.draft?.attachments ?? [])
-                for q in c.queued ?? [] { add(q.attachments) }
+                read(c.draft?.text)
+                for q in c.queued ?? [] { add(q.attachments); read(q.text) }
                 for m in c.messages {
                     add(m.attachments)
                     // A picture an answer shows by its path (spaces as %20 in a link), a file a step worked on.
-                    for t in [m.text, m.tool?.input, m.tool?.output].compactMap({ $0 }) where t.contains("/pasted/") {
-                        words += t + "\n" + (t.contains("%") ? t.replacingOccurrences(of: "%20", with: " ") + "\n" : "")
-                        if t.contains("%") { encoded = true }
-                    }
+                    read(m.text); read(m.tool?.input); read(m.tool?.output)
                 }
             }
             let old = Date().addingTimeInterval(-7 * 86_400)
