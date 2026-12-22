@@ -5,7 +5,7 @@
 //
 // The text comes twice: as said, for the person, and marked for the model (where the speech paused, what a second model
 // heard in a doubtful place). The chat shows the first; the second goes to the model with the message that holds the
-// words (`heard`), whichever chat, draft or queue they went through meanwhile. The sound stays in STT's history.
+// words (`heard`) in the same chat, through its draft or queue. The sound stays in STT's history.
 import AppKit
 import Security
 
@@ -54,7 +54,7 @@ import Security
     private var tokens: [any NSObjectProtocol] = []
 
     func add(_ f: DictationField) { fields.add(f) }
-    func isFor(_ f: DictationField) -> Bool { field === f }
+    func isFor(_ f: DictationField) -> Bool { field === f && f.dictationChat == chat }
 
     // MARK: the button
 
@@ -118,6 +118,9 @@ import Security
     }
     /// What the marks mean, for a model that has never seen them.
     static let legend = "(Dictated. [1:47]: went on at this second after a silence. {word}: a second speech model heard this here; {–}: it heard nothing here, so the word before may not have been said.)"
+
+    /// The words went into another chat (theirs is gone): their marks with them.
+    func moved(from: UUID, to: UUID) { said = said.map { $0.chat == from ? Said(text: $0.text, marked: $0.marked, chat: to) : $0 } }
 
     /// Kept while the words may still be waiting in a draft or a queue.
     func keep(text: String, marked: String, chat: UUID?) {
@@ -248,6 +251,7 @@ import Security
             if field == nil { field = front(); chat = field?.dictationChat }
             levels = []
             sendAfter = false
+            askedAt = .distantPast
             show(.recording(since: Date()))
         case "level":
             levels.append(d["level"] as? Double ?? 0)
@@ -276,6 +280,7 @@ import Security
     }
 
     private func over() {
+        askedAt = .distantPast
         show(.ready)
         field = nil
         chat = nil

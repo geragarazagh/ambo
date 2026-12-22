@@ -145,20 +145,24 @@ import AppKit
         guard Store.shared.chat(chat) != nil else {
             guard !text.isEmpty else { return }
             let last = Catalog.lastUsed
-            Store.shared.setDraft(Store.shared.newDraft(model: last.model, effort: last.effort).id, ChatDraft(text: text, attachments: []))
+            let new = Store.shared.newDraft(model: last.model, effort: last.effort).id
+            Store.shared.setDraft(new, ChatDraft(text: text, attachments: []))
+            Dictation.shared.moved(from: chat, to: new)
             return
         }
         let c = Chats.shared.controller(chat)
         var d = c.draft
         if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
         // A file gone from the disk stops the message, as in the composer: it stays a draft.
-        guard send, !(d.text.isEmpty && d.attachments.isEmpty), d.attachments.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else {
+        // Deleted meanwhile, a chat is not brought back by a Send pressed before.
+        guard send, Store.shared.deleted[chat] == nil, !(d.text.isEmpty && d.attachments.isEmpty), d.attachments.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else {
             c.draftEdited(d, by: nil)
             c.saveDraft(d)
             return
         }
         c.draftEdited(ComposerDraft(), by: nil)
-        c.send(text: d.text, attachments: d.attachments, quote: d.quote)
+        // The draft's quotes stand in marks of the field's own; sent, they are Markdown.
+        c.send(text: QuoteText.markdown(QuoteText.decode(d.text)).trimmingCharacters(in: .whitespacesAndNewlines), attachments: d.attachments, quote: d.quote)
     }
 
     /// The composer a dictation started by STT's key goes to: the key window's, unless the keyboard is in another text (the
@@ -272,8 +276,9 @@ import AppKit
         guard controller?.id != id || id == nil else { return }
         if let c = controller {
             draftTimer?.invalidate()
-            // The window closes with its Done and Cancel: the words said so far go into this chat's draft.
-            if id == nil, Dictation.shared.isFor(composer) { Dictation.shared.finish(send: false) }
+            // Another chat, or the window closed: the words said so far go into this chat's draft. Left running, its Done and Send
+            // stood over the next chat, whose Return sent the dictation to an agent off the screen.
+            if Dictation.shared.isFor(composer) { Dictation.shared.finish(send: false) }
             c.saveDraft(composer.draft)
             places[c.id] = transcript.place()
             controller = nil
@@ -297,6 +302,7 @@ import AppKit
         chatQueueChanged()
         chatModelChanged()
         chatStatusChanged()
+        composer.chatSwitched()
         updateTitleView()
         // Opened where the user sees it: read (Unread.swift).
         Unread.shared.readShown()

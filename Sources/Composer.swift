@@ -474,6 +474,8 @@ private enum Text {
         Dictation.shared.start(self)
     }
     private var idleAt = Date.distantPast
+    /// Another chat in the composer: its rest is no turn that has just ended.
+    func chatSwitched() { idleAt = .distantPast }
     @objc private func dictationCancelled() { Dictation.shared.cancel() }
     @objc private func dictationFinished() { Dictation.shared.finish(send: false) }
 
@@ -492,6 +494,7 @@ private enum Text {
             guard !fromReturn else { return }   // Return belongs to the input method
             textView.unmarkText()
             textView.inputContext?.discardMarkedText()
+            return   // seen in the field first: a click must not send letters not yet turned into words
         }
         // Return and Send while speaking: the words not yet said to the field go with what is in it.
         if speaking || reading {
