@@ -434,7 +434,8 @@ final class AmboModel {
             retryDelay = 1
             let session = session
             uplink.live { session.send($0) }
-            if let c = current {
+            // Opening it reads it on both sides: not one left for New Chat.
+            if let c = current, selection == .chat(c.id) {
                 open(c.id, why: "reconnect")
                 // Opening it reads it: the user's own mark stands.
                 if heldUnread == c.id { mark(c.id, unread: true) }
@@ -652,7 +653,7 @@ final class AmboModel {
         let shown: UUID? = if case .chat(let id)? = selection { id } else { nil }
         PhoneAudio.shared.left(for: shown)
         guard case .chat(let id)? = selection else {
-            current = nil
+            if selection == nil { current = nil }
             return
         }
         guard current?.id != id else { return }
