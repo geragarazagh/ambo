@@ -439,7 +439,7 @@ struct ProseView: UIViewRepresentable {
         if let h = heights.object(forKey: key) { return CGFloat(h.doubleValue) }
         ruler.attributedText = rendered(text, size)
         let h = ceil(ruler.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
-        heights.setObject(NSNumber(value: Double(h)), forKey: key)
+        heights.setObject(NSNumber(value: Double(h)), forKey: key, cost: key.length)
         return h
     }
 
@@ -447,14 +447,14 @@ struct ProseView: UIViewRepresentable {
         let key = "\(size)|\(text)" as NSString
         if let s = texts.object(forKey: key) { return s }
         let s = ProseRenderer.render(text, size: size)
-        texts.setObject(s, forKey: key)
+        texts.setObject(s, forKey: key, cost: key.length)
         return s
     }
 
     private static let rulerOwner = Coordinator()   // the view holds its delegate weakly
     private static let ruler = make(rulerOwner)
-    private static let heights: NSCache<NSString, NSNumber> = { let c = NSCache<NSString, NSNumber>(); c.countLimit = 8000; return c }()
-    private static let texts: NSCache<NSString, NSAttributedString> = { let c = NSCache<NSString, NSAttributedString>(); c.countLimit = 2000; return c }()
+    private static let heights: NSCache<NSString, NSNumber> = { let c = NSCache<NSString, NSNumber>(); c.countLimit = 8000; c.totalCostLimit = 8 << 20; return c }()
+    private static let texts: NSCache<NSString, NSAttributedString> = { let c = NSCache<NSString, NSAttributedString>(); c.countLimit = 2000; c.totalCostLimit = 4 << 20; return c }()   // in characters: every step of a long answer being written is one
 
     final class Coordinator: NSObject, UITextViewDelegate {
         private enum Text {
