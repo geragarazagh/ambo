@@ -102,7 +102,8 @@ enum Catalog {
         var p = prefs
         if p.fresh.removeValue(forKey: canonical(model)) != nil { prefs = p }
         UserDefaults.standard.set(model, forKey: "lastModel")
-        UserDefaults.standard.set(effort, forKey: "lastEffort")
+        // Haiku takes no effort: kept as «», it made the next chats Medium.
+        if !effort.isEmpty { UserDefaults.standard.set(effort, forKey: "lastEffort") }
     }
 
     // MARK: the user's lineup
@@ -394,8 +395,9 @@ final class ModelList: @unchecked Sendable { // every stored property is read an
     init(file: URL? = ModelList.defaultFile) {
         self.file = file
         if let file, let d = try? Data(contentsOf: file), let f = try? Self.decoder.decode(File.self, from: d) {
-            claude = f.claude
-            antigravity = f.antigravity
+            // An empty list in a damaged file is no list: with no model at all the app ended at every launch.
+            claude = f.claude.flatMap { $0.models.isEmpty ? nil : $0 }
+            antigravity = f.antigravity.flatMap { $0.models.isEmpty ? nil : $0 }
             codex = f.codex
         }
     }
