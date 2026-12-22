@@ -384,6 +384,7 @@ struct Chat: Codable, Identifiable, Sendable {
         drafts.remove(id)
         chats[id] = nil
         dirty.remove(id)
+        owed.remove(id)
         failing.remove(id)
         if failing.isEmpty { saveError = nil }
         let url = file(id)
@@ -404,6 +405,7 @@ struct Chat: Codable, Identifiable, Sendable {
         // A new chat whose text was all erased: its file goes now, the chat itself when it is left.
         if drafts.contains(id), kept == nil, chats[id]?.isKeptDraft != true {
             dirty.remove(id)   // typed and erased within a second: the save still waiting wrote the empty file again
+            owed.remove(id)
             let url = file(id)
             writer.async { try? FileManager.default.removeItem(at: url) }
         }
@@ -466,6 +468,7 @@ struct Chat: Codable, Identifiable, Sendable {
         previews[id] = nil
         drafts.remove(id)
         dirty.remove(id)
+        owed.remove(id)
         // A chat that could not be saved and is gone no longer holds the trouble open (the next one would not be told).
         failing.remove(id)
         if failing.isEmpty { saveError = nil }
@@ -477,7 +480,7 @@ struct Chat: Codable, Identifiable, Sendable {
     /// Every pending save written before returning (quit).
     func flushAll() {
         // Those whose last save failed too: they wait for their next try, and quitting in those 10 s lost them.
-        for id in dirty.union(failing) { write(id) }
+        for id in dirty.union(failing).union(owed) { enqueue(id) }
         dirty.removeAll()
         writer.sync {}
     }
@@ -496,9 +499,20 @@ struct Chat: Codable, Identifiable, Sendable {
         }
     }
 
+    /// Chats whose save is on the writer's queue now, and those changed since: one save more follows it, with the newest
+    /// state. Each change queued a full copy of its own, and a chat that takes over a second to encode grew that queue
+    /// without end; quitting and every message from the phone waited for all of it.
+    private var writing: Set<UUID> = [], owed: Set<UUID> = []
+
     private func write(_ id: UUID) {
         dirty.remove(id)
+        if writing.contains(id) { owed.insert(id) } else { enqueue(id) }
+    }
+
+    private func enqueue(_ id: UUID) {
+        owed.remove(id)
         guard let c = chat(id) else { return }
+        writing.insert(id)
         let url = file(id)
         // Encoded on the writer's queue: a long chat's JSON is megabytes, made once a second while it streams.
         writer.async {
@@ -514,6 +528,8 @@ struct Chat: Codable, Identifiable, Sendable {
 
     /// A save's outcome: a failed one is tried again every 10 s, and the first failure is told.
     private func saved(_ id: UUID, _ error: String?) {
+        writing.remove(id)
+        if owed.contains(id) { enqueue(id) }
         guard let error else {
             // Told again only after every chat that failed is saved: one good save of another made the alert come back every 10 s.
             failing.remove(id)
