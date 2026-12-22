@@ -179,8 +179,9 @@ import AppKit
         main?.pane.saveDraftNow()
         standalone.forEach { $0.pane.saveDraftNow() }
         RemoteServer.shared.stop()
-        commands?.stop()
         Chats.shared.shutdownAll()
+        // After the saves: a copy started meanwhile waits for this to close, and read the chats before their last words.
+        commands?.stop()
         // Every chat's CLI is gone before the app is: none outlives it to work beside the next Ambo's (ProcessGroups.swift).
         ProcessGroups.endAllBeforeQuit()
         Diag.flush()
