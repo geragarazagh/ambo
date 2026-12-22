@@ -142,9 +142,14 @@ struct Composer: View {
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: true) { result in
             guard case .success(let urls) = result else { return }
-            let copied = urls.compactMap(Self.copyIn)
-            model.attach(copied, to: route)
-            if copied.count < urls.count { model.say(Text.unreadable) }
+            let route = route
+            model.loadingFiles[route, default: 0] += 1
+            Task {
+                let copied = await Task.detached(priority: .userInitiated) { urls.compactMap(Self.copyIn) }.value
+                model.loadingFiles[route, default: 1] -= 1
+                model.attach(copied, to: route)
+                if copied.count < urls.count { model.say(Text.unreadable) }
+            }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraView { url in if let url { model.attach([url], to: route) } else { model.say(Text.unreadable) } }
@@ -200,7 +205,7 @@ struct Composer: View {
     private func put(_ e: SlashEntry) { model.setText(e.insertion, in: route) }
 
     /// A file from Files: copied into the outbox while its security scope is open.
-    private static func copyIn(_ url: URL) -> URL? {
+    private nonisolated static func copyIn(_ url: URL) -> URL? {
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let dest = AmboModel.outboxSlot().appendingPathComponent(url.lastPathComponent)
