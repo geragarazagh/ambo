@@ -157,7 +157,8 @@ struct Chat: Codable, Identifiable, Sendable {
         }
         let whole = PlainText.from(markdown: String(m.text.prefix(3000)), limit: 300)
         // An answer that fits the row shows whole, its question with it; of a longer one the question it waits on.
-        return whole.count > AskedQuestion.fits ? question ?? whole : whole
+        // The text itself long, though what is left of its beginning without the code fits.
+        return whole.count > AskedQuestion.fits || m.text.utf8.count > 600 ? question ?? whole : whole
     }
 
     /// The question the last answer ends with (AskedQuestion.swift), for the row and `ambo-cli list --json`; nil once the
