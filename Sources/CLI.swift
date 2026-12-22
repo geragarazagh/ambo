@@ -817,6 +817,8 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
         if let app, app.quitAsking || app.quitAnswered { o["quitting"] = true }
         o["compactLong"] = Pref.string(Compaction.LongMode.key) ?? Compaction.LongMode.ask.rawValue
         o["idleCompact"] = Pref.string(Compaction.IdleMode.key) ?? Compaction.IdleMode.current.rawValue
+        o["folder"] = Pref.string(WorkingFolder.defaultsKey) ?? NSHomeDirectory()
+        o["saveTo"] = SaveFolder.resolve(Pref.string(SaveFolder.defaultsKey)) ?? SaveFolder.ask
         o["autoContinue"] = (Pref.value(AutoResume.key) as? Bool) ?? true
         if let app {
             let m = app.main
