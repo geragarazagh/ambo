@@ -165,10 +165,11 @@ private struct ShareSheet: View {
     private static func sendNow(_ item: SharedItem, req: UUID) async -> Outcome {
         let s = MacSession()
         var defaults: (model: String, effort: String) = ("", "")
-        var refused: String?, taken = false
+        var refused: String?, closed: String?, taken = false
         s.onFrame = { f in
             if f.t == .welcome { defaults = (f.model ?? f.models?.first?.id ?? "", f.effort ?? "") }
             if f.t == .error, f.req == req { refused = f.text ?? "" }
+            if f.t == .error, f.req == nil, s.phase != .live { closed = f.text }   // not paired any more, another version
             if f.t == .sent, f.req == req { taken = true }
         }
         s.connect()
@@ -176,7 +177,7 @@ private struct ShareSheet: View {
         let limit = Task { try? await Task.sleep(for: .seconds(6)); if !Task.isCancelled, s.phase != .live { s.disconnect() } }
         let live = await s.waitLive()
         limit.cancel()
-        guard live else { s.disconnect(); return .notSent(nil) }
+        guard live else { s.disconnect(); return .notSent(closed) }
         var ids: [UUID] = []
         do {
             for f in item.files { ids.append(try await s.upload(f, name: f.lastPathComponent)) }
