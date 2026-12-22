@@ -1466,7 +1466,10 @@ final class TranscriptView: NSView {
             var out = ""
             storage.enumerateAttribute(.amboCopy, in: range) { value, r, _ in
                 if let replacement = value as? String {
-                    out += replacement
+                    // Part of a quote's line: the words selected, not the line whole.
+                    var whole = NSRange()
+                    _ = storage.attribute(.amboCopy, at: r.location, longestEffectiveRange: &whole, in: NSRange(location: 0, length: storage.length))
+                    out += replacement.hasPrefix("> ") && r.length < whole.length ? (storage.string as NSString).substring(with: r) : replacement
                 } else if let provider = value as? CopyTextProviding {
                     out += provider.copyText
                 } else {
