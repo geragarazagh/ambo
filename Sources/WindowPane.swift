@@ -632,19 +632,26 @@ final class DropView: NSView {
         if pb.availableType(from: [.fileURL]) == nil,
            let promised = pb.readObjects(forClasses: [NSFilePromiseReceiver.self]) as? [NSFilePromiseReceiver], !promised.isEmpty {
             let dir = Intake.dir.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else { return false }
+            guard (try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)) != nil else {
+                Intake.tellUnsaved(in: window)
+                return false
+            }
             let chat = target?()
             for r in promised {
                 r.receivePromisedFiles(atDestination: dir, options: [:], operationQueue: queue) { [weak self] url, error in
-                    guard error == nil else { return }
-                    DispatchQueue.main.async { MainActor.assumeIsolated { if let path = Intake.adopt(url) { self?.onLateFiles?([path], chat) } } }
+                    let came = error == nil
+                    DispatchQueue.main.async { MainActor.assumeIsolated {
+                        if came, let path = Intake.adopt(url) { self?.onLateFiles?([path], chat) } else { Intake.tellUnsaved(in: self?.window) }
+                    } }
                 }
             }
             return true
         }
-        guard case .files(let paths) = Intake.read(pb, textAllowed: false) else { return false }
-        onFiles?(paths)
-        return true
+        switch Intake.read(pb, textAllowed: false) {
+        case .files(let paths): onFiles?(paths); return true
+        case .unsaved: Intake.tellUnsaved(in: window); return false
+        case .text, .none: return false
+        }
     }
 }
 

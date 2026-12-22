@@ -10,6 +10,8 @@ private enum Text {
     static let pastedImage = "Pasted Image"
     static let pastedText = "Pasted Text"
     static let quote = "Quote"
+    static let unsaved = "The file could not be attached."
+    static let unsavedNote = "Ambo could not save it on this Mac."
 }
 
 /// Which Return sends (Settings ▸ Chats ▸ Send with; `ambo-cli send-with`). Return is the default for everyone, as in
@@ -289,6 +291,7 @@ final class ComposerTextView: NSTextView {
         switch Intake.read(pb) {
         case .files(let paths): onFiles?(paths)
         case .text: super.pasteAsPlainText(nil)
+        case .unsaved: Intake.tellUnsaved(in: window)
         case .none: break
         }
     }
@@ -307,7 +310,8 @@ final class ComposerTextView: NSTextView {
 /// What a paste or a drop brings: files by path, an image without a file written to ~/.local/share/ambo/pasted/ as
 /// PNG, long text written there as .txt, short text as text.
 @MainActor enum Intake {
-    enum Result { case files([String]), text(String), none }
+    /// `unsaved`: there was an image or a long text, and it could not be written (a full disk).
+    enum Result { case files([String]), text(String), none, unsaved }
     static let longText = 9_876
     static let dir = Store.root.appendingPathComponent("pasted", isDirectory: true)
 
@@ -319,18 +323,28 @@ final class ComposerTextView: NSTextView {
         // meant, at any length (long, it becomes a text file as any long text does, never a picture of the cells).
         if textAllowed, let types = pb.types, types.contains(.string), types.contains(.rtf) || types.contains(.tabularText),
            let s = pb.string(forType: .string), !s.isEmpty {
-            if s.count > longText, let path = write(Data(s.utf8), base: Text.pastedText, ext: "txt") { return .files([path]) }
+            if s.count > longText { return write(Data(s.utf8), base: Text.pastedText, ext: "txt").map { .files([$0]) } ?? .unsaved }
             return .text(s)
         }
+        var lost = false
         // Then whichever of image or text the source put first (its own idea of what it copied).
         for t in pb.types ?? [] {
-            if t == .png || t == .tiff, let path = writeImage(pb) { return .files([path]) }
+            if t == .png || t == .tiff { if let path = writeImage(pb) { return .files([path]) }; lost = true }
             if t == .string, textAllowed, let s = pb.string(forType: .string) {
-                if s.count > longText, let path = write(Data(s.utf8), base: Text.pastedText, ext: "txt") { return .files([path]) }
+                if s.count > longText { return write(Data(s.utf8), base: Text.pastedText, ext: "txt").map { .files([$0]) } ?? .unsaved }
                 return .text(s)
             }
         }
-        return .none
+        return lost ? .unsaved : .none
+    }
+
+    /// Said on the screen: a paste or a drop that did nothing looked like a key not pressed.
+    static func tellUnsaved(in w: NSWindow?) {
+        guard let w, w.isVisible, w.attachedSheet == nil else { return }
+        let a = NSAlert()
+        a.messageText = Text.unsaved
+        a.informativeText = Text.unsavedNote
+        a.beginSheetModal(for: w)
     }
 
     /// A file in the system's own temporary folder (the screenshot's floating thumbnail hands such a one) is gone soon after: a copy
