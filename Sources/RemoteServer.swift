@@ -291,7 +291,6 @@ struct RemoteDevice: Codable, Sendable {
                     switch state {
                     case .ready:
                         RemoteServer.shared.port = p
-                        RemoteServer.shared.failures = 0
                         Diag.log("remote.ready", ["port": Int(p)])
                     case .failed(let e):
                         Diag.log("remote.error", ["what": "\(e)"])
@@ -314,16 +313,12 @@ struct RemoteDevice: Codable, Sendable {
         listener = nil
         port = 0
         let gen = generation
-        // Taken by another account's Ambo, the port stays taken: asked for less and less often, up to every five minutes.
-        failures += 1
-        DispatchQueue.main.asyncAfter(deadline: .now() + min(300, 3 * pow(2, Double(min(failures, 8) - 1)))) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
             MainActor.assumeIsolated { if RemoteServer.shared.generation == gen { RemoteServer.shared.start() } }
         }
     }
     /// Counts stop(): a restart planned before it does not listen again after the last device was revoked.
     private var generation = 0
-    /// Listeners that failed one after another.
-    private var failures = 0
 
     /// The port goes with the listener: kept, Pair saw a port and showed a QR code (and `devices pair` a payload) for a Mac
     /// that no longer listened, until Ambo was started again.
