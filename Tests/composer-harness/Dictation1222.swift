@@ -56,6 +56,19 @@ extension Harness {
         check("and goes with them", sent?.text ?? "", "Вот так.")
         d.take(["is": "recording"]); d.take(["is": "cancelled"])
         check("cancelled, nothing changes", tv.string + "\(buttons())", "[\"Attach Files\", \"Dictate\"]")
+        // Another chat comes into the composer while the first one's words are read: they go to the first, its Send too.
+        var here = UUID(), went: (chat: UUID, text: String, send: Bool)?
+        let first = here
+        composer.chatID = { here }
+        d.deliver = { went = ($0, $1, $2) }
+        d.take(["is": "recording"]); press(keyCode: 36, []); d.take(["is": "reading"])
+        here = UUID(); composer.draft = ComposerDraft(); type("Другому"); sent = nil
+        press(keyCode: 36, [])
+        check("the other chat's Return sends its own", sent?.text ?? "", "Другому")
+        sent = nil
+        d.take(["is": "text", "text": "Первому.", "marked": "Первому."])
+        check("the words go to the chat they were said in", went?.chat == first && went?.text == "Первому." && went?.send == true && sent == nil, true)
+        composer.chatID = nil; d.deliver = { _, _, _ in }; composer.draft = ComposerDraft()
         d.take(["is": "ready", "model": false])
         check("STT without a model, no button", buttons(), ["Attach Files", "Send"])
         d.front = { nil }
