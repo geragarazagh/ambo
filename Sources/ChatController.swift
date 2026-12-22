@@ -238,6 +238,8 @@ struct ComposerDraft {
     private var errorThisTurn = false
     /// Stop was pressed in the running turn: its end sends nothing from the queue.
     private var stopAsked = false
+    /// The last turn was ended by Stop, not by its answer (`ambo-cli wait`).
+    private(set) var stoppedLast = false
     /// The next turn is the continue of a cut one: its mark says so, so a second cut waits for the user (Interrupted.swift).
     private var nextTurnContinues = false
     private var observers: [WeakObserver] = []
@@ -1337,6 +1339,7 @@ struct ComposerDraft {
         let compactionFailed = compactTurn && errorThisTurn && c.undelivered != true
             && !(c.lastError.map { AutoResume.isLimit($0, provider: c.provider) } ?? false)
         compactTurn = false
+        stoppedLast = stopAsked
         let goesOn = (!stopAsked || goOnAfterStop) && (!errorThisTurn || compactionFailed) && !queued.isEmpty
         // Unread means «your turn»: not while a command, a helper, a wake-up or a queued message keeps the chat at work
         // (his word 2026-12-20: the dot stood on chats that were only waiting). An error is told at once.
