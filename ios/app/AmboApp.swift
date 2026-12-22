@@ -27,7 +27,9 @@ struct AmboApp: App {
                     Button(PairText.pair) { model.confirmPairing() }
                     Button(PairText.cancel, role: .cancel) { model.pairingAsk = nil }
                 } message: {
-                    SwiftUI.Text(model.paired ? PairText.replaces(model.macName) : PairText.only)
+                    // Where the code leads: any page can make a link with a Mac's name in it.
+                    SwiftUI.Text((model.paired ? PairText.replaces(model.macName) : PairText.only)
+                                 + (model.pairingAsk?.hosts.first.map { "\n" + PairText.address($0) } ?? ""))
                 }
                 .onAppear { QuickActions.handler = { [model] in model.quickAction($0) } }
         }
@@ -97,6 +99,7 @@ struct RootView: View {
 /// The question before a pairing link pairs.
 enum PairText {
     static func title(_ mac: String) -> String { mac.isEmpty ? "Pair with this Mac?" : "Pair with “\(mac)”?" }
+    static func address(_ host: String) -> String { "Its address: \(host)" }
     static let pair = "Pair"
     static let cancel = "Cancel"
     static let only = "Pair only with a Mac of yours: it will see and send to your chats."
