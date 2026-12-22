@@ -100,6 +100,9 @@ enum QuitQuestion {
         }
         if timeout != nil { arm() } else { armSystemTimeout = arm }
         if let window {
+            // Asked from the Dock or by a script, the window may be behind others or in another space.
+            NSApp.activate()
+            window.makeKeyAndOrderFront(nil)
             a.beginSheetModal(for: window) { r in answer(r == .alertSecondButtonReturn) }
         } else {
             NSApp.activate()
