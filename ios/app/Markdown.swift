@@ -100,6 +100,8 @@ enum MarkdownSegments {
                     flushProse()
                     out.append(.picture(src: m.src, alt: m.alt))
                     rest = rest[m.range.upperBound...]
+                    // A picture that is a link, «[![…](…)](https://…)»: the link's end is no text.
+                    if before.last == "[", rest.hasPrefix("]("), let end = closing(rest, from: rest.index(rest.startIndex, offsetBy: 2)) { rest = rest[rest.index(after: end)...] }
                 }
                 if words(rest) { prose.append(rest) }
                 continue
@@ -180,7 +182,7 @@ enum MarkdownSegments {
         var out: [String] = [], cell = "", code = false, escaped = false
         var ticks = t.count { $0 == "`" }   // the last of an odd number opens nothing: it swallowed the rest of the row
         for c in t {
-            if escaped { if c != "|" { cell.append("\\") }; cell.append(c); escaped = false; continue }
+            if escaped { if c != "|" { cell.append("\\") }; if c == "`" { ticks -= 1 }; cell.append(c); escaped = false; continue }
             if c == "\\" { escaped = true; continue }
             if c == "`" { ticks -= 1; if code || ticks > 0 { code.toggle() } }
             if c == "|", !code { out.append(cell); cell = "" } else { cell.append(c) }
@@ -628,9 +630,11 @@ struct TableView: View {
     static func inline(_ s: String) -> AttributedString {
         let o = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                         failurePolicy: .returnPartiallyParsedIfPossible)
-        // <br> is the one line break a cell can have.
-        let s = s.replacing(/<br\s*\/?>/.ignoresCase(), with: "\n")
         var out = (try? AttributedString(markdown: s, options: o)) ?? AttributedString(s)
+        // <br> is the one line break a cell can have; within backticks it is the cell's words.
+        for r in out.runs.reversed() where r.inlinePresentationIntent?.contains(.inlineHTML) == true {
+            if String(out[r.range].characters).wholeMatch(of: /<br\s*\/?>/.ignoresCase()) != nil { out.replaceSubrange(r.range, with: AttributedString("\n")) }
+        }
         // An address written bare is a link here too.
         let plain = String(out.characters)
         guard plain.contains("http") || plain.contains("www."), let detector else { return out }
