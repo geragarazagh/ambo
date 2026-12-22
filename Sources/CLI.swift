@@ -306,7 +306,7 @@ struct CLICall {
                 if shape.flags.contains(a) { c.flags.insert(a) } else if shape.options.contains(a), i + 1 < args.count {
                     var v = args[i + 1]
                     // A file is named from the caller's folder; the app runs elsewhere.
-                    if a == "--attach" || a == "--folder" { v = Self.fromHere(v) }
+                    if a == "--attach" || a == "--folder", !v.isEmpty { v = Self.fromHere(v) }
                     c.values[a, default: []].append(v)
                     i += 1
                 } else { return nil }
@@ -315,7 +315,9 @@ struct CLICall {
         }
         guard c.words.count >= shape.min, shape.max.map({ c.words.count <= $0 }) ?? true else { return nil }
         if cmd == "helpers", c.words.count < 2, c.flags.contains("--conversation") { return nil }
-        // Folders too are the caller's.
+        // Folders too are the caller's. An empty one («"$DIR"» unset) is not the folder the caller stands in.
+        if ["folder", "save-to", "chat-folder"].contains(cmd), c.words.last == "" { return nil }
+        if c.values.contains(where: { ["--attach", "--folder"].contains($0.key) && $0.value.contains("") }) { return nil }
         switch cmd {
         case "folder" where !c.words.isEmpty, "save-to" where !c.words.isEmpty && c.words[0] != "ask": c.words[0] = fromHere(c.words[0])
         case "chat-folder" where c.words.count == 2: c.words[1] = fromHere(c.words[1])
@@ -348,7 +350,7 @@ struct CLICall {
             case nil: break
             case "pair": if c.words.count != 1 { return nil }
             case "revoke": if c.words.count != 2 { return nil }
-            case "name": if c.words.count != 3 { return nil }
+            case "name": if c.words.count != 3 || c.words[1].isEmpty || c.words[2].isEmpty { return nil }
             default: return nil
             }
         case "rewind":
@@ -466,6 +468,7 @@ enum Outcome {
 
     /// A chat by its number in the list, its id or a unique start of it, or its title.
     func find(_ sel: String) -> Result<Chat, CLIError> {
+        guard !sel.trimmingCharacters(in: .whitespaces).isEmpty else { return .failure(CLIError("No chat named.")) }
         // Eight digits are the start of an id (about one id in 43), not a place in the list.
         if !sel.isEmpty, sel.count < 8, sel.allSatisfy(\.isASCII), sel.allSatisfy(\.isNumber), let i = Int(sel) {
             return i >= 1 && i <= chats.count ? .success(chats[i - 1]) : .failure(CLIError("No chat \(sel): the list has \(chats.count)."))
@@ -1202,6 +1205,7 @@ enum CommandSocket {
                 folder = path
             }
             let first = w.first.map(text) ?? ""
+            if w.first == "-", first.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return .error("Nothing to send.") }
             if first.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 // File > New Chat: a chat exists without a message only in the window's composer.
                 guard app.main != nil else { return .error("Ambo is still starting.") }
@@ -1831,6 +1835,7 @@ enum CommandSocket {
         // Until the app has gone, so a start right after finds none.
         let until = Date().addingTimeInterval(15)
         while CommandServer.answering && Date() < until { usleep(50_000) }
+        if CommandServer.answering { fail("Ambo did not quit: a sheet or a question is open in it.") }
     }
     if call.cmd == "send", call.flags.contains("--wait") { waitTurn(CLICall(cmd: "wait", words: [waited], values: call.values.filter { $0.key == "--timeout" })) }
     if call.cmd == "rewind", call.words.first == "save" {
@@ -1840,9 +1845,11 @@ enum CommandSocket {
         do {
             try FileManager.default.createDirectory(at: to, withIntermediateDirectories: true)
             let names = try FileManager.default.contentsOfDirectory(atPath: from.path).sorted()
+            if let taken = names.first(where: { FileManager.default.fileExists(atPath: to.appendingPathComponent($0).path) }) {
+                fail("\(to.path) already holds \(taken).")
+            }
             for n in names {
                 let target = to.appendingPathComponent(n)
-                try? FileManager.default.removeItem(at: target)
                 try FileManager.default.copyItem(at: from.appendingPathComponent(n), to: target)
             }
             emit(Data("\(to.path): \(names.filter { $0.hasSuffix(".jpg") }.count) frames and index.json\n".utf8))
