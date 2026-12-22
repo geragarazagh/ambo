@@ -763,20 +763,6 @@ final class AmboUITests: XCTestCase {
         XCTAssertTrue(titleButton("Old chat").waitForExistence(timeout: 10), "a hit opens its chat")
     }
 
-    /// A hit opens its chat at the words found, not at its end.
-    func testSearchHitStandsAtTheWords() {
-        let search = app.searchFields.firstMatch
-        XCTAssertTrue(search.waitForExistence(timeout: 10), "search in the bottom bar")
-        search.tap()
-        search.typeText("\"Answer 5.\"")
-        let hit = app.descendants(matching: .any)["hit-Long chat"].firstMatch
-        XCTAssertTrue(hit.waitForExistence(timeout: 10), "the chat is found")
-        hit.tap()
-        XCTAssertTrue(waitAnswer("Answer 5.", 10), "the words are on the screen")
-        shot("search-hit")
-        XCTAssertTrue(app.buttons["jumpToBottom"].waitForExistence(timeout: 5), "away from the end")
-    }
-
     func testJumpToBottom() {
         openChat("Long chat")
         XCTAssertTrue(waitAnswer("Answer 40.", 10), "opens at the end")

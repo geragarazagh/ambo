@@ -204,8 +204,6 @@ struct Feed: UIViewRepresentable {
     let away: (Bool) -> Void
     let reachedEnd: () -> Void
     let onLine: (() -> Void)?
-    /// The words of a search this chat was opened from.
-    var find: String?
 
     func makeUIView(context: Context) -> FeedView { FeedView() }
 
@@ -230,7 +228,6 @@ struct Feed: UIViewRepresentable {
         v.update(rows, size: size, insets: UIEdgeInsets(top: insets.top, left: flip ? insets.trailing : insets.leading, bottom: insets.bottom,
                                                         right: flip ? insets.leading : insets.trailing), animation: context.transaction.animation)
         v.bringToEnd(jumps: jumps, sends: sends)
-        v.find = find
     }
 }
 
@@ -545,7 +542,6 @@ private struct FeedRowView: View {
         let above = bounds.minY - top(first)
         if first > 0, above < bounds.height { fill(above < 0 ? bounds.height : 1, seconds: 0.002) }
         arrange()
-        seek()
     }
 
     // MARK: views
@@ -661,46 +657,6 @@ private struct FeedRowView: View {
         follows = false
         glide(to: lowest)
         return false
-    }
-
-    /// Opened from a search: the last row that holds the words stands a third of the way down, and flashes once. Found by its title
-    /// alone, the chat stays at its end.
-    var find: String? { didSet { if find != oldValue { sought = false; setNeedsLayout() } } }
-    private var sought = false
-
-    private func seek() {
-        guard !sought, let find, !rows.isEmpty, !tops.isEmpty, window != nil else { return }
-        sought = true
-        let words = SearchWords(find)
-        guard !words.isEmpty else { return }
-        var best: (row: Int, missing: Int)?
-        for i in rows.indices.reversed() {
-            let n = words.missing(from: Self.text(rows[i])).count
-            if n < best?.missing ?? words.words.count { best = (i, n) }
-            if n == 0 { break }
-        }
-        guard let i = best?.row else { return }
-        if i < first { fill(.infinity, seconds: 0) }
-        follows = false
-        move(to: min(max(top(i) + rows[i].gap - bars.top - window_ / 3, lowest), highest))
-        arrange()
-        onAway?(gap > max(240, bounds.height / 3))
-        guard let v = shown[rows[i].id]?.view else { return }
-        v.layer.cornerRadius = 8
-        v.backgroundColor = UIColor.systemYellow.withAlphaComponent(0.3)
-        UIView.animate(withDuration: 0.6, delay: 0.9) { v.backgroundColor = .clear }
-    }
-
-    private static func text(_ r: FeedRow) -> String {
-        switch r.kind {
-        case .pill(let m): ([m.text, m.quote ?? ""] + m.files).joined(separator: "\n")
-        case .prose(let t, _), .auto(let t): t
-        case .block(.code(let c), _, _): c
-        case .block(.table(let rows), _, _): rows.map { $0.joined(separator: " ") }.joined(separator: "\n")
-        case .block(.picture(_, let alt), let media, _): ([alt] + media.map(\.name)).joined(separator: "\n")
-        case .files(let f): f.map(\.name).joined(separator: "\n")
-        default: ""
-        }
     }
 
     func bringToEnd(jumps: Int, sends: Int) {
