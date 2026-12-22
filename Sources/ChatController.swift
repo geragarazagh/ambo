@@ -284,7 +284,6 @@ struct ComposerDraft {
         for x in live where x !== o { x.chatDraftChanged(d) }
     }
 
-    func keepDraft() { saveDraft(draft) }
     func saveDraft(_ d: ComposerDraft) {
         draft = d
         store.setDraft(id, ChatDraft(text: d.text, attachments: d.attachments, quote: d.quote))
@@ -1728,9 +1727,6 @@ private struct WeakObserver { weak var value: ChatObserver? }
         controllers[id] = nil
         holdActivity()
         Store.shared.erase(id)
-        // What is typed in a window now is in its chat first: a file pasted there a moment ago is still named.
-        for c in controllers.values { c.keepDraft() }
-        Store.shared.sweepPasted(of: gone)
         SessionFiles.erased(gone)
     }
 
