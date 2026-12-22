@@ -513,7 +513,7 @@ final class TextFileView: FileTileView {
 // MARK: - A film
 
 @MainActor
-final class FilmView: FileTileView {
+final class FilmView: FileTileView, @preconcurrency AVPlayerViewDelegate {
     private(set) var playerView: PlayerView?
     private let play = NSButton()
     private var place = CMTime.zero
@@ -566,6 +566,7 @@ final class FilmView: FileTileView {
         v.showsFullScreenToggleButton = true
         v.videoGravity = .resizeAspect
         v.tile = self
+        v.delegate = self
         let p = AVPlayer(url: URL(fileURLWithPath: a.path))
         if TestBuild.on { p.volume = 0 }
         if place != .zero { p.seek(to: place, toleranceBefore: .zero, toleranceAfter: .zero) }
@@ -582,6 +583,15 @@ final class FilmView: FileTileView {
 
     override func came() { leaving?.cancel() }
 
+    /// Watched over the whole screen, a film goes on whatever becomes of its row: an answer writing on took the row out and
+    /// stopped it.
+    private var full = false
+    func playerViewWillEnterFullScreen(_ playerView: AVPlayerView) { full = true }
+    func playerViewDidExitFullScreen(_ playerView: AVPlayerView) {
+        full = false
+        if window == nil { left() }
+    }
+
     /// Scrolled away: it stops, and its player goes unless the row is back in a moment (the text view takes a row out
     /// and puts it back whenever its paragraph is laid out again). The place is kept.
     override func left() {
@@ -589,7 +599,7 @@ final class FilmView: FileTileView {
         leaving?.cancel()
         leaving = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(700))
-            guard let self, !Task.isCancelled, self.window == nil else { return }
+            guard let self, !Task.isCancelled, self.window == nil, !self.full else { return }
             self.stop()
         }
     }
