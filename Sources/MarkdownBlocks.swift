@@ -54,38 +54,8 @@ enum MarkdownBlocks {
     /// All groups of a finished message, in order.
     static func groups(_ source: String) -> [String] {
         let s = split(source)
-        let all = s.complete + (s.open.isEmpty ? [] : [s.open])
-        let known = definitions(source)
-        guard !known.isEmpty else { return all }
-        // Each group is parsed alone, so the addresses of its «[Docs][1]» go with it. Not into a block of code.
-        return all.map { g in
-            let used = known.filter { g.localizedCaseInsensitiveContains("[" + $0.label + "]") && !g.contains($0.line) }
-            return used.isEmpty || g.contains("```") || g.contains("~~~") ? g : g + "\n\n" + used.map(\.line).joined(separator: "\n")
-        }
+        return s.complete + (s.open.isEmpty ? [] : [s.open])
     }
-
-    /// The lines that give a reference link its address: «[1]: https://…», at most three spaces in, not a footnote.
-    static func definitions(_ source: String) -> [(label: String, line: String)] {
-        guard has(source, "]: ") else { return [] }
-        var fence: (byte: UInt8, count: Int, deep: Int)?
-        return source.split(separator: "\n").compactMap { l in
-            let t = l.drop { $0 == " " }
-            if let f = fence {
-                if closesFence(l, byte: f.byte, count: f.count, deep: f.deep) { fence = nil }
-                return nil
-            }
-            if let f = fenceMarker(l) { fence = f; return nil }
-            guard t.first == "[", l.count - t.count <= 3, let end = t.range(of: "]: "),
-                  t.range(of: pattern, options: .regularExpression) != nil else { return nil }
-            return (String(t[t.index(after: t.startIndex)..<end.lowerBound]), String(t))
-        }
-    }
-    /// A byte search: `contains` of a string compares characters, a tenth of a long chat's loading.
-    static func has(_ s: String, _ ascii: StaticString) -> Bool {
-        var s = s
-        return s.withUTF8 { b in memmem(b.baseAddress, b.count, ascii.utf8Start, ascii.utf8CodeUnitCount) != nil }
-    }
-    private static let pattern = #"^\[[^\]\^][^\]]*\]: +(<[^>]+>|\S+)( +("[^"]*"|'[^']*'|\([^)]*\)))? *$"#
 
     // While streaming, the unfinished last line is held back when its first characters may still change the
     // kind of block it becomes (a fence's language, a table header before its delimiter row): showing it early

@@ -622,9 +622,6 @@ final class TranscriptView: NSView {
                 let start = max(0, s.tailStart)
                 atEnd { storage.deleteCharacters(in: NSRange(location: start, length: contentEnd - start)) }
             }
-        } else if !MarkdownBlocks.definitions(s.source).isEmpty {
-            // The addresses of its reference links came at the end: the parts above them are drawn again with them.
-            reloadKeepingPlace()
         }
         if follow { scrollToBottom() }
     }
