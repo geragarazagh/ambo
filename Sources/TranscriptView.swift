@@ -1661,6 +1661,13 @@ final class TranscriptScrollView: NSScrollView {
     }
 }
 
+private enum ComposerKeys {
+    /// Return or the keypad's Enter, alone.
+    static func isReturn(_ e: NSEvent) -> Bool {
+        (e.keyCode == 36 || e.keyCode == 76) && e.modifierFlags.intersection([.command, .shift, .option, .control]).isEmpty
+    }
+}
+
 /// The transcript's text view: read-only, a context menu of exactly Quote / Copy / Select All, plain-text copy,
 /// and no Services, Writing Tools, Look Up or other system additions.
 @MainActor
@@ -1783,6 +1790,21 @@ final class TranscriptTextView: NSTextView {
                                          windowNumber: window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1),
               let m = menu(for: e) else { return ([], nil) }
         return (m.items.map(\.title), menuMessage.flatMap { owner?.range(of: $0) }.flatMap { owner?.messageText($0) })
+    }
+
+    /// Return with the caret on a run of work, a step or a link does what a click there does: they opened by mouse only.
+    override func keyDown(with event: NSEvent) {
+        guard ComposerKeys.isReturn(event), selectedRange().length == 0, let s = textStorage, let owner else { super.keyDown(with: event); return }
+        let at = selectedRange().location
+        for i in [at, at - 1] where i >= 0 && i < s.length {
+            if let toggle = s.attribute(.amboWorkToggle, at: i, effectiveRange: nil) as? String {
+                owner.toggleWork(toggle)
+                setSelectedRange(NSRange(location: min(at, s.length), length: 0))
+                return
+            }
+            if let link = s.attribute(.link, at: i, effectiveRange: nil) { owner.openLink(link, at: i); return }
+        }
+        super.keyDown(with: event)
     }
 
     /// ⌘↓ (and End, Fn-→) with the focus in the transcript: to the end as the jump-to-bottom button goes, following
