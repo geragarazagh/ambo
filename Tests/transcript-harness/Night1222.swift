@@ -37,15 +37,30 @@ extension Harness {
         settle(window, view)
         expect((tv.textStorage?.string ?? "").contains("1."), "an item that begins with code keeps its number")
 
-        // A reference link whose address comes at the end, streamed.
-        view.load([])
-        view.beginAssistant()
-        view.appendAssistant("See [Docs][1].\n\nMore.\n\n[1]: https://example.com/ref\n")
-        view.endAssistant()
+        // Return: a link only with the caret on it, and never the status line's.
+        var opened: [String] = [], pressed = 0
+        view.onPreview = { f, _ in opened += f }
+        let act = view.onStatusAction
+        view.onStatusAction = { _ in pressed += 1 }
+        view.load([msg(.assistant, "[a.txt](/tmp/a.txt) end")])
+        view.setStatus("Cut. [Try Again](ambo-action:status)", running: false)
         settle(window, view)
-        var linked = false
-        tv.textStorage?.enumerateAttribute(.link, in: NSRange(location: 0, length: tv.textStorage?.length ?? 0)) { v, _, _ in if (v as? URL)?.path == "/ref" { linked = true } }
-        expect(linked, "a reference link is a link after the answer ends")
+        func enter(at i: Int) {
+            tv.setSelectedRange(NSRange(location: i, length: 0))
+            if let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber, context: nil,
+                                        characters: "\r", charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36) { tv.keyDown(with: e) }
+        }
+        let words = (tv.textStorage?.string ?? "") as NSString
+        enter(at: NSMaxRange(words.range(of: "a.txt")))
+        expect(opened.isEmpty, "Return past a link's end opens nothing (\(opened))")
+        enter(at: words.range(of: "a.txt").location)
+        expect(opened == ["/tmp/a.txt"], "with the caret on it Return opens the link (\(opened))")
+        let again = words.range(of: "Try Again")
+        if again.location != NSNotFound { enter(at: again.location) }
+        expect(again.location != NSNotFound && pressed == 0, "Return on Try Again presses nothing")
+        view.onStatusAction = act
+        view.onPreview = nil
+        view.setStatus(nil, running: false)
 
         // Two background turns that end on work: one run, drawn once.
         func step(_ n: Int) -> Message {
@@ -65,6 +80,15 @@ extension Harness {
         pump(window, view, 0.2)
         let drawn = view.plainTextForTests
         expect(drawn.contains("Ran 2 commands") && !drawn.contains("Ran 1 command"), "two background turns draw their work once (\(drawn.debugDescription.suffix(120)))")
+        // Two that ended, each with its length: two runs, and the first one's length stands also when the chat is opened again.
+        view.setStatus(nil, running: false)
+        var one = step(1), two = step(2)
+        one.worked = 5; two.worked = 7
+        view.load([msg(.user, "go"), one, two])
+        settle(window, view)
+        let reopened = view.plainTextForTests
+        expect(reopened.components(separatedBy: "Ran 1 command").count == 3 && reopened.contains("Worked for 5s") && reopened.contains("Worked for 7s"),
+               "two ended turns of work are two runs, each with its length (\(reopened.debugDescription))")
         // Three reads of one file.
         let reads = [1, 2, 3].map { n in ToolSummary.claude(id: "r\(n)", name: "Read", input: ["file_path": "/tmp/a.swift", "offset": n * 10, "limit": 10], cwd: "/tmp") }
         let run = WorkRun(items: reads.map { t in var m = msg(.assistant, ""); m.kind = .tool; m.tool = t; return m }, thinkingSeconds: [:], live: false, expanded: false, open: [])

@@ -158,6 +158,35 @@ import AppKit
         check(Store.shared.chats.count == rows - 1, "and none stays behind")
         for id in made { Store.shared.update(id) { $0.draft = nil } }
 
+        // Night of 2026-12-22. «Continue chats after a limit resets» off takes the waiting continues, on again gives them back.
+        let due = Date().addingTimeInterval(3600)
+        Store.shared.update(his.id) { $0.lastError = "You've hit your limit"; $0.autoResume = due }
+        let setting = AutoResume.on
+        AutoResume.on = false
+        check(Store.shared.chat(his.id)?.autoResume == nil, "the setting off, no chat waits to go on")
+        AutoResume.on = true
+        check(Store.shared.chat(his.id)?.autoResume == due, "on again, it waits as before")
+        AutoResume.on = setting
+        Store.shared.update(his.id) { $0.lastError = nil; $0.autoResume = nil }
+
+        // A week-old pasted file stays while an unsent draft or a queued message holds its path, else goes.
+        let pasted = Store.root.appendingPathComponent("pasted", isDirectory: true)
+        try? fm.createDirectory(at: pasted, withIntermediateDirectories: true)
+        let olds = ["night-draft.txt", "night-queue.txt", "night-nobody.txt"].map { pasted.appendingPathComponent($0) }
+        for u in olds {
+            try? Data("x".utf8).write(to: u)
+            try? fm.setAttributes([.modificationDate: Date().addingTimeInterval(-8 * 86_400)], ofItemAtPath: u.path)
+        }
+        Store.shared.update(his.id) {
+            $0.draft = ChatDraft(text: "see " + olds[0].path, attachments: [])
+            $0.queued = [QueuedMessage(id: UUID(), text: "see " + olds[1].path, attachments: [])]
+        }
+        Store.shared.sweepPasted()
+        _ = await until(5) { !fm.fileExists(atPath: olds[2].path) }
+        check(olds.map { fm.fileExists(atPath: $0.path) } == [true, true, false], "a pasted file named in a draft or in the queue is not swept (\(olds.map { fm.fileExists(atPath: $0.path) }))")
+        Store.shared.update(his.id) { $0.draft = nil; $0.queued = nil }
+        for u in olds { try? fm.removeItem(at: u) }
+
         // M4 (the read part). A chat left unread behind a closed window stays unread through the Dock's New Chat.
         let read = Store.shared.newDraft(model: model, effort: Catalog.defaultEffort)
         Store.shared.update(read.id) {
