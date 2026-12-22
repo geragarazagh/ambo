@@ -486,7 +486,11 @@ private enum Text {
 
     private var sentAt = Date.distantPast
     private func sendOrStop(fromReturn: Bool) {
-        guard !textView.hasMarkedText() else { return }
+        if textView.hasMarkedText() {
+            guard !fromReturn else { return }   // Return belongs to the input method
+            textView.unmarkText()
+            textView.inputContext?.discardMarkedText()
+        }
         // Return and Send while speaking: the words not yet said to the field go with what is in it.
         if speaking || reading {
             if fromReturn || !Dictation.shared.justBegun { Dictation.shared.finish(send: true) }
