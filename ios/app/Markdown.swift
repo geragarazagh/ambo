@@ -191,6 +191,27 @@ enum MarkdownSegments {
 }
 
 /// Prose to an attributed string: headings, list items with hanging indents, block quotes, paragraphs.
+/// Links an answer's words lead to: web and mail go at once, any other address starts an app with what the model wrote in it, so it is
+/// shown whole and asked first, as on the Mac.
+@MainActor enum LinkAsk {
+    private enum Text {
+        static let title = "Open this link?"
+        static let open = "Open", cancel = "Cancel"
+    }
+    static func plain(_ url: URL) -> Bool { ["http", "https", "mailto"].contains(url.scheme?.lowercased() ?? "") }
+
+    static func open(_ url: URL) {
+        guard !plain(url) else { UIApplication.shared.open(url); return }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
+        guard var top = scene?.keyWindow?.rootViewController else { return }
+        while let next = top.presentedViewController { top = next }
+        let a = UIAlertController(title: Text.title, message: url.absoluteString, preferredStyle: .alert)
+        a.addAction(UIAlertAction(title: Text.cancel, style: .cancel))
+        a.addAction(UIAlertAction(title: Text.open, style: .default) { _ in UIApplication.shared.open(url) })
+        top.present(a, animated: true)
+    }
+}
+
 enum ProseRenderer {
     static func render(_ text: String, size: DynamicTypeSize) -> NSAttributedString {
         let traits = UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
@@ -476,9 +497,14 @@ struct ProseView: UIViewRepresentable {
         private static func isPath(_ url: URL) -> Bool { url.scheme.map { $0.contains(".") } ?? true }
         /// A link with no scheme, or file://, names a file on the Mac: iOS has nothing to open it with, and a tap did nothing.
         func textView(_ textView: UITextView, primaryActionFor item: UITextItem, defaultAction: UIAction) -> UIAction? {
-            guard case .link(let url) = item.content, url.isFileURL || Self.isPath(url), let openMacFile else { return defaultAction }
-            let path = url.isFileURL ? url.path : url.absoluteString.removingPercentEncoding ?? url.absoluteString
+            guard case .link(let url) = item.content else { return defaultAction }
+            guard let path = Self.macPath(url), let openMacFile else { return LinkAsk.plain(url) ? defaultAction : UIAction { _ in LinkAsk.open(url) } }
             return UIAction { _ in openMacFile.open(path) }
+        }
+        /// The file on the Mac a link names; nil for an address.
+        static func macPath(_ url: URL) -> String? {
+            guard url.isFileURL || isPath(url) else { return nil }
+            return url.isFileURL ? url.path : url.absoluteString.removingPercentEncoding ?? url.absoluteString
         }
 
         func textView(_ textView: UITextView, editMenuForTextInRanges ranges: [NSValue],
@@ -566,8 +592,18 @@ private struct CappedCell: ViewModifier {
 
 struct TableView: View {
     let rows: [[String]]
+    @Environment(\.openMacFile) private var openMacFile
 
     var body: some View {
+        table.environment(\.openURL, OpenURLAction { url in
+            if let path = ProseView.Coordinator.macPath(url), let openMacFile { openMacFile.open(path); return .handled }
+            guard !LinkAsk.plain(url) else { return .systemAction }
+            LinkAsk.open(url)
+            return .handled
+        })
+    }
+
+    private var table: some View {
         ScrollView(.horizontal) {
             Grid(alignment: .topLeading, horizontalSpacing: 16, verticalSpacing: 6) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
@@ -590,8 +626,20 @@ struct TableView: View {
     static func inline(_ s: String) -> AttributedString {
         let o = AttributedString.MarkdownParsingOptions(interpretedSyntax: .inlineOnlyPreservingWhitespace,
                                                         failurePolicy: .returnPartiallyParsedIfPossible)
-        return (try? AttributedString(markdown: s, options: o)) ?? AttributedString(s)
+        // <br> is the one line break a cell can have.
+        let s = s.replacing(/<br\s*\/?>/.ignoresCase(), with: "\n")
+        var out = (try? AttributedString(markdown: s, options: o)) ?? AttributedString(s)
+        // An address written bare is a link here too.
+        let plain = String(out.characters)
+        guard plain.contains("http") || plain.contains("www."), let detector else { return out }
+        for m in detector.matches(in: plain, range: NSRange(plain.startIndex..., in: plain)) {
+            guard let url = m.url, let r = Range(m.range, in: plain), let at = Range(r, in: out),
+                  out[at].runs.allSatisfy({ $0.link == nil && $0.inlinePresentationIntent?.contains(.code) != true }) else { continue }
+            out[at].link = url
+        }
+        return out
     }
+    private static let detector = try? NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
 }
 
 /// One piece of an answer (Feed.swift gives each a row of its own).
