@@ -239,7 +239,7 @@ struct ChatList: View {
     private var subtitle: String {
         switch model.phase {
         case .live: model.macName
-        case .connecting: Text.connecting
+        case .connecting: model.unreached ? Text.notConnected : Text.connecting
         case .idle: Text.notConnected
         }
     }

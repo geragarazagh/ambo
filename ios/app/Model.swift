@@ -278,6 +278,7 @@ final class AmboModel {
 
     func becameActive() {
         active = true
+        unreached = false
         if let kept = Outbox.again() {
             for (r, d) in kept.drafts where drafts[r]?.isEmpty ?? true { drafts[r] = d }
             outgoing = kept.outgoing + outgoing
@@ -424,7 +425,12 @@ final class AmboModel {
         if let p = try? Frame.decoder.decode(PairingPayload.self, from: d) { pair(with: p) }
     }
 
+    /// A try has failed since the app came to the front: «Not Connected» stands until one gets through.
+    private(set) var unreached = false
+
     private func phaseChanged(_ p: MacSession.Phase) {
+        if phase == .connecting, p == .idle { unreached = true }
+        if p == .live { unreached = false }
         phase = p
         if p == .live { refusal = nil; otherVersion = false; Vault.settle() }
         Diag.log("mac.phase", ["phase": "\(p)"])

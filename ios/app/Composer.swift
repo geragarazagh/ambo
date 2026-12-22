@@ -54,7 +54,7 @@ struct Composer: View {
                 SwiftUI.Text(n).font(.footnote).foregroundStyle(.secondary).lineLimit(4).modifier(OnGlass())
                     .accessibilityIdentifier("notice")
             } else if !live {
-                SwiftUI.Text(model.phase == .connecting ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary).modifier(OnGlass())
+                SwiftUI.Text(model.phase == .connecting && !model.unreached ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary).modifier(OnGlass())
             }
             // What has not reached the model yet: queued on the Mac behind the running reply, and what the Mac does not have.
             ForEach(Array(queued.enumerated()), id: \.offset) { _, t in
