@@ -1,7 +1,7 @@
 // The composer: one Liquid Glass pill as wide as the transcript's column. Top to bottom: file chips, the text with its inline quote tokens (grows to a limit, then scrolls), and one row
 // of controls: + (a menu, as Messages' Apps button: Attach Files…, Folder; it used to be the Open panel at once),
-// the model and its effort, and Send (Stop while the model works and the field is empty). No mic, no folder, no
-// toggles. A sent message carries its quotes inside the text as Markdown block quotes, where the user placed them.
+// the model and its effort, the microphone (Dictation.swift; only with STT on the Mac) and Send (Stop while the model works
+// and the field is empty). With nothing to send or stop the microphone stands in Send's place. No folder, no toggles. A sent message carries its quotes inside the text as Markdown block quotes, where the user placed them.
 import AppKit
 
 private enum Text {
@@ -13,6 +13,9 @@ private enum Text {
     static let stop = "Stop"
     static let model = "Model"
     static let effort = "Effort"
+    static let dictate = "Dictate"
+    static let cancel = "Cancel"
+    static let done = "Done"
     // Undo step names, as Mail names its own (Edit ▸ Undo Paste, File ▸ Attach Files…, Remove Attachments).
     static let pasteStep = "Paste"
     static let attachStep = "Attach File"
@@ -42,6 +45,12 @@ private enum Text {
     private let modelPopup = UpwardPopUpButton(frame: .zero, pullsDown: false)
     private let effortPopup = UpwardPopUpButton(frame: .zero, pullsDown: false)
     private let sendButton = NSButton()
+    private let mic = NSButton()
+    private let dictationCancel = NSButton()
+    private let dictationDone = NSButton()
+    private let wave = DictationWave()
+    private let spinner = NSProgressIndicator()
+    private let spacer = NSView()
     private let controls = NSStackView()
     private var textHeight: NSLayoutConstraint!
     private var busy = false
@@ -80,7 +89,11 @@ private enum Text {
         textView.placeholder = Text.placeholder
         textView.delegate = self
         textView.onReturn = { [weak self] in self?.sendOrStop(fromReturn: true) }
-        textView.onEscape = { [weak self] in if self?.busy == true { self?.onStop?() } }
+        // Speaking, Esc cancels that; the model it would stop otherwise goes on.
+        textView.onEscape = { [weak self] in
+            guard let self else { return }
+            if self.speaking { Dictation.shared.cancel() } else if self.busy { self.onStop?() }
+        }
         textView.onFiles = { [weak self] in self?.addFiles($0, pasted: true) }
         textView.onSlashKey = { [weak self] in self?.slashKey($0) ?? false }
         slash.onTake = { [weak self] in self?.take($0) }
@@ -135,14 +148,30 @@ private enum Text {
         sendButton.action = #selector(sendClicked)
         sendButton.imageScaling = .scaleNone
 
-        let spacer = NSView()
+        for (b, symbol, title, action) in [(dictationCancel, "xmark", Text.cancel, #selector(dictationCancelled)),
+                                           (dictationDone, "checkmark", Text.done, #selector(dictationFinished)),
+                                           (mic, "mic", Text.dictate, #selector(micClicked))] {
+            b.image = NSImage(systemSymbolName: symbol, accessibilityDescription: title)
+            b.symbolConfiguration = .init(pointSize: 15, weight: .regular)
+            b.isBordered = false
+            b.contentTintColor = .secondaryLabelColor
+            b.toolTip = title
+            b.imageScaling = .scaleNone
+            b.target = self
+            b.action = action
+        }
+        spinner.style = .spinning
+        spinner.controlSize = .small
+        spinner.isDisplayedWhenStopped = false
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
         controls.orientation = .horizontal
         controls.alignment = .centerY
         controls.spacing = 4
-        controls.setViews([plus, spacer, modelPopup, effortPopup, sendButton], in: .leading)
+        controls.setViews([plus, dictationCancel, wave, spacer, spinner, modelPopup, effortPopup, dictationDone, mic, sendButton], in: .leading)
         controls.setCustomSpacing(10, after: effortPopup)
+        controls.setCustomSpacing(8, after: wave)
+        controls.detachesHiddenViews = true
         controls.translatesAutoresizingMaskIntoConstraints = false
 
         let stack = NSStackView(views: [chips, textScroll, controls])
@@ -169,7 +198,11 @@ private enum Text {
             textHeight,
             plus.widthAnchor.constraint(equalToConstant: 26), plus.heightAnchor.constraint(equalToConstant: 26),
             sendButton.widthAnchor.constraint(equalToConstant: 28), sendButton.heightAnchor.constraint(equalToConstant: 28),
+            mic.widthAnchor.constraint(equalToConstant: 28), mic.heightAnchor.constraint(equalToConstant: 28),
+            dictationCancel.widthAnchor.constraint(equalToConstant: 26), dictationCancel.heightAnchor.constraint(equalToConstant: 26),
+            dictationDone.widthAnchor.constraint(equalToConstant: 28), dictationDone.heightAnchor.constraint(equalToConstant: 28),
         ])
+        Dictation.shared.add(self)
         refreshSend()
     }
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -191,7 +224,7 @@ private enum Text {
         let model = widest(Catalog.visible.map(\.name))
         let effort = widest(["Low", "Medium", "High", Catalog.effortName("xhigh"), "Max"])
         // + 26, gaps, a little room for typing beside nothing (the text has its own row), Send 28, padding.
-        return (2 * padding + 26 + 4 + 40 + 4 + model + 4 + effort + 10 + 28).rounded(.up)
+        return (2 * padding + 26 + 4 + 40 + 4 + model + 4 + effort + 10 + 28 + 4 + 28).rounded(.up)
     }
 
     /// Chips, one line and the controls: the composer's height at its fullest ordinary state, for the window's minimum.
@@ -243,7 +276,6 @@ private enum Text {
 
         let m = current
         effortPopup.removeAllItems()
-        effortPopup.isHidden = m.efforts.isEmpty
         for e in m.efforts {
             effortPopup.addItem(withTitle: Catalog.effortName(e))
             effortPopup.lastItem?.representedObject = e
@@ -251,6 +283,7 @@ private enum Text {
         if let i = effortPopup.itemArray.firstIndex(where: { $0.representedObject as? String == chat.effort }) {
             effortPopup.selectItem(at: i)
         }
+        refreshSend()
     }
 
     func setBusy(_ b: Bool) {
@@ -395,18 +428,41 @@ private enum Text {
         return !textView.string.contains("\u{FFFC}") || !textView.expandedText.isEmpty
     }
 
+    /// This composer's own dictation runs.
+    private var speaking: Bool {
+        if case .recording = Dictation.shared.state { return Dictation.shared.isFor(self) }
+        return false
+    }
+    private var reading: Bool { Dictation.shared.state == .reading && Dictation.shared.isFor(self) }
+
     private func refreshSend() {
-        let stop = busy && !hasContent
+        let speaking = self.speaking, reading = self.reading
+        for v in [plus, spacer, modelPopup] as [NSView] { v.isHidden = speaking }
+        effortPopup.isHidden = speaking || effortPopup.numberOfItems == 0
+        for v in [dictationCancel, wave, dictationDone] as [NSView] { v.isHidden = !speaking }
+        spinner.isHidden = !reading
+        if reading { spinner.startAnimation(nil) } else { spinner.stopAnimation(nil) }
+        // Another window's dictation, or the last words of one being read: nothing to press here.
+        let canSpeak = Dictation.shared.state == .ready, stands = canSpeak && !busy && !hasContent
+        mic.isHidden = speaking || !canSpeak
+        mic.image = NSImage(systemSymbolName: stands ? "microphone.circle.fill" : "microphone", accessibilityDescription: Text.dictate)
+        mic.symbolConfiguration = stands ? .init(pointSize: 24, weight: .regular).applying(.init(paletteColors: [.white, .controlAccentColor]))
+            : .init(pointSize: 15, weight: .regular)
+        sendButton.isHidden = stands
+        let stop = busy && !hasContent && !speaking && !reading
         let name = stop ? "stop.circle.fill" : "arrow.up.circle.fill"
         let cfg = NSImage.SymbolConfiguration(pointSize: 24, weight: .regular)
             .applying(.init(paletteColors: [.white, .controlAccentColor]))
         let title = stop ? Text.stop : Text.send
         sendButton.image = NSImage(systemSymbolName: name, accessibilityDescription: title)?.withSymbolConfiguration(cfg)
         sendButton.toolTip = title
-        sendButton.isEnabled = stop || hasContent
+        sendButton.isEnabled = stop || hasContent || speaking || reading
     }
 
     @objc private func sendClicked() { sendOrStop(fromReturn: false) }
+    @objc private func micClicked() { Dictation.shared.start(self) }
+    @objc private func dictationCancelled() { Dictation.shared.cancel() }
+    @objc private func dictationFinished() { Dictation.shared.finish(send: false) }
 
     /// On the screen and without a sound ; the words and the attachments stay in the field.
     private func tellGone(_ paths: [String]) {
@@ -420,6 +476,8 @@ private enum Text {
     private var sentAt = Date.distantPast
     private func sendOrStop(fromReturn: Bool) {
         guard !textView.hasMarkedText() else { return }
+        // Return and Send while speaking: the words not yet said to the field go with what is in it.
+        if speaking || reading { Dictation.shared.finish(send: true); return }
         if hasContent {
             let text = textView.expandedText
             let files = chips.paths
@@ -470,6 +528,27 @@ private enum Text {
     override func layout() {
         super.layout()
         fitText()
+    }
+}
+
+extension Composer: DictationField {
+    func dictationChanged() {
+        if case .recording(let since) = Dictation.shared.state, Dictation.shared.isFor(self) {
+            if wave.isHidden { refreshSend() }
+            wave.since = since
+            wave.levels = Dictation.shared.levels
+            wave.tick()
+        } else { refreshSend() }
+    }
+
+    /// At the caret, as a paste, one step of Undo; a space between it and a word it would touch.
+    func dictated(_ text: String, send: Bool) {
+        let r = textView.selectedRange(), all = textView.string as NSString
+        let gap = r.location > 0 && UnicodeScalar(all.character(at: r.location - 1)).map { !CharacterSet.whitespacesAndNewlines.contains($0) } ?? true
+        textView.breakUndoCoalescing()
+        textView.insertText((gap ? " " : "") + text, replacementRange: r)
+        textView.breakUndoCoalescing()
+        if send { sendOrStop(fromReturn: true) }
     }
 }
 

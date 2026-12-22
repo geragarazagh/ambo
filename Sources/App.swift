@@ -63,6 +63,8 @@ import AppKit
         Menus.install()
         // Sparkle's daily check (Updates.swift; nothing in a test copy or a build without a feed).
         Updates.shared.start()
+        Dictation.shared.front = { ChatPane.dictationField }
+        Dictation.shared.begin()
         // Scripted checks only (screenshots of the test build in both looks): AMBO_APPEARANCE=dark or light sets this
         // app's own appearance, never the system's. Unset, the app follows the system.
         switch TestBuild.env("AMBO_APPEARANCE") {

@@ -36,6 +36,8 @@ struct Message: Codable, Identifiable, Sendable {
     /// The quiet mark where the provider compacted the conversation (Compaction.swift), on an empty assistant message:
     /// the tokens before, 0 when not reported. Older builds decode it as an empty answer.
     var compacted: Int? = nil
+    /// A dictated message as the model gets it: `text` with the marks of Dictation.swift. nil: as `text`.
+    var heard: String? = nil
 }
 
 extension Message {

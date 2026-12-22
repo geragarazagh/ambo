@@ -138,6 +138,16 @@ import AppKit
         }
     }
 
+    /// The composer a dictation started by STT's key goes to: the key window's, unless the keyboard is in another text (the
+    /// search field, a chat's name) or a sheet is up; there STT pastes, as in any app.
+    static var dictationField: DictationField? {
+        guard NSApp.isActive, let w = NSApp.keyWindow, w.attachedSheet == nil, let root = w.contentViewController else { return nil }
+        func pane(_ c: NSViewController) -> ChatPane? { c as? ChatPane ?? c.children.lazy.compactMap(pane).first }
+        guard let p = pane(root), !p.composer.isHiddenOrHasHiddenAncestor else { return nil }
+        if let t = w.firstResponder as? NSTextView, t !== p.composer.textView, t.isEditable { return nil }
+        return p.composer
+    }
+
     /// The composer's width constraints that hold it to the reading column.
     private var columnWidths: [NSLayoutConstraint] = []
     private var zoomToken: NSObjectProtocol?

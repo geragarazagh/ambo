@@ -699,7 +699,7 @@ struct ComposerDraft {
         endAssistantIfOpen()
         openThinking = nil
         var m = Message(id: UUID(), role: .user, text: text, attachments: attachments, quote: quote, date: Date())
-        if auto { m.auto = true }
+        if auto { m.auto = true } else { m.heard = Dictation.shared.heard(text) }
         // A message that starts a turn records the model it went to (ModelLine); a steer joins the running turn's.
         if !busy { m.model = Catalog.canonical(c.model); m.provider = c.provider }
         let first = c.messages.isEmpty && c.title.isEmpty
@@ -1003,7 +1003,7 @@ struct ComposerDraft {
     /// handed to the living process and not yet taken are not sent twice. A «/» command goes alone.
     private func hand(_ m: Message) {
         let e = ensureEngine()
-        var ids = [m.id], text = m.text, attachments = m.attachments, quote = m.quote
+        var ids = [m.id], text = m.heard ?? m.text, attachments = m.attachments, quote = m.quote
         if !e.hasProcess { handed = [] }
         let inFlight = Set(handed.flatMap { $0 })
         let waiting = (chat?.unseen ?? []).filter { $0 != m.id && !inFlight.contains($0) }
@@ -1011,7 +1011,7 @@ struct ComposerDraft {
         if !missed.isEmpty, !m.text.hasPrefix("/") {
             Diag.log("chat.unseen", ["chat": id.uuidString, "messages": missed.count])
             ids = missed.map(\.id) + ids
-            text = (missed + [m]).map { PromptText.compose(text: $0.text, attachments: $0.attachments, quote: $0.quote) }
+            text = (missed + [m]).map { PromptText.compose(text: $0.heard ?? $0.text, attachments: $0.attachments, quote: $0.quote) }
                 .joined(separator: "\n\n")
             attachments = []
             quote = nil

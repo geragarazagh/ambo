@@ -52,6 +52,7 @@ MainActor.assumeIsolated {
         ])
         composer.onSend = { [weak self] t, f, q in self?.sent = (t, f, q) }
         window.makeFirstResponder(tv)
+        checkDictation()
 
         // 1. Text, a quote, a comment, a second quote, a comment: the exact message.
         type("Here is my take.")

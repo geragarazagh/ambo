@@ -1,0 +1,82 @@
+import AppKit
+
+// Dictation in the composer, with STT's messages given by hand: the button, the row while speaking, the words into the
+// field or sent, and what the model gets. Pictures of every state: dictation-*.png.
+extension Harness {
+    func checkDictation() {
+        let d = Dictation.shared
+        check("no STT, no button", buttons(), ["Attach Files", "Send"])
+        d.take(["is": "ready", "model": true])
+        check("the microphone in Send's place", buttons(), ["Attach Files", "Dictate"])
+        shoot("ready")
+        type("Смотри")
+        check("beside Send with something to send", buttons(), ["Attach Files", "Dictate", "Send"])
+        shoot("typed")
+        composer.setBusy(true); composer.draft = ComposerDraft()
+        check("beside Stop while the model works", buttons(), ["Attach Files", "Dictate", "Stop"])
+        shoot("busy")
+        composer.setBusy(false)
+        type("Смотри")
+
+        d.front = { [composer] in composer }
+        d.take(["is": "recording"])
+        for i in 0..<150 { d.take(["is": "level", "level": abs(sin(Double(i) * 0.37) * sin(Double(i) * 0.06)) * 0.9]) }
+        check("while speaking", buttons(), ["Cancel", "Done", "Send"])
+        shoot("recording")
+        d.take(["is": "reading"])
+        shoot("reading")
+        RunLoop.current.run(until: Date().addingTimeInterval(0.05))   // undo groups by event: the typing was an earlier one
+        sent = nil
+        d.take(["is": "text", "text": "всё чёртко, стильно.", "marked": "всё чёртко, {чётко} стильно."])
+        check("the words after what was typed", tv.string, "Смотри всё чёртко, стильно.")
+        check("not sent", sent == nil, true)
+        check("one step of undo", { tv.undoManager?.undo(); return tv.string }(), "Смотри")
+        tv.undoManager?.redo()
+        check("the model gets the marks", d.heard("Смотри всё чёртко, стильно.") ?? "", "Смотри всё чёртко, {чётко} стильно.\n\n" + Dictation.legend)
+        check("edited, it goes as it stands", d.heard("Смотри всё чётко, стильно."), nil as String?)
+        check("nothing dictated in it", d.heard("Привет"), nil as String?)
+
+        composer.draft = ComposerDraft()
+        d.take(["is": "recording"])
+        press(keyCode: 36, [])   // Return: the end, and sent when the words come
+        d.take(["is": "reading"])
+        d.take(["is": "text", "text": "Сделай.", "marked": "Сделай."])
+        check("Return while speaking sends", sent?.text ?? "", "Сделай.")
+        type("Вот"); d.take(["is": "recording"]); d.take(["is": "reading"]); sent = nil
+        press(keyCode: 36, [])
+        check("Send waits for the words being read", sent == nil, true)
+        d.take(["is": "text", "text": "так.", "marked": "так."])
+        check("and goes with them", sent?.text ?? "", "Вот так.")
+        d.take(["is": "recording"]); d.take(["is": "cancelled"])
+        check("cancelled, nothing changes", tv.string + "\(buttons())", "[\"Attach Files\", \"Dictate\"]")
+        d.take(["is": "ready", "model": false])
+        check("STT without a model, no button", buttons(), ["Attach Files", "Send"])
+        d.front = { nil }
+        composer.draft = ComposerDraft()
+    }
+
+    /// The buttons shown, left to right, by their names.
+    private func buttons() -> [String] {
+        window.contentView?.layoutSubtreeIfNeeded()
+        func all(_ v: NSView) -> [NSButton] { v.isHidden ? [] : v.subviews.flatMap { [$0 as? NSButton].compactMap { $0 }.filter { !$0.isHidden && !($0 is NSPopUpButton) } + all($0) } }
+        return all(composer).sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }.compactMap { $0.toolTip }.filter { $0 != "Remove Attachment" }
+    }
+
+    private func shoot(_ name: String) {
+        for (look, a) in [("light", NSAppearance.Name.aqua), ("dark", .darkAqua)] {
+            window.appearance = NSAppearance(named: a)
+            guard let v = window.contentView else { return }
+            v.layoutSubtreeIfNeeded()
+            guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            window.effectiveAppearance.performAsCurrentDrawingAppearance {
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(bitmapImageRep: rep)
+                NSColor.textBackgroundColor.setFill(); v.bounds.fill()
+                NSGraphicsContext.restoreGraphicsState()
+                v.cacheDisplay(in: v.bounds, to: rep)
+            }
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: outDir + "/dictation-\(name)-\(look).png"))
+        }
+        window.appearance = nil
+    }
+}
