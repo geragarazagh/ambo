@@ -19,7 +19,7 @@ enum MarkdownBlocks {
     static func split(_ source: String, streaming: Bool = false) -> Split {
         var groups: [String] = []
         var current: [Substring] = []
-        var fence: (byte: UInt8, count: Int)?   // the opening fence while inside a fenced block
+        var fence: (byte: UInt8, count: Int, deep: Int)?   // the opening fence while inside a fenced block
         var sawBlank = false
 
         // Lines are cut on UTF-8 bytes: Character iteration is grapheme-aware and several times slower.
@@ -32,7 +32,7 @@ enum MarkdownBlocks {
             }
             if let open = fence {
                 current.append(line)
-                if closesFence(line, byte: open.byte, count: open.count) { fence = nil }
+                if closesFence(line, byte: open.byte, count: open.count, deep: open.deep) { fence = nil }
                 continue
             }
             if isBlank(line) {
@@ -120,7 +120,7 @@ enum MarkdownBlocks {
         return true
     }
 
-    private static func fenceMarker(_ line: Substring) -> (byte: UInt8, count: Int)? {
+    private static func fenceMarker(_ line: Substring) -> (byte: UInt8, count: Int, deep: Int)? {
         let u = line.utf8
         let indent = u.prefix(while: { $0 == space }).count
         guard indent <= 3 else { return nil }
@@ -135,13 +135,15 @@ enum MarkdownBlocks {
         let run = rest.prefix(while: { $0 == c }).count
         guard run >= 3 else { return nil }
         if c == UInt8(ascii: "`"), rest.dropFirst(run).contains(c) { return nil }
-        return (c, run)
+        // How deep its closing line may stand: three columns past where the block's text begins.
+        return (c, run, u.count - rest.count > indent ? u.count - rest.count + 3 : 3)
     }
 
-    private static func closesFence(_ line: Substring, byte: UInt8, count: Int) -> Bool {
+    private static func closesFence(_ line: Substring, byte: UInt8, count: Int, deep: Int) -> Bool {
         let u = line.utf8
         let indent = u.prefix(while: { $0 == space }).count
-        let rest = u.dropFirst(indent)   // any indentation: a block in a list is closed as deep as its item stands
+        guard indent <= deep else { return false }
+        let rest = u.dropFirst(indent)
         let run = rest.prefix(while: { $0 == byte }).count
         return run >= count && rest.dropFirst(run).allSatisfy { $0 == space || $0 == tab }
     }
