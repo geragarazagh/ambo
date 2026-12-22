@@ -917,7 +917,7 @@ final class AmboUITests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["notice"].waitForExistence(timeout: 15), "the Mac's error shown")
         XCTAssertTrue(app.buttons["send"].waitForExistence(timeout: 5), "Send back, no spinner left")
         XCTAssertTrue(app.descendants(matching: .any)["attachment-FAIL-sample.txt"].exists, "the draft kept")
-        app.descendants(matching: .any)["attachment-FAIL-sample.txt"].buttons["Remove"].firstMatch.tap()
+        app.descendants(matching: .any)["attachment-FAIL-sample.txt"].buttons["Remove FAIL-sample.txt"].firstMatch.tap()
         field.clearText()
     }
 
