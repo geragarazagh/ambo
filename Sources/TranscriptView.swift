@@ -396,6 +396,14 @@ final class TranscriptView: NSView {
         updateColumn()
     }
 
+    /// The window made lower or higher with the reader at the end: the end stays in sight. The last lines went behind the composer,
+    /// and the view stopped following.
+    override func setFrameSize(_ new: NSSize) {
+        let keep = pinnedToBottom && !liveScrolling && !jumping && new.height != frame.height && storage.length > 0
+        super.setFrameSize(new)
+        if keep, window != nil { scrollToBottom() }
+    }
+
     private func updateColumn() {
         let width = scrollView.contentSize.width
         guard width > 0, let container = textView.textContainer else { return }
