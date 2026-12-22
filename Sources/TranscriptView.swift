@@ -1471,7 +1471,7 @@ final class TranscriptView: NSView {
             onPreview?([TranscriptPaths.file(url.path)], 0)
         } else if url.relativeString.hasPrefix("#") {
             return   // a heading of the answer itself
-        } else if url.scheme.map({ $0.contains(".") }) ?? true {   // «README.md:12» reads as a scheme with a point, which no app has
+        } else if url.scheme == nil || url.absoluteString.wholeMatch(of: /[^:\/]+\.[^:\/]+:\d[\d:-]*/) != nil {   // «README.md:12» reads as a scheme
             let raw = url.relativeString.removingPercentEncoding ?? url.relativeString
             let path = raw.hasPrefix("~") ? (raw as NSString).expandingTildeInPath : raw.hasPrefix("/") ? raw : (folder?() ?? "") + "/" + raw
             onPreview?([TranscriptPaths.file(path)], 0)
