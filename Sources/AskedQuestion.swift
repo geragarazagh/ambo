@@ -30,8 +30,7 @@ enum AskedQuestion {
         var i = lines.count - 1
         var said = 0
         while i >= 0, !asks(lines[i].plain) {
-            // Choices carry a number or a letter; plain bullets under «What changed?» are the answer to it.
-            if lines[i].item { guard lines[i].choice else { return nil }; i -= 1; continue }
+            if lines[i].item { i -= 1; continue }
             said += 1
             guard said == 1, lines[i].plain.count <= 160 else { return nil }
             i -= 1
@@ -54,7 +53,7 @@ enum AskedQuestion {
 
     // MARK: the text's end
 
-    private struct Line { var plain: String; var item: Bool; var choice: Bool }
+    private struct Line { var plain: String; var item: Bool }
 
     /// The last lines a person reads as prose: no code, no table, no heading, no quote (the person's own words given back).
     private static func proseLines(_ markdown: String) -> [Line] {
@@ -74,10 +73,7 @@ enum AskedQuestion {
             let t = raw.trimmingCharacters(in: .whitespaces)
             guard let first = t.first, first != "|", first != ">", first != "#" else { continue }
             let plain = PlainText.from(markdown: t.count > line ? String(t.suffix(line)) : t, limit: line)
-            if !plain.isEmpty { 
-                let bullet = ["- ", "* ", "+ ", "• "].contains(where: t.hasPrefix)
-                out.append(Line(plain: plain, item: isItem(t), choice: bullet ? isItem(t.dropFirst(2).trimmingCharacters(in: .whitespaces)) : isItem(t)))
-            }
+            if !plain.isEmpty { out.append(Line(plain: plain, item: isItem(t))) }
         }
         return out
     }
