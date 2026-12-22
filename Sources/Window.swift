@@ -112,7 +112,8 @@ extension NSToolbarItem.Identifier {
             }
         }
         sidebar.onEmpty = { [weak self] in if let self, self.pane.chatID != nil { self.newChat(nil) } }
-        pane.selection = { [weak self] in self?.sidebar.selectedChats ?? [] }
+        // Chats selected in a hidden list are out of sight: a command then means the open chat alone.
+        pane.selection = { [weak self] in self.map { $0.sidebarShown ? $0.sidebar.selectedChats : [] } ?? [] }
         // The open chat came back from Recently Deleted (written to, recovered here, on the phone or by ambo-cli): the list goes with it.
         tokens.append(NotificationCenter.default.addObserver(forName: Chats.recovered, object: nil, queue: nil) { [weak self] n in
             let id = n.userInfo?["id"] as? UUID
