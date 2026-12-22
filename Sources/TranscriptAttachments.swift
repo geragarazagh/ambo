@@ -818,10 +818,13 @@ protocol CopyTextProviding: AnyObject {
 final class TableAttachment: TranscriptAttachment, CopyTextProviding {
     /// The table as Markdown.
     var copyText: String {
+        // As many cells as the widest row has: an empty last heading has no text to be seen by, and its column was lost.
+        let n = max(1, model.columns)
         func row(_ cells: [NSAttributedString]) -> String {
-            "| " + cells.map { $0.string.replacingOccurrences(of: "|", with: "\\|") }.joined(separator: " | ") + " |"
+            let words = cells.map { $0.string.replacingOccurrences(of: "|", with: "\\|").replacingOccurrences(of: "\u{2028}", with: "<br>") }
+            return "| " + (words + Array(repeating: "", count: max(0, n - words.count))).joined(separator: " | ") + " |"
         }
-        var lines = [row(model.header), "|" + String(repeating: " --- |", count: max(1, model.header.count))]
+        var lines = [row(model.header), "|" + String(repeating: " --- |", count: n)]
         lines += model.rows.map(row)
         return lines.joined(separator: "\n")
     }
@@ -889,6 +892,12 @@ private final class TableContainerView: NSScrollView {
         grid.needsDisplay = true
     }
 
+    /// Over the table, never beside it: with a mouse plugged in the system sets the other kind, whose bar covered the last row.
+    override var scrollerStyle: NSScroller.Style {
+        get { super.scrollerStyle }
+        set { super.scrollerStyle = .overlay }
+    }
+
     override func layout() {
         super.layout()
         guard let attachment else { return }
@@ -924,7 +933,7 @@ private final class TableGridView: NSView {
         let rows = [model.header] + model.rows
         let tableWidth = l.width
         var y: CGFloat = 0
-        for (r, row) in rows.enumerated() {
+        for (r, row) in rows.enumerated() where r < l.rowHeights.count {   // a picture taken while the table grows (Rewind) comes before its layout
             let h = l.rowHeights[r]
             var x: CGFloat = 0
             for c in 0..<l.columnWidths.count {
