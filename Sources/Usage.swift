@@ -570,7 +570,7 @@ enum UsageModels {
         var parts = withoutEffort(id).split(separator: "-").map(String.init)
         if parts.first == "claude" { parts.removeFirst() }
         guard let family = parts.first else { return id }
-        let rest = Array(parts.dropFirst())
+        let rest = parts.dropFirst().filter { !($0.count == 8 && Int($0) != nil) }   // the date a snapshot carries
         let digits = rest.prefix { Int($0) != nil }
         let words = rest.dropFirst(digits.count).map { $0.prefix(1).uppercased() + $0.dropFirst() }
         return ([family.prefix(1).uppercased() + family.dropFirst()] + (digits.isEmpty ? [] : [digits.joined(separator: ".")]) + words)
