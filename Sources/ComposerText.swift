@@ -123,6 +123,9 @@ final class ComposerTextView: NSTextView {
             } else {
                 onReturn?()
             }
+        case #selector(insertBacktab(_:)):
+            // Tab types a tab, so this is the keyboard's way out of the field.
+            window?.selectPreviousKeyView(nil)
         case #selector(cancelOperation(_:)), #selector(complete(_:)):
             escape()
         default:

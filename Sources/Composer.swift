@@ -6,6 +6,7 @@ import AppKit
 
 private enum Text {
     static let placeholder = "Anything"
+    static let message = "Message"
     static let attach = "Attach Files"
     static let attachFiles = "Attach Files…"   // Mail's File ▸ Attach Files…
     static let folder = "Folder"
@@ -92,6 +93,8 @@ private enum Text {
         glass.contentView = content
 
         textView.placeholder = Text.placeholder
+        textView.setAccessibilityLabel(Text.message)
+        textView.setAccessibilityPlaceholderValue(Text.placeholder)
         textView.delegate = self
         textView.onReturn = { [weak self] in self?.sendOrStop(fromReturn: true) }
         // Speaking, Esc cancels that; the model it would stop otherwise goes on.
