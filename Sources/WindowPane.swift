@@ -388,6 +388,8 @@ import AppKit
         composer.draft = d
         composer.focus()
         draftChanged()
+        // At once, not a second later: off the queue, its words stood nowhere on the disk until then.
+        saveDraftNow()
     }
 
     func chatAppendedUser(_ m: Message) { transcript.append(user: m) }
