@@ -14,6 +14,8 @@ import Security
     func dictationChanged()
     /// The words, to be put where the person was typing; `send`: and sent at once.
     func dictated(_ text: String, send: Bool)
+    /// The chat in the composer now.
+    var dictationChat: UUID? { get }
 }
 
 @MainActor final class Dictation {
@@ -30,6 +32,11 @@ import Security
     private(set) var levels: [Double] = []
     /// The composer this dictation is for.
     private(set) weak var field: DictationField?
+    /// The chat it was begun in: the main window's composer is one for all chats, and the words went to whichever stood in it
+    /// when they came, sent too if Send had been pressed.
+    private var chat: UUID?
+    /// The words for a chat no longer in its composer, or whose window is gone: into its draft, or (`send`) sent with it.
+    var deliver: (UUID, String, Bool) -> Void = { _, _, _ in }
     /// Every composer on the screen, to show or hide its button.
     private let fields = NSHashTable<AnyObject>.weakObjects()
     /// The composer that would take a dictation now: the front window's, while the keyboard is in no other text.
@@ -51,6 +58,7 @@ import Security
     func start(_ f: DictationField) {
         guard state == .ready else { return }
         field = f
+        chat = f.dictationChat
         say(["do": "start"])
     }
     /// The end of speaking: into the field, or (`send`) sent as soon as the words are here.
@@ -175,6 +183,7 @@ import Security
         told = false
         show(.off)
         field = nil
+        chat = nil
     }
 
     private func say(_ d: [String: Any]) {
@@ -206,7 +215,7 @@ import Security
             if state == .off || state == .ready { show(model ? .ready : .off) }
         case "recording":
             // By STT's key: the composer in front takes it.
-            if field == nil { field = front() }
+            if field == nil { field = front(); chat = field?.dictationChat }
             levels = []
             sendAfter = false
             show(.recording(since: Date()))
@@ -216,10 +225,14 @@ import Security
             field?.dictationChanged()
         case "reading": show(.reading)
         case "text":
-            let text = d["text"] as? String ?? "", f = field, send = sendAfter
+            let text = d["text"] as? String ?? "", f = field, chat = self.chat, send = sendAfter
             keep(text: text, marked: d["marked"] as? String ?? text)
             over()
-            if !text.isEmpty { f?.dictated(text, send: send) }
+            if let f, f.dictationChat == chat {
+                // Nothing heard, Send pressed: what was typed goes.
+                if !text.isEmpty || send { f.dictated(text, send: send) }
+            } else if let chat, !text.isEmpty || send { deliver(chat, text, send) }
+            else if !text.isEmpty { (f ?? front())?.dictated(text, send: false) }
         case "cancelled": over()
         case "failed":
             Diag.log("dictation.failed", ["why": d["why"] as? String ?? ""])
@@ -232,6 +245,7 @@ import Security
     private func over() {
         show(.ready)
         field = nil
+        chat = nil
         sendAfter = false
         levels = []
     }

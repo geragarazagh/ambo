@@ -90,6 +90,7 @@ import AppKit
             self.transcript.scrollToEnd()
         }
         composer.onStop = { [weak self] in self?.controller?.stop() }
+        composer.chatID = { [weak self] in self?.chatID }
         composer.onModel = { [weak self] in self?.controller?.setModel($0) }
         composer.onEffort = { [weak self] in self?.controller?.setEffort($0) }
         composer.onDraftChange = { [weak self] in self?.draftChanged() }
@@ -136,6 +137,22 @@ import AppKit
         zoomToken = NotificationCenter.default.addObserver(forName: TranscriptView.zoomDidChange, object: nil, queue: nil) { [weak self] _ in
             MainActor.assumeIsolated { self?.followZoom() }
         }
+    }
+
+    /// A dictation's words for a chat that is no longer in front (Dictation.deliver).
+    static func dictated(in chat: UUID, _ text: String, send: Bool) {
+        guard Store.shared.chat(chat) != nil else { return }
+        let c = Chats.shared.controller(chat)
+        var d = c.draft
+        if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
+        // A file gone from the disk stops the message, as in the composer: it stays a draft.
+        guard send, !(d.text.isEmpty && d.attachments.isEmpty), d.attachments.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else {
+            c.draftEdited(d, by: nil)
+            c.saveDraft(d)
+            return
+        }
+        c.draftEdited(ComposerDraft(), by: nil)
+        c.send(text: d.text, attachments: d.attachments, quote: d.quote)
     }
 
     /// The composer a dictation started by STT's key goes to: the key window's, unless the keyboard is in another text (the
@@ -249,6 +266,8 @@ import AppKit
         guard controller?.id != id || id == nil else { return }
         if let c = controller {
             draftTimer?.invalidate()
+            // The window closes with its Done and Cancel: the words said so far go into this chat's draft.
+            if id == nil, Dictation.shared.isFor(composer) { Dictation.shared.finish(send: false) }
             c.saveDraft(composer.draft)
             places[c.id] = transcript.place()
             controller = nil

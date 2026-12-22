@@ -31,6 +31,7 @@ private enum Text {
     var folder: (() -> (path: String, free: Bool)?)?
     var onFolder: ((String) -> Void)?
     var onStop: (() -> Void)?
+    var chatID: (() -> UUID?)?
     var onModel: ((String) -> Void)?
     var onEffort: ((String) -> Void)?
     var onResize: (() -> Void)?
@@ -532,6 +533,8 @@ private enum Text {
 }
 
 extension Composer: DictationField {
+    var dictationChat: UUID? { chatID?() }
+
     func dictationChanged() {
         if case .recording(let since) = Dictation.shared.state, Dictation.shared.isFor(self) {
             if wave.isHidden { refreshSend() }
@@ -545,9 +548,14 @@ extension Composer: DictationField {
     func dictated(_ text: String, send: Bool) {
         let r = textView.selectedRange(), all = textView.string as NSString
         let gap = r.location > 0 && UnicodeScalar(all.character(at: r.location - 1)).map { !CharacterSet.whitespacesAndNewlines.contains($0) } ?? true
-        textView.breakUndoCoalescing()
-        textView.insertText((gap ? " " : "") + text, replacementRange: r)
-        textView.breakUndoCoalescing()
+        // Before a word too, when the caret stands in front of one.
+        let next = r.location + r.length
+        let gapAfter = next < all.length && UnicodeScalar(all.character(at: next)).map { CharacterSet.alphanumerics.contains($0) } ?? false
+        if !text.isEmpty {
+            textView.breakUndoCoalescing()
+            textView.insertText((gap ? " " : "") + text + (gapAfter ? " " : ""), replacementRange: r)
+            textView.breakUndoCoalescing()
+        }
         if send { sendOrStop(fromReturn: true) }
     }
 }
