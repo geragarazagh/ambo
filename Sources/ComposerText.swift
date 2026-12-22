@@ -337,7 +337,7 @@ final class ComposerTextView: NSTextView {
     /// among the pasted ones is taken instead. nil for any other file.
     private static func keep(_ file: URL) -> String? {
         let path = file.resolvingSymlinksInPath().path
-        guard path.hasPrefix("/var/folders/") || path.hasPrefix("/private/var/folders/"),
+        guard path.hasPrefix("/var/folders/") || path.hasPrefix("/private/var/folders/"), path.contains("/TemporaryItems/") || path.contains("/NSIRD_"),
               (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         let stem = file.deletingPathExtension().lastPathComponent, ext = file.pathExtension.isEmpty ? "" : "." + file.pathExtension
