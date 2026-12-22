@@ -68,6 +68,7 @@ import Foundation
         for d in due {
             if held.contains(d.session) { doomed.removeAll { $0.session == d.session }; continue }   // another chat holds it
             running.insert(d.session)
+            let knows = EngineEnvironment.answered || TestBuild.on
             let claude = claudeRoot, agy = TestBuild.on ? nil : EngineBinary.agy(), codex = TestBuild.on ? nil : EngineBinary.codex()
             Task.detached(priority: .utility) {
                 // What it spent is counted first and filed right after: the figures outlive the session (his word 2026-12-19).
@@ -75,7 +76,7 @@ import Foundation
                 _ = await UsageHistory.shared.summary(since: .distantFuture)
                 let ok = switch d.provider {
                 // Under the fallback environment a CLAUDE_CONFIG_DIR of the person's is not known: tried again until the shell answers.
-                case .claude: (claude.map { deleteClaude(d.session, root: $0) } ?? false) && (EngineEnvironment.answered || TestBuild.on)
+                case .claude: (claude.map { deleteClaude(d.session, root: $0) } ?? false) && knows
                 case .gemini: agy.map { deleteAntigravity(d.session, agy: $0) } ?? false
                 case .codex: codex.flatMap { ACPOnce.run($0, arguments: ["app-server"], cwd: NSTemporaryDirectory(),
                                                          initialize: SlashCatalog.codexInitialize, initialized: true,
