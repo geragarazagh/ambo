@@ -265,7 +265,29 @@ enum CLIInstall {
         if Chats.shared.anyWorking(p) { return false }
         guard owner.replacesInPlace, let bin = ProviderSetup.of(p).flatMap({ Self.binary($0) }) else { return true }
         let real = CLIInstall.realPath(bin)
-        return !Processes.running(real).contains { !Processes.startedByAmbo($0) }
+        return !Processes.running(real).contains { !Processes.startedByAmbo($0) } && (owner != .npm || !Self.scriptRuns([real, bin]))
+    }
+
+    /// An npm tool is a script: the process that runs is node, and the script stands in its arguments. In a terminal of the
+    /// person's it was replaced while it worked.
+    private static func scriptRuns(_ paths: [String]) -> Bool {
+        var size = 0
+        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_UID, Int32(getuid())]
+        guard sysctl(&mib, 4, nil, &size, nil, 0) == 0 else { return false }
+        var all = [kinfo_proc](repeating: kinfo_proc(), count: size / MemoryLayout<kinfo_proc>.stride + 16)
+        size = all.count * MemoryLayout<kinfo_proc>.stride
+        guard sysctl(&mib, 4, &all, &size, nil, 0) == 0 else { return false }
+        for p in all.prefix(size / MemoryLayout<kinfo_proc>.stride) {
+            let pid = p.kp_proc.p_pid
+            guard Processes.path(pid)?.hasSuffix("/node") == true, !Processes.startedByAmbo(pid) else { continue }
+            var args: [Int32] = [CTL_KERN, KERN_PROCARGS2, pid], n = 0
+            guard sysctl(&args, 3, nil, &n, nil, 0) == 0, n > 0 else { continue }
+            var buf = [UInt8](repeating: 0, count: n)
+            guard sysctl(&args, 3, &buf, &n, nil, 0) == 0 else { continue }
+            let words = buf.prefix(n).split(separator: 0).prefix(8).map { String(decoding: $0, as: UTF8.self) }
+            if words.contains(where: paths.contains) { return true }
+        }
+        return false
     }
 
     private func run(_ p: Provider, _ version: String, _ owner: CLIInstall.Owner, asked: Bool) {
