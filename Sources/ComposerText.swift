@@ -241,6 +241,8 @@ final class ComposerTextView: NSTextView {
 
     /// Restores a draft: tokens from their marks, and an old draft's separate quote as a token at the start.
     func setDraft(_ text: String, quote: String?) {
+        // Letters still being composed (Japanese, Chinese) belong to the chat left.
+        if hasMarkedText() { unmarkText(); inputContext?.discardMarkedText() }
         let s = NSMutableAttributedString()
         var parts = QuoteText.decode(text)
         if let q = quote.map(QuoteText.clean), !q.isEmpty { parts.insert(.quote(q), at: 0) }
