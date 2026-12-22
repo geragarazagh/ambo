@@ -629,6 +629,7 @@ final class AmboModel {
     private func show(_ text: String) {
         guard !text.isEmpty else { return }
         notice = text
+        AccessibilityNotification.Announcement(text).post()
         noticeClear?.cancel()
         noticeClear = Task { [weak self] in
             try? await Task.sleep(for: .seconds(6))
