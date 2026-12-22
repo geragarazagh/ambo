@@ -52,7 +52,10 @@ import AppKit
         // Each further chat window a step on from one already there, as documents cascade: on the same spot it hid it.
         let taken = NSApp.windows.filter { $0 !== w && $0.isVisible && $0.windowController is StandaloneWindowController }.map(\.frame.origin)
         while taken.contains(where: { abs($0.x - f.minX) < 2 && abs($0.y - f.minY) < 2 }) { f.origin.x += 28; f.origin.y -= 28 }
-        w.setFrame(f.intersection(v).isEmpty ? NSRect(origin: v.origin, size: size) : f, display: false)
+        // Whole on the screen: near its foot the composer stood under the Dock or below the edge.
+        f.origin.x = max(v.minX, min(f.minX, v.maxX - f.width))
+        f.origin.y = max(v.minY, min(f.minY, v.maxY - f.height))
+        w.setFrame(f, display: false)
         pane.show(id)
         updateTitle()
         observer = NotificationCenter.default.addObserver(forName: Store.didChange, object: nil, queue: nil) { [weak self] _ in
