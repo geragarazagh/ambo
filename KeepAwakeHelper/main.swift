@@ -43,22 +43,23 @@ func executablePath() -> String {
 }
 let startPath = executablePath()
 
-/// SleepDisabled as pmset reports it now.
-func sleepDisabled() -> Bool {
+/// SleepDisabled as pmset reports it now; nil when it does not say. Taken for «0», an unreadable answer took away the mark that the
+/// helper owes the reset, and the Mac never slept again with its lid closed.
+func sleepDisabled() -> Bool? {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
     p.arguments = ["-g"]
     let out = Pipe()
     p.standardOutput = out
     p.standardError = FileHandle.nullDevice
-    guard (try? p.run()) != nil else { return false }
+    guard (try? p.run()) != nil else { return nil }
     let data = out.fileHandleForReading.readDataToEndOfFile()
     p.waitUntilExit()
     for line in String(decoding: data, as: UTF8.self).split(separator: "\n") {
         let f = line.split(whereSeparator: { $0 == " " || $0 == "\t" })
         if f.count == 2, f[0] == "SleepDisabled" { return f[1] == "1" }
     }
-    return false
+    return nil
 }
 
 /// Present while SleepDisabled is 1 because this helper set it; kept on disk, so a power cut does not lose it.
@@ -67,18 +68,21 @@ func heldByHelper() -> Bool { FileManager.default.fileExists(atPath: heldMark) }
 
 /// Gives back a 1 this helper set; any other value is left alone.
 func releaseSleep() {
-    if heldByHelper(), sleepDisabled() { setSleepDisabled(false) }
+    guard heldByHelper() else { return }
+    // The mark goes only with the hold; else the next start tries again.
+    if sleepDisabled() != false, !setSleepDisabled(false) || sleepDisabled() == true { return }
     try? FileManager.default.removeItem(atPath: heldMark)
 }
 
-func setSleepDisabled(_ on: Bool) {
+@discardableResult func setSleepDisabled(_ on: Bool) -> Bool {
     let p = Process()
     p.executableURL = URL(fileURLWithPath: "/usr/bin/pmset")
     p.arguments = ["-a", "disablesleep", on ? "1" : "0"]
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice
-    do { try p.run(); p.waitUntilExit() } catch { log.error("pmset failed: \(error.localizedDescription, privacy: .public)") }
-    log.notice("SleepDisabled set to \(on ? 1 : 0, privacy: .public)")
+    do { try p.run(); p.waitUntilExit() } catch { log.error("pmset failed: \(error.localizedDescription, privacy: .public)"); return false }
+    log.notice("SleepDisabled set to \(on ? 1 : 0, privacy: .public), pmset \(p.terminationStatus, privacy: .public)")
+    return p.terminationStatus == 0
 }
 
 /// Every connection, handler and timer runs on the main queue (the listener's and each peer's target queue), so this
@@ -95,18 +99,18 @@ final class Keeper: @unchecked Sendable {
     @discardableResult func apply() -> Bool {
         if holders.isEmpty {
             releaseSleep()
-        } else if !sleepDisabled() {
+        } else if sleepDisabled() != true {
             // The mark first: a crash or a power cut between the two then leaves a mark the next start clears, never a 1
             // nobody will give back. No mark, no hold: a 1 this helper could not say was its own would stay for good.
             guard FileManager.default.createFile(atPath: heldMark, contents: nil) else {
                 log.error("the held mark could not be written: sleep is not disabled")
                 return false
             }
-            setSleepDisabled(true)
+            let done = setSleepDisabled(true)
             // pmset failed: the mark goes, so the person's own 1 set later is not taken for this helper's.
-            if !sleepDisabled() { try? FileManager.default.removeItem(atPath: heldMark) }
+            if !done || sleepDisabled() == false { try? FileManager.default.removeItem(atPath: heldMark) }
         }
-        return sleepDisabled()
+        return sleepDisabled() ?? false
     }
 
     func accept(_ peer: xpc_connection_t) {
