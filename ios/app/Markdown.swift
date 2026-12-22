@@ -23,6 +23,7 @@ enum MarkdownSegments {
         var code: [Substring]?
         var fence: (char: Character, count: Int)?
         var table: [Substring] = []
+        var indent = 0, inList = false
 
         func flushProse() {
             let t = prose.joined(separator: "\n").trimmingCharacters(in: .newlines)
@@ -49,13 +50,15 @@ enum MarkdownSegments {
                     code = nil
                     fence = nil
                 } else {
-                    c.append(line)
+                    // The item's own indentation is not the code's: copied, Python broke.
+                    c.append(line.dropFirst(min(indent, line.prefix { $0 == " " }.count)))
                     code = c
                 }
                 continue
             }
             // Inside a list a fence stands indented by its item; at the top level four spaces make plain code of it.
-            if let f = opens(line, inList: prose.contains { $0.drop(while: { $0 == " " }).first.map { "-*+0123456789".contains($0) } ?? false }) {
+            if let f = opens(line, inList: inList) {
+                indent = line.prefix { $0 == " " }.count
                 flushTable()
                 flushProse()
                 fence = f
@@ -63,6 +66,7 @@ enum MarkdownSegments {
                 continue
             }
             let trimmed = line.drop(while: { $0 == " " })
+            if trimmed.first.map({ "-*+0123456789".contains($0) }) ?? false { inList = true }
             // A table's rows may come without the outer pipes: then its second line, the rule of dashes, says that it is one.
             let bare = line.contains("|") && (!table.isEmpty || (n + 1 < lines.count && lines[n + 1].contains("|") && isDelimiter(lines[n + 1])))
             if trimmed.first == "|" || bare {
