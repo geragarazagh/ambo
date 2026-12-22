@@ -871,7 +871,8 @@ struct ComposerDraft {
     static let windowsKey = "contextWindows"
 
     func setEffort(_ e: String) {
-        guard let c = chat, let m = Catalog.model(c.model, provider: c.provider) else { return }
+        guard let c = chat else { return }
+        guard let m = Catalog.model(c.model, provider: c.provider) else { live.forEach { $0.chatModelChanged() }; return }   // the pop-up goes back to what stands
         let effort = Catalog.effort(e, for: m)
         if engine?.hasProcess == true { beforeSwitch = (c.model, c.effort) }
         store.update(id) { $0.effort = effort }
