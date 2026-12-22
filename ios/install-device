@@ -19,16 +19,21 @@ xcodebuild -project Ambo.xcodeproj -scheme Ambo -configuration Release -destinat
 app=build/device/Build/Products/Release-iphoneos/Ambo.app
 echo "built $app"
 [ "${1:-}" = build ] && exit 0
-if (( $# )); then devices=($@); else devices=(${(f)"$(grep -v '^#' devices.local 2>/dev/null)"}); fi
+if (( $# )); then devices=($@); else devices=(${(f)"$(grep -v '^#' devices.local 2>/dev/null || true)"}); fi
 (( $#devices )) || { echo "no device: give a UDID or list them in ios/devices.local"; exit 1; }
 pair=$(mktemp -d)
 trap 'rm -rf $pair' EXIT
-for d in $devices; do
+trap 'exit 130' INT TERM   # the one-time secret goes with the folder
+failed=0
+put() {
+  local d=$1
   ambo-cli devices pair > $pair/pairing.json
   grep -q secret $pair/pairing.json || { echo "ambo-cli devices pair gave no payload"; exit 1; }
-  xcrun devicectl device install app --device $d $app >/dev/null
+  xcrun devicectl device install app --device $d $app >/dev/null || return 1
   xcrun devicectl device copy to --device $d --domain-type appDataContainer --domain-identifier com.geragaraza.ambo \
-    --source $pair/pairing.json --destination Documents/pairing.json >/dev/null
-  xcrun devicectl device process launch --device $d com.geragaraza.ambo >/dev/null
+    --source $pair/pairing.json --destination Documents/pairing.json >/dev/null || return 1
+  xcrun devicectl device process launch --device $d com.geragaraza.ambo >/dev/null || return 1
   echo "installed and paired: $d"
-done
+}
+for d in $devices; do put $d || { echo "failed: $d"; failed=1; }; done
+exit $failed
