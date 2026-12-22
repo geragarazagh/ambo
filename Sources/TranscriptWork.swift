@@ -71,7 +71,9 @@ enum WorkText {
             }
             steps[g, default: 0] += 1
             // Files are counted, not steps: five edits of one file are one file.
-            if [.edit, .move, .delete, .read].contains(g), !t.detail.isEmpty, !files.insert("\(g) \(t.detail)").inserted { continue }
+            // Read in parts, its lines stand after the name (WorkSteps, «Read»).
+            let file = g == .read ? t.detail.replacingOccurrences(of: #"  (from line \d+|lines \d+–-?\d+)$"#, with: "", options: .regularExpression) : t.detail
+            if [.edit, .move, .delete, .read].contains(g), !file.isEmpty, !files.insert("\(g) \(file)").inserted { continue }
             counts[g, default: 0] += 1
         }
         func plural(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? "1 " + one : "\(n) " + many }
