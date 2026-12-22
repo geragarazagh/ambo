@@ -30,7 +30,15 @@ enum AutoResumeText {
     static var on: Bool {
         get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
         // nosemgrep (a setting of the app, not sensitive data)
-        set { UserDefaults.standard.set(newValue, forKey: key) }
+        set {
+            UserDefaults.standard.set(newValue, forKey: key)
+            guard !newValue else { return }
+            // Off means no chat goes on by itself: those already armed went on hours later all the same.
+            for c in Store.shared.chats.values where c.autoResume != nil {
+                Store.shared.update(c.id) { $0.autoResume = nil }
+                Chats.shared.existing(c.id)?.lineChanged()
+            }
+        }
     }
     private var timer: Timer?
     private var tokens: [NSObjectProtocol] = []
