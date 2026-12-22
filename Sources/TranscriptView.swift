@@ -1497,6 +1497,10 @@ final class TranscriptView: NSView {
     }
 
     /// `index`: where the clicked link stands in the text.
+    func isStatusAction(_ link: Any) -> Bool {
+        ((link as? URL)?.absoluteString ?? link as? String ?? "").hasPrefix(Self.statusActionPrefix)
+    }
+
     func openLink(_ link: Any, at index: Int) {
         let url: URL? = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
         guard let url else { return }
@@ -1802,13 +1806,14 @@ final class TranscriptTextView: NSTextView {
     override func keyDown(with event: NSEvent) {
         guard ComposerKeys.isReturn(event), selectedRange().length == 0, let s = textStorage, let owner else { super.keyDown(with: event); return }
         let at = selectedRange().location
-        for i in [at, at - 1] where i >= 0 && i < s.length {
-            if let toggle = s.attribute(.amboWorkToggle, at: i, effectiveRange: nil) as? String {
+        if at < s.length {
+            if let toggle = s.attribute(.amboWorkToggle, at: at, effectiveRange: nil) as? String {
                 owner.toggleWork(toggle)
                 setSelectedRange(NSRange(location: min(at, s.length), length: 0))
                 return
             }
-            if let link = s.attribute(.link, at: i, effectiveRange: nil) { owner.openLink(link, at: i); return }
+            // Never the status line's: a stray Return would press Try Again or Continue, a turn that costs.
+            if let link = s.attribute(.link, at: at, effectiveRange: nil), !owner.isStatusAction(link) { owner.openLink(link, at: at); return }
         }
         super.keyDown(with: event)
     }
