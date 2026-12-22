@@ -544,7 +544,8 @@ struct TableView: View {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
                             Text(Self.inline(cell))
                                 .font(i == 0 ? .subheadline.weight(.semibold) : .subheadline)
-                                .fixedSize()
+                                .frame(maxWidth: 260, alignment: .leading)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
                     }
                     if i == 0 { Divider().gridCellUnsizedAxes(.horizontal) }
