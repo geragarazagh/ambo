@@ -8,6 +8,7 @@
 // that runs, counts, searches or resumes chats ever meets one), where it sleeps for 30 days (KeepDeleted) and can be read and recovered; then, or on
 // a second Delete there, it goes for good with its agent's session (Chats.erase, SessionFiles.swift).
 import Foundation
+import Synchronization
 
 private enum Text {
     static let attachment = "Attachment"
@@ -265,7 +266,7 @@ extension ChatDraft {
     private(set) var saveError: String?
     /// The chats folder could be listed at launch. When not (a link to a disk that is away) no chat is known, and no pasted
     /// file may be taken for one that no chat names (sweepPasted).
-    private var listed = false
+    private(set) var listed = false
     private var retrying: Set<UUID> = [], failing: Set<UUID> = []
     /// Files of a chat under other names than its own, as found at launch (`load`).
     private var copies: [UUID: [URL]] = [:]
@@ -480,6 +481,16 @@ extension ChatDraft {
         post(nil)
     }
 
+    /// The last failure of a save, set by the writer as it happens: at a quit the main thread waits for the writes and hears of none.
+    private nonisolated static let lastFailure = Mutex<String?>(nil)
+
+    /// Everything saved now; why not, when something could not be.
+    func saveAll() -> String? {
+        Self.lastFailure.withLock { $0 = nil }
+        flushAll()
+        return Self.lastFailure.withLock { $0 }
+    }
+
     /// Every pending save written before returning (quit).
     func flushAll() {
         // Those whose last save failed too: they wait for their next try, and quitting in those 10 s lost them.
@@ -524,6 +535,7 @@ extension ChatDraft {
                 DispatchQueue.main.async { MainActor.assumeIsolated { Store.shared.saved(id, nil) } }
             } catch {
                 let why = error.localizedDescription
+                Self.lastFailure.withLock { $0 = why }
                 DispatchQueue.main.async { MainActor.assumeIsolated { Store.shared.saved(id, why) } }
             }
         }

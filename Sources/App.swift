@@ -6,7 +6,7 @@ import AppKit
 @main
 @MainActor final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuItemValidation {
     private(set) var main: MainWindowController?
-    private var standalone: [StandaloneWindowController] = []
+    private(set) var standalone: [StandaloneWindowController] = []
 
     /// Started by ambo-cli (`--background`): no window shown until the user or a command asks for one.
     private var background = false

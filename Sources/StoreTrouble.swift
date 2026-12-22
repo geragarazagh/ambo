@@ -11,6 +11,18 @@ import AppKit
         token = NotificationCenter.default.addObserver(forName: Store.trouble, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { saveFailed() }
         }
+        if !Store.shared.listed, !TestShot.offscreen {
+            // An empty list looked as if every chat was gone.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) {
+                MainActor.assumeIsolated {
+                    let a = NSAlert()
+                    a.alertStyle = .critical
+                    a.messageText = "The chats could not be read."
+                    a.informativeText = "Their folder can’t be opened: " + WorkingFolder.display(Store.shared.dir.path)
+                    show(a) { _ in }
+                }
+            }
+        }
         let names = Store.shared.unreadable.map(\.lastPathComponent)
         let told = Set(UserDefaults.standard.stringArray(forKey: toldKey) ?? [])
         let new = Store.shared.unreadable.filter { !told.contains($0.lastPathComponent) }
