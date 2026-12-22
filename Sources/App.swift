@@ -235,7 +235,6 @@ import AppKit
         m.newChat(nil)
         m.window?.makeKeyAndOrderFront(nil)
         guard let id = m.pane.chatID, let c = Chats.shared.existing(id) else { return nil }
-        guard c.chat?.isDraftWithText != true else { return id }
         if let model, c.chat?.model != model.id { c.setModel(model.id) }
         if let effort { c.setEffort(effort) }
         return id

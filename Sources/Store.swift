@@ -417,11 +417,6 @@ extension ChatDraft {
         }
     }
 
-    /// New chats with text in them, oldest first.
-    var draftsWithText: [Chat] {
-        drafts.compactMap { chats[$0] }.filter(\.isDraftWithText).sorted { $0.created < $1.created }
-    }
-
     enum Save { case now, soon, never }
 
     func update(_ id: UUID, save: Save = .now, notify: Bool = true, _ body: (inout Chat) -> Void) {

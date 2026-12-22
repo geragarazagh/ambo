@@ -137,15 +137,25 @@ import AppKit
         await pause(0.3)
         let other = Catalog.models.first { $0.provider != model.provider } ?? Catalog.models.first { $0.id != model.id }
         var made: [UUID] = []
-        while Store.shared.draftsWithText.count < 12 {
+        func drafts() -> [Chat] { Store.shared.chats.values.filter(\.isDraftWithText).sorted { $0.created < $1.created } }
+        while drafts().count < 12 {
             let d = Store.shared.newDraft(model: model, effort: Catalog.defaultEffort)
             Store.shared.update(d.id) { $0.draft = ChatDraft(text: "Надиктовано \(made.count)", attachments: []) }
             made.append(d.id)
         }
-        let models = Store.shared.draftsWithText.map(\.model)
+        let models = drafts().map(\.model)
         let got = app.startNewChat(model: other, effort: nil)
         check(got.flatMap { Store.shared.chat($0) }.map { $0.messages.isEmpty && !$0.isDraftWithText } == true, "beside 12 drafts New Chat is an empty chat")
-        check(Store.shared.draftsWithText.count == 12 && Store.shared.draftsWithText.map(\.model) == models, "and the drafts stay as they were")
+        check(drafts().count == 12 && drafts().map(\.model) == models, "and the drafts stay as they were")
+        // One that is not touched adds no second row, pressed again or left and made anew.
+        let rows = Store.shared.chats.count
+        for _ in 0..<3 { app.startNewChat() }
+        check(Store.shared.chats.count == rows, "New Chat pressed again on an empty chat stays there")
+        for _ in 0..<3 { app.main?.show(his.id); await pause(0.05); app.startNewChat(); await pause(0.05) }
+        check(Store.shared.chats.count == rows, "an empty chat that is left goes (\(rows) → \(Store.shared.chats.count))")
+        app.main?.show(his.id)
+        await pause(0.05)
+        check(Store.shared.chats.count == rows - 1, "and none stays behind")
         for id in made { Store.shared.update(id) { $0.draft = nil } }
 
         // M4 (the read part). A chat left unread behind a closed window stays unread through the Dock's New Chat.
