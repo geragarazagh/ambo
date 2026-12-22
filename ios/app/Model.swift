@@ -645,7 +645,7 @@ final class AmboModel {
         let shown: UUID? = if case .chat(let id)? = selection { id } else { nil }
         PhoneAudio.shared.left(for: shown)
         guard case .chat(let id)? = selection else {
-            if selection == nil { current = nil }
+            current = nil
             return
         }
         guard current?.id != id else { return }
