@@ -314,8 +314,7 @@ extension NSToolbarItem.Identifier {
     // MARK: commands
 
     /// A new chat, at the top of the list as «New Chat» until its first message (Sidebar.swift). The open chat already a
-    /// new one with nothing typed keeps the place; one with text becomes a draft and another new chat opens (tasks for later are often dictated into new chats). With nine drafts kept, New Chat opens the oldest of them
-    /// instead of a tenth: the least surprising limit, since nothing typed is ever thrown away.
+    /// new one with nothing typed keeps the place; one with text becomes a draft and another new chat opens (tasks for later are often dictated into new chats).
     @objc func newChat(_ sender: Any?) {
         if !(window?.isVisible ?? false) { showWindow(nil) }
         beginNewChat()
@@ -329,13 +328,6 @@ extension NSToolbarItem.Identifier {
         }
         sidebar.clearSearch()
         pane.saveDraftNow()
-        let kept = Store.shared.draftsWithText
-        if kept.count >= Store.maxDrafts, let oldest = kept.first {
-            sidebar.select(oldest.id)
-            show(oldest.id)
-            pane.focusComposer()
-            return
-        }
         let last = Catalog.lastUsed
         let c = Store.shared.newDraft(model: last.model, effort: last.effort)
         sidebar.showFresh(c.id)

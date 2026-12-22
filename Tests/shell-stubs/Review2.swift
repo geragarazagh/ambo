@@ -128,8 +128,8 @@ import AppKit
         _ = await until(10) { ((try? String(contentsOfFile: work + "/h2-list", encoding: .utf8)) ?? "").contains("exit ") }
         check(((try? String(contentsOfFile: work + "/h2-list", encoding: .utf8)) ?? "").contains("exit 0"), "reading the list from outside still works")
 
-        // M4. New Chat at the drafts' limit opens the oldest draft as it was (from a chat, not an empty draft,
-        // which New Chat would just keep).
+        // M4. New Chat is an empty chat however many drafts there are (from a chat, not an empty draft, which New Chat would
+        // just keep). Until 2026-12-22 a tenth draft opened the oldest one instead.
         let model = Catalog.model(Catalog.defaultModel) ?? Catalog.models[0]
         let his = Store.shared.newDraft(model: model, effort: Catalog.defaultEffort)
         Store.shared.update(his.id) { $0.messages.append(Message(id: UUID(), role: .user, text: "Моё", attachments: [], quote: nil, date: Date())) }
@@ -137,16 +137,15 @@ import AppKit
         await pause(0.3)
         let other = Catalog.models.first { $0.provider != model.provider } ?? Catalog.models.first { $0.id != model.id }
         var made: [UUID] = []
-        while Store.shared.draftsWithText.count < Store.maxDrafts {
+        while Store.shared.draftsWithText.count < 12 {
             let d = Store.shared.newDraft(model: model, effort: Catalog.defaultEffort)
             Store.shared.update(d.id) { $0.draft = ChatDraft(text: "Надиктовано \(made.count)", attachments: []) }
             made.append(d.id)
         }
-        let oldest = Store.shared.draftsWithText.first
-        let oldModel = oldest?.model
+        let models = Store.shared.draftsWithText.map(\.model)
         let got = app.startNewChat(model: other, effort: nil)
-        check(got == oldest?.id, "at \(Store.maxDrafts) drafts New Chat opens the oldest")
-        check(oldest.flatMap { Store.shared.chat($0.id)?.model } == oldModel, "and leaves its model alone (\(oldModel ?? "-") → \(oldest.flatMap { Store.shared.chat($0.id)?.model } ?? "-"))")
+        check(got.flatMap { Store.shared.chat($0) }.map { $0.messages.isEmpty && !$0.isDraftWithText } == true, "beside 12 drafts New Chat is an empty chat")
+        check(Store.shared.draftsWithText.count == 12 && Store.shared.draftsWithText.map(\.model) == models, "and the drafts stay as they were")
         for id in made { Store.shared.update(id) { $0.draft = nil } }
 
         // M4 (the read part). A chat left unread behind a closed window stays unread through the Dock's New Chat.

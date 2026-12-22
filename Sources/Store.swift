@@ -379,9 +379,6 @@ extension ChatDraft {
     }
 
     func isDraft(_ id: UUID) -> Bool { drafts.contains(id) }
-    /// At most this many new chats with text (the user keeps two or three): New Chat brings back the oldest of them instead
-    /// of making a tenth (MainWindowController.newChat).
-    static let maxDrafts = 9
 
     /// A new chat left with no message and nothing typed goes (its file too, if text once kept it); one with
     /// messages or typed text stays.

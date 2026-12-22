@@ -227,8 +227,7 @@ import AppKit
 
     /// New Chat as File ▸ New Chat, the Dock menu and `ambo-cli new` start it: the main window's empty chat (shown
     /// again if closed), then on `model` and `effort` where given (a chat with no message takes any model, another
-    /// provider's too). At the drafts' limit New Chat opens the oldest draft instead, and that one keeps the model it
-    /// was written for (the Dock's «New Antigravity Chat» moved a dictated Claude draft to Gemini). The window
+    /// provider's too). The window
     /// closed: New Chat shows it itself, without first loading the last chat it had only to leave it. The chat's id;
     /// nil while the app has no window yet.
     @discardableResult func startNewChat(model: ModelInfo? = nil, effort: String? = nil) -> UUID? {
