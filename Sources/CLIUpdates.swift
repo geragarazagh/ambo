@@ -212,7 +212,7 @@ enum CLIInstall {
     }
 
     private nonisolated static var claudeSettings: [String: Any] {
-        let f = URL(fileURLWithPath: NSHomeDirectory() + "/.claude/settings.json")
+        let f = URL(fileURLWithPath: ClaudeRegistry.root + "/settings.json")
         return (try? Data(contentsOf: f)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
     }
 
