@@ -177,17 +177,22 @@ enum EngineEnvironment {
         process.standardOutput = out
         process.standardError = FileHandle.nullDevice
         process.standardInput = FileHandle.nullDevice
-        do { try process.run() } catch { return nil }
         let collected = DataBox()
         let done = DispatchSemaphore(value: 0)
         let reader = out.fileHandleForReading
-        DispatchQueue.global(qos: .userInitiated).async {
-            collected.set(reader.readDataToEndOfFile())
-            done.signal()
+        // In pieces, and over when the shell is: a `some-daemon &` in .zshrc keeps the pipe open after it, and the complete
+        // answer was thrown away with the 10 s. Half a second after the exit for what is still in the pipe.
+        reader.readabilityHandler = { h in
+            let piece = h.availableData
+            if piece.isEmpty { h.readabilityHandler = nil; done.signal() } else { collected.append(piece) }
         }
+        process.terminationHandler = { _ in
+            DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { done.signal() }
+        }
+        do { try process.run() } catch { reader.readabilityHandler = nil; return nil }
+        defer { reader.readabilityHandler = nil }
         if done.wait(timeout: .now() + 10) == .timedOut {
             kill(process.processIdentifier, SIGKILL)
-            _ = done.wait(timeout: .now() + 1)
             process.waitUntilExit()
             return nil
         }
@@ -224,6 +229,6 @@ enum EngineEnvironment {
 private final class DataBox: @unchecked Sendable { // the lock guards `data`
     private let lock = NSLock()
     private var data = Data()
-    func set(_ value: Data) { lock.withLock { data = value } }
+    func append(_ piece: Data) { lock.withLock { data.append(piece) } }
     func get() -> Data { lock.withLock { data } }
 }
