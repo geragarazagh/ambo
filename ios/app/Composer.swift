@@ -300,10 +300,10 @@ struct PickedFile: Transferable {
     }
 }
 
-/// The list's notice's capsule (ChatList, `listNotice`).
+/// A capsule under the words that stand over the feed. Not glass: beside the field's own in one container it drew Send with a square corner.
 private struct OnGlass: ViewModifier {
     func body(content: Content) -> some View {
-        content.padding(.horizontal, 14).padding(.vertical, 7).glassEffect(.regular, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        content.padding(.horizontal, 14).padding(.vertical, 7).background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
     }
 }
 
