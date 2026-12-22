@@ -620,7 +620,10 @@ private struct FeedRowView: View {
         if byHand {
             // Any move up lets go of the end: within some points of it the next word of the answer pulled the reader back.
             if gap <= 2 { follows = true } else if y < lastY { follows = false }
-        }
+        } else if y < lastY - 1, gap > 2 {
+            // Up without a finger: VoiceOver, Switch Control, a keyboard. Our own glides go down, or let go first.
+            follows = false
+        } else if y > lastY + 1, gap <= 2 { follows = true }
         lastY = y
         look()
     }
