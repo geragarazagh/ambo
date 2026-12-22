@@ -11,8 +11,29 @@ private enum Text {
     static let quote = "Quote"
 }
 
+/// A tile that Full Keyboard Access reaches: Tab stops on it, Space or Return opens it, Delete takes it off. A click never takes the
+/// keyboard out of the field.
+class KeyTile: NSView {
+    func keyOpen() {}
+    func keyRemove() {}
+    var keyRadius: CGFloat { 8 }
+    override var acceptsFirstResponder: Bool { NSApp.isFullKeyboardAccessEnabled && ![.leftMouseDown, .rightMouseDown].contains(NSApp.currentEvent?.type) }
+    override var canBecomeKeyView: Bool { acceptsFirstResponder && !isHiddenOrHasHiddenAncestor }
+    override var focusRingMaskBounds: NSRect { bounds }
+    override func drawFocusRingMask() { NSBezierPath(roundedRect: bounds, xRadius: keyRadius, yRadius: keyRadius).fill() }
+    override func becomeFirstResponder() -> Bool { focusRingType = .exterior; needsDisplay = true; return super.becomeFirstResponder() }
+    override func keyDown(with event: NSEvent) {
+        switch event.keyCode {
+        case 36, 49, 76: keyOpen()
+        case 51, 117: keyRemove()
+        case 48: if event.modifierFlags.contains(.shift) { window?.selectPreviousKeyView(nil) } else { window?.selectNextKeyView(nil) }
+        default: super.keyDown(with: event)
+        }
+    }
+}
+
 /// A rounded, quietly filled chip background that follows light and dark.
-class ChipBackground: NSView {
+class ChipBackground: KeyTile {
     override var wantsUpdateLayer: Bool { true }
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -135,6 +156,8 @@ final class FileChip: ChipBackground {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     @objc private func remove() { onRemove?() }
+    override func keyOpen() { if checkFile() { onOpen?() } }
+    override func keyRemove() { onRemove?() }
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()

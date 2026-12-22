@@ -62,7 +62,10 @@ final class QueueStrip: NSStackView {
 
 /// One queued message: its first line in the secondary colour on a glass capsule, a clock before it (it waits), an ×
 /// after it.
-final class QueuePill: NSView {
+final class QueuePill: KeyTile {
+    override func keyOpen() { onEdit?() }
+    override func keyRemove() { onRemove?() }
+    override var keyRadius: CGFloat { 14 }
     private static let removeName = "Remove"   // the system's word for taking an item off a list
     private static let queued = "Queued"
     var onEdit: (() -> Void)?
