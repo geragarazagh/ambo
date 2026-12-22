@@ -261,7 +261,8 @@ struct PictureView: View {
         .onDrag { dragItem() }
         .accessibilityElement()
         .accessibilityLabel(alt.isEmpty ? file.name : alt)
-        .accessibilityAddTraits(.isImage)
+        .accessibilityValue(failed ? "Not available" : busy || image == nil ? "Loading" : "")
+        .accessibilityAddTraits([.isImage, .isButton])
         .accessibilityIdentifier("picture-\(file.name)")
         // The path too: a row reused for another picture of the same (or no) version loads that one.
         .task(id: "\(file.path)|\(file.stamp ?? "")|\(model.phase == .live)") { await load() }
@@ -361,6 +362,7 @@ struct FileInTextView: View {
                     .symbolRenderingMode(.palette)
                     .foregroundStyle(.white, .black.opacity(0.45))
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         default:
             if file.isPicture { PictureView(file: file, alt: alt) } else { FileChipView(file: file) }
@@ -376,7 +378,7 @@ struct FileChipView: View {
     var body: some View {
         HStack(spacing: 8) {
             Group {
-                if busy { ProgressView() } else { Image(systemName: FileIcon.symbol(file.name)).foregroundStyle(.secondary) }
+                if busy { ProgressView() } else { Image(systemName: FileIcon.symbol(file.name)).foregroundStyle(.secondary).accessibilityHidden(true) }
             }
             .frame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
@@ -395,6 +397,7 @@ struct FileChipView: View {
         .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .modifier(FileActions(file: file, busy: $busy))
         .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("file-\(file.name)")
     }
 }
