@@ -107,7 +107,7 @@ struct FileActions: ViewModifier {
         guard status == .authorized || status == .limited else { model.say(FileText.notSaved); return }
         let movie = file.isMovie
         do {
-            try await PHPhotoLibrary.shared().performChanges {
+            try await PHPhotoLibrary.shared().performChanges { @Sendable in
                 PHAssetCreationRequest.forAsset().addResource(with: movie ? .video : .photo, fileURL: u, options: nil)
             }
             Haptic.done()
