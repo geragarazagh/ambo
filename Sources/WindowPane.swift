@@ -275,6 +275,9 @@ import AppKit
     func show(_ id: UUID?) {
         Diag.mark("chat.show"); transcript.diagChat = id?.uuidString ?? ""
         guard controller?.id != id || id == nil else { return }
+        // The list of what runs belongs to the chat it was opened on.
+        helpersPopover?.close()
+        helpersPopover = nil
         if let c = controller {
             draftTimer?.invalidate()
             // Another chat, or the window closed: the words said so far go into this chat's draft. Left running, its Done and Send
