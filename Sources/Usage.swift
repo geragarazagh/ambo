@@ -790,7 +790,7 @@ actor UsageHistory {
         }
         // A log that is gone (Claude Code's 30-day cleanup, a deleted conversation) keeps its hours in the archive. Only
         // when its folder could be listed: a folder that cannot be read (moved, a volume away) says nothing of its logs.
-        var archived = false
+        var archived = archiveOwed
         for (k, st) in files where !alive.contains(k) && listed.contains(st.provider) {
             files[k] = nil
             guard archiveURL != nil else { continue }
@@ -801,9 +801,11 @@ actor UsageHistory {
         }
         if archived, let url = archiveURL, let d = try? JSONEncoder().encode(ArchiveFile(archive)) {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? d.write(to: url, options: .atomic)
+            archiveOwed = (try? d.write(to: url, options: .atomic)) == nil
         }
     }
+    /// The archive in memory holds more than its file.
+    private var archiveOwed = false
 
     /// Every log there is: Claude's session files and their helpers' (any *.jsonl under the root), agy's transcript.jsonl
     /// per conversation. nil when the folder cannot be read.
