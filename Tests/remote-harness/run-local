@@ -26,6 +26,8 @@ done
 HOST_OVERRIDE=127.0.0.1 EXPECT_CODEX=1 DIAG_DIR=$data/diag $out/client $out/payload.json | while IFS= read -r line; do
   print -r -- "$line"
   if [[ $line == "TOUCH NOW "* ]]; then printf x >> "${line#TOUCH NOW }" && echo "run: touched"; fi
+  if [[ $line == "QUEUE NOW"* ]]; then "$bin" follow-up queue >/dev/null </dev/null; touch $out/queue-on; fi
+  if [[ $line == "QUEUE DONE"* ]]; then "$bin" follow-up steer >/dev/null </dev/null; fi
   if [[ $line == "REVOKE NOW "* ]]; then
     "$bin" devices revoke "" >/dev/null 2>&1 </dev/null && print 0 > $out/revoke-empty || print 1 > $out/revoke-empty
     "$bin" devices revoke harness >/dev/null </dev/null; touch $out/revoked
