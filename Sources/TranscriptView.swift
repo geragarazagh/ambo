@@ -1516,8 +1516,14 @@ final class TranscriptView: NSView {
         layoutSubtreeIfNeeded()
         readerScrolled(up: true)
         scroll(to: Anchor(message: i, offset: 0, fraction: 0), down: (renderer.style.size * 5).rounded())
-        // The scroll stops at the end: there the answer's beginning is in sight already.
-        let fits = isAtBottom()
+        // The scroll stops at the end: there the answer's beginning is in sight already. The lines before it count for nothing:
+        // an answer that fits without them opens whole.
+        var fits = isAtBottom()
+        if !fits {
+            scroll(to: Anchor(message: i, offset: 0, fraction: 0), down: 0)
+            fits = isAtBottom()
+            if !fits { scroll(to: Anchor(message: i, offset: 0, fraction: 0), down: (renderer.style.size * 5).rounded()) }
+        }
         if fits {
             readerScrolled(up: false)
             scrollToBottom()

@@ -209,7 +209,7 @@ import AppKit
             transcript.beginAssistant()
             transcript.appendAssistant(s)
         }
-        if let p = places[c.id] { transcript.restore(p) } else if waits, !c.busy { transcript.showAnswerStart() }
+        if waits, !c.busy { transcript.showAnswerStart() } else if let p = places[c.id] { transcript.restore(p) }
     }
 
     /// The chat shown has an answer the user has not read: as it was when the pane took the chat, since showing it reads
