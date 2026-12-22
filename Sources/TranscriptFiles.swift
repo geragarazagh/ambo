@@ -702,8 +702,11 @@ final class WebPageView: FileTileView, WKNavigationDelegate, WKUIDelegate {
     override func left() {
         web?.active = false
         // After the pass that took it out: a row laid out again is back by then.
-        DispatchQueue.main.async {
+        DispatchQueue.main.async { [weak self] in
             MainActor.assumeIsolated {
+                if let self, self.window == nil { self.web?.pauseAllMediaPlayback() }   // its sound went on in the next chat
+                // Those of a chat left are never shown again: a chat opened anew makes its own.
+                for v in Self.alive where v.window == nil && v.attachment == nil { v.drop() }
                 var off = Self.alive.filter { $0.window == nil }
                 while off.count > Self.spare { off.removeFirst().drop() }
             }
