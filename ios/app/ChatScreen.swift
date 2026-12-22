@@ -478,6 +478,7 @@ struct QuoteBar: View {
 
     var body: some View {
         SwiftUI.Text(text)
+            .accessibilityLabel("Quote: \(text)")
             .font(.subheadline)
             .foregroundStyle(.secondary)
             .lineLimit(remove == nil ? 3 : 2)
@@ -506,7 +507,6 @@ struct QuoteBar: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            .accessibilityLabel("Quote: \(text)")
             .layoutValue(key: QuotedColumn.IsQuote.self, value: true)
     }
 }

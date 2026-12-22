@@ -175,7 +175,7 @@ final class Review2Tests: XCTestCase {
         XCTAssertNotNil(underChip, "a time on the message of a file alone")
         if let t = underChip { XCTAssertLessThan(t.frame.minY - chip.frame.maxY, 30, "right under the file: \(t.frame) vs \(chip.frame)") }
 
-        let alone = app.staticTexts["A quoted line on its own, nothing typed under it"].firstMatch
+        let alone = app.staticTexts["Quote: A quoted line on its own, nothing typed under it"].firstMatch
         XCTAssertTrue(alone.waitForExistence(timeout: 10), "the message of a quote alone")
         let underQuote = nearest(alone)
         XCTAssertNotNil(underQuote, "a time on the message of a quote alone")
@@ -184,7 +184,7 @@ final class Review2Tests: XCTestCase {
             XCTAssertGreaterThanOrEqual(t.frame.minY, alone.frame.maxY - 1, "not over the quote's words")
         }
 
-        let wide = app.staticTexts["This quote is much wider than the two letters of the reply under it"].firstMatch
+        let wide = app.staticTexts["Quote: This quote is much wider than the two letters of the reply under it"].firstMatch
         let ok = app.staticTexts.matching(NSPredicate(format: "label == 'ok'")).firstMatch
         XCTAssertTrue(wide.waitForExistence(timeout: 10) && ok.exists, "the short reply under a wide quote")
         let t = nearest(ok)
