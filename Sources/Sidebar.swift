@@ -101,6 +101,8 @@ enum ChatFilter: String, CaseIterable {
     private var menuOpen = false
     private var renaming: UUID?
     private var tokens: [NSObjectProtocol] = []
+    /// The chats the words in the field were found in, kept while they stay there.
+    private var searched = ChatSearch.Memo()
     private var query: String { search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// The words being searched for, empty when the list is not filtered (the window opens a found chat at them).
     var activeQuery: String { query }
@@ -192,7 +194,9 @@ enum ChatFilter: String, CaseIterable {
         let active = Chat.sidebarOrder(Array((filter == .deleted ? Store.shared.deleted : Store.shared.chats).values))
         let q = query
         if !q.isEmpty {
-            return active.filter { $0.matches(q) }.map { .chat($0.id) }
+            let words = SearchWords(q)
+            return active.filter { searched.found(words, chat: $0.id, title: $0.title, draft: $0.draft?.text, messages: $0.messages) }
+                .map { .chat($0.id) }
         }
         if filter == .deleted { return active.isEmpty ? [] : [.note] + active.map { .chat($0.id) } }
         // Pinned chats in a section of their own on top, as Notes keeps pinned notes (a pin glyph in
@@ -769,10 +773,8 @@ final class ChatRowView: NSTableCellView {
             let a = NSMutableAttributedString(string: f.line, attributes: [.font: font, .foregroundColor: preview.textColor ?? .secondaryLabelColor])
             let bold = NSFontManager.shared.convert(font, toHaveTrait: .boldFontMask)
             let strong: NSColor = selected ? .alternateSelectedControlTextColor : .labelColor
-            var from = f.line.startIndex
-            while from < f.line.endIndex, let r = f.line.range(of: f.query, options: [.caseInsensitive, .diacriticInsensitive], range: from..<f.line.endIndex) {
+            for r in SearchWords(f.query).ranges(in: f.line) {
                 a.addAttributes([.font: bold, .foregroundColor: strong], range: NSRange(r, in: f.line))
-                from = r.upperBound
             }
             preview.attributedStringValue = a
         }

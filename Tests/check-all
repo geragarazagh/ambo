@@ -31,6 +31,7 @@ part test-build $r "warnings $w"
 
 for h in transcript composer usage diag helpers geometry asked; do
 for h in transcript composer usage diag helpers geometry answer; do
+for h in transcript composer usage diag helpers geometry search; do
   buildq run -- /usr/bin/timeout 900 Tests/$h-harness/run > $LOGS/h-$h.log 2>&1; r=$?
   part "$h harness" $r "$(grep -v '^\s*$' $LOGS/h-$h.log | tail -1 | cut -c1-90)"
 done
