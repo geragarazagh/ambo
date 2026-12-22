@@ -285,7 +285,7 @@ private enum Text {
             effortPopup.addItem(withTitle: Catalog.effortName(e))
             effortPopup.lastItem?.representedObject = e
         }
-        if let i = effortPopup.itemArray.firstIndex(where: { $0.representedObject as? String == chat.effort }) {
+        if let i = effortPopup.itemArray.firstIndex(where: { $0.representedObject as? String == Catalog.effort(chat.effort, for: m) }) {
             effortPopup.selectItem(at: i)
         }
         refreshSend()
@@ -517,7 +517,7 @@ private enum Text {
             fitText()
             refreshSend()
             onSend?(text, files, nil)
-        } else if busy, !fromReturn, Date().timeIntervalSince(sentAt) > 0.8 {
+        } else if busy, !fromReturn, abs(Date().timeIntervalSince(sentAt)) > 0.8 {
             // The second click of a double click on Send lands on the Stop it has just become.
             onStop?()
         }
