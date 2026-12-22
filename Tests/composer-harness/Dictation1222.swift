@@ -17,14 +17,13 @@ extension Harness {
         shoot("busy")
         composer.setBusy(false)
         type("Смотри")
-        d.take(["is": "recording"]); d.take(["is": "failed", "why": "busy"])
-        check("a refused second start ends nothing", buttons().contains("Done"), true)
-        d.take(["is": "cancelled"])
 
         d.front = { [composer] in composer }
         d.take(["is": "recording"])
         for i in 0..<150 { d.take(["is": "level", "level": abs(sin(Double(i) * 0.37) * sin(Double(i) * 0.06)) * 0.9]) }
         check("while speaking", buttons(), ["Cancel", "Done", "Send"])
+        d.take(["is": "failed", "why": "busy"])
+        check("a refused second start ends nothing", buttons(), ["Cancel", "Done", "Send"])
         shoot("recording")
         d.take(["is": "reading"])
         shoot("reading")
