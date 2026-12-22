@@ -76,28 +76,43 @@ import Security
 
     // MARK: what the model gets
 
-    private struct Said { let text: String, marked: String }
+    private struct Said { let text: String, marked: String, chat: UUID? }
     private var said: [Said] = []
 
     /// `text` with every dictation in it in its marked form; nil when it holds none that has marks. One the person has
     /// edited is no longer what was heard and goes as it stands.
-    func heard(_ text: String) -> String? {
-        var out = text, any = false
-        // The latest first, and each once: the same words dictated twice are two places in the text.
-        for s in said.reversed() where s.marked != s.text {
-            guard let r = out.range(of: s.text) else { continue }
-            out.replaceSubrange(r, with: s.marked)
-            any = true
+    /// Each goes with one message: kept after it, a short «Да.» marked every later message that held it, typed ones too.
+    func heard(_ text: String, in chat: UUID?) -> String? {
+        guard !text.hasPrefix("/") else { return nil }   // a command's argument is read by a program
+        var places: [(Range<String.Index>, String)] = [], used = IndexSet()
+        // The latest first, at its last place: the same words dictated twice are two places in the text.
+        for (i, s) in said.enumerated().reversed() where s.chat == chat {
+            var end = text.endIndex
+            while let r = text.range(of: s.text, options: .backwards, range: text.startIndex..<end) {
+                if Self.whole(r, in: text), !places.contains(where: { $0.0.overlaps(r) }) { places.append((r, s.marked)); used.insert(i); break }
+                end = text.index(before: r.upperBound)
+            }
         }
-        return any ? out + "\n\n" + Self.legend : nil
+        let marked = places.contains { text[$0.0] != $0.1 }
+        said = said.enumerated().filter { !used.contains($0.offset) }.map(\.element)
+        guard marked else { return nil }
+        var out = text
+        for (r, m) in places.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) { out.replaceSubrange(r, with: m) }
+        return out + "\n\n" + Self.legend
+    }
+    private static func whole(_ r: Range<String.Index>, in t: String) -> Bool {
+        func word(_ c: Character) -> Bool { c.isLetter || c.isNumber }
+        let before = r.lowerBound > t.startIndex && word(t[t.index(before: r.lowerBound)]) && word(t[r.lowerBound])
+        let after = r.upperBound < t.endIndex && word(t[r.upperBound]) && word(t[t.index(before: r.upperBound)])
+        return !before && !after
     }
     /// What the marks mean, for a model that has never seen them.
     static let legend = "(Dictated. [1:47]: went on at this second after a silence. {word}: a second speech model heard this here; {–}: it heard nothing here, so the word before may not have been said.)"
 
     /// Kept while the words may still be waiting in a draft or a queue.
-    func keep(text: String, marked: String) {
+    func keep(text: String, marked: String, chat: UUID?) {
         guard !text.isEmpty else { return }
-        said.append(Said(text: text, marked: marked))
+        said.append(Said(text: text, marked: marked, chat: chat))
         if said.count > 50 { said.removeFirst() }
     }
 
@@ -226,7 +241,7 @@ import Security
         case "reading": show(.reading)
         case "text":
             let text = d["text"] as? String ?? "", f = field, chat = self.chat, send = sendAfter
-            keep(text: text, marked: d["marked"] as? String ?? text)
+            keep(text: text, marked: d["marked"] as? String ?? text, chat: chat)
             over()
             if let f, f.dictationChat == chat {
                 // Nothing heard, Send pressed: what was typed goes.

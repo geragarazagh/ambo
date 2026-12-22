@@ -699,7 +699,7 @@ struct ComposerDraft {
         endAssistantIfOpen()
         openThinking = nil
         var m = Message(id: UUID(), role: .user, text: text, attachments: attachments, quote: quote, date: Date())
-        if auto { m.auto = true } else { m.heard = Dictation.shared.heard(text) }
+        if auto { m.auto = true } else if !elsewhere { m.heard = Dictation.shared.heard(text, in: id) }
         // A message that starts a turn records the model it went to (ModelLine); a steer joins the running turn's.
         if !busy { m.model = Catalog.canonical(c.model); m.provider = c.provider }
         let first = c.messages.isEmpty && c.title.isEmpty
