@@ -132,7 +132,7 @@ struct Chat: Codable, Identifiable, Sendable {
             let next = line.index(after: i)
             return ".!?…".contains(line[i]) && next < line.endIndex && line[next] == " "
         }) { said = String(line[...end]) }
-        if said.hasSuffix("."), !said.hasSuffix("..") { said.removeLast() }
+        if said.count > 1, said.hasSuffix("."), !said.hasSuffix("..") { said.removeLast() }
         let limit = ChatTitler.maxLength
         guard said.count > limit else { return said }
         let head = String(said.prefix(limit - 1))   // the «…» counts
