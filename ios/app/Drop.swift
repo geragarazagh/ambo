@@ -41,9 +41,10 @@ enum DropIntake {
         }
         // Text alone (a selection dragged from Safari or Notes) is text, not a file; a URL of a web page too.
         let fileTypes = types.filter { t in
-            // A name with an extension is a file's (Files): source, JSON and CSV landed in the field as words, or were refused.
+            // A name with a text file's extension is a file's (Files): source, JSON and CSV landed in the field as words, or were
+            // refused. «Notes 10.15» and «example.com» only hold a dot.
             !(t.conforms(to: .text) || t.conforms(to: .url)) || t.conforms(to: .fileURL)
-                || (t.conforms(to: .text) && !((p.suggestedName ?? "") as NSString).pathExtension.isEmpty)
+                || (t.conforms(to: .text) && UTType(filenameExtension: ((p.suggestedName ?? "") as NSString).pathExtension, conformingTo: .text).map { !$0.isDynamic } == true)
         }
         guard let t = fileTypes.first(where: { $0.conforms(to: .data) || $0.conforms(to: .package) }) ?? fileTypes.first else { return nil }
         return await copy(p, type: t, name: nil)

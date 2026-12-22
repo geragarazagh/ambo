@@ -28,15 +28,15 @@ enum SharedName {
     }
 }
 
-/// A picture the Mac's model may not read (HEIC, TIFF) as a JPEG, off the main thread and at most 4096 pixels long: decoded whole, a
-/// 48-megapixel photo took more memory than iOS gives a Share sheet.
+/// A picture the Mac's model may not read (HEIC, TIFF) as a JPEG, off the main thread. `most`: pixels on its longer side; decoded
+/// whole, a 48-megapixel photo took more memory than iOS gives a Share sheet. The app itself has room and takes it whole.
 enum JPEGCopy {
-    static let most = 4096
-    static func write(_ source: URL, to jpg: URL) async -> Bool {
+    static func write(_ source: URL, to jpg: URL, most: Int? = nil) async -> Bool {
         await Task.detached(priority: .userInitiated) {
+            var how: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true]
+            if let most { how[kCGImageSourceThumbnailMaxPixelSize] = most }
             guard let src = CGImageSourceCreateWithURL(source as CFURL, [kCGImageSourceShouldCache: false] as CFDictionary),
-                  let image = CGImageSourceCreateThumbnailAtIndex(src, 0, [kCGImageSourceCreateThumbnailFromImageAlways: true,
-                      kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceThumbnailMaxPixelSize: most] as CFDictionary),
+                  let image = CGImageSourceCreateThumbnailAtIndex(src, 0, how as CFDictionary),
                   let dest = CGImageDestinationCreateWithURL(jpg as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return false }
             CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)
             return CGImageDestinationFinalize(dest)

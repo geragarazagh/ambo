@@ -246,7 +246,7 @@ enum ShareLoader {
                 if FileManager.default.fileExists(atPath: jpg.path) {
                     jpg = folder.appendingPathComponent(UUID().uuidString.prefix(4) + " " + jpg.lastPathComponent)
                 }
-                if await JPEGCopy.write(u, to: jpg) {
+                if await JPEGCopy.write(u, to: jpg, most: 4096) {
                     try? FileManager.default.removeItem(at: u)
                     return .file(jpg)
                 }
