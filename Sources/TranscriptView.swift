@@ -1579,7 +1579,7 @@ final class TranscriptView: NSView {
         if let message, let i = messages.firstIndex(where: { $0.id == message }) { return place(i) }
         // Only a message that holds them all: a chat found by its title opens at its end, not at some «the».
         return messages.indices.reversed().lazy.compactMap { i in
-            starts.indices.contains(i) && starts[i] < contentEnd && (piece(at: starts[i]).map { words.missing(from: s.substring(with: $0)).isEmpty } ?? false)
+            self.starts.indices.contains(i) && self.starts[i] < self.contentEnd && (self.piece(at: self.starts[i]).map { words.missing(from: s.substring(with: $0)).isEmpty } ?? false)
                 ? place(i) : nil
         }.first
     }
