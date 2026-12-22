@@ -157,6 +157,8 @@ enum EngineEnvironment {
         env["USER"] = user
         env["LOGNAME"] = user
         env["SHELL"] = shell
+        // Terminal sets a locale itself, so few profiles do: without one Ruby and `pod install` fail on any letter not ASCII.
+        if ["LANG", "LC_ALL", "LC_CTYPE"].allSatisfy({ (env[$0] ?? "").isEmpty }) { env["LC_CTYPE"] = "UTF-8" }
         return (env, own != nil)
     }
 
