@@ -918,6 +918,7 @@ final class AmboModel {
         guard let c = current, reached() else { return }
         var f = Frame(.stop)
         f.chat = c.id
+        f.req = UUID()   // said again after a reconnect it is the same press, not a second one, which ends the helpers too
         act(f)
     }
 
