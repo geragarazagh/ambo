@@ -80,7 +80,9 @@ import AppKit
         attempted[p] = now
         Task.detached(priority: .utility) { [weak self] in
             // agy treats its working folder as a workspace; /tmp needs none, and Claude Code finds no project settings there.
-            let out = OneShot.run(cmd.path, cmd.args, stdin: cmd.stdin, environment: p == .claude ? EngineEnvironment.claude : EngineEnvironment.base, cwd: "/tmp", timeout: 30)
+            let out = OneShot.run(cmd.path, cmd.args, stdin: cmd.stdin, environment: p == .claude ? EngineEnvironment.claude : EngineEnvironment.base,
+                                  // Not /tmp for Claude Code: it takes a project's settings from the folder, hooks too, and /tmp is every account's.
+                                  cwd: p == .claude ? NSTemporaryDirectory() : "/tmp", timeout: 30)
             let list = out.flatMap { $0.status == 0 ? (p == .claude ? ModelParse.claude($0.stdout) : ModelParse.antigravity($0.stdout)) : nil }
             await MainActor.run {
                 guard let self else { return }
