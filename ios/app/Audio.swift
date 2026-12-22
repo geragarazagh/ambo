@@ -126,8 +126,9 @@ final class PhoneAudio {
     }
 
     private func finished() {
-        let ended = key
+        let ended = key, next = asked
         pause()
+        asked = next   // pressed and still on its way from the Mac
         stop()
         if let ended { positions[ended] = 0 }
     }
