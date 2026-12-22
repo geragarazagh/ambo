@@ -57,11 +57,8 @@ struct Composer: View {
                 SwiftUI.Text(model.phase == .connecting && !model.unreached ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary).modifier(OnGlass())
             }
             // What has not reached the model yet: queued on the Mac behind the running reply, and what the Mac does not have.
-            ForEach(Array(queued.enumerated()), id: \.offset) { i, t in
-                let ids = model.current?.queuedIds ?? [], files = model.current?.queuedFiles ?? []
-                let id = ids.indices.contains(i) ? ids[i] : nil, edit = files.indices.contains(i) && files[i] == 0
-                PendingRow(symbol: "text.line.first.and.arrowtriangle.forward", text: t, note: "Queued",
-                           action: id == nil || !live ? nil : edit ? Text.takeBack : Text.remove) { if let id { model.unqueue(id, edit: edit) } }
+            ForEach(Array(queued.enumerated()), id: \.offset) { _, t in
+                PendingRow(symbol: "text.line.first.and.arrowtriangle.forward", text: t, note: "Queued")
             }
             ForEach(waiting) { o in
                 let files = o.draft.attachments.count

@@ -306,8 +306,6 @@ struct Frame: Codable, Sendable, Equatable {
         case send        // chat, text, quote, uploads → sent (the chat's frames follow when it is the open one)
         case new         // model, effort, text, uploads → created, sent (the phone then opens it)
         case stop        // chat
-        case unqueue     // chat, req (a message waiting in the queue): taken off → the same back with its text, for the phone's field;
-                         // without a text when it has gone to the agent meanwhile. Asked again, it answers again
         case upload      // upload (id), name, size; the next binary frame is the file → uploaded | error (upload)
         case rename      // chat, title → chats (and chat for the open one)
         case pin         // chat, on
@@ -390,8 +388,6 @@ struct Frame: Codable, Sendable, Equatable {
     var keepNote: String?    // the line over Recently Deleted: how long it keeps a chat
     // added within version 2; a phone that does not know them ignores them
     var queued: [String]?    // chat: the user's messages waiting for the running reply to end (Follow-up behavior: Queue)
-    var queuedIds: [UUID]?   // chat: their ids, for `unqueue` (absent from an older Mac)
-    var queuedFiles: [Int]?  // chat: how many files each has; the phone has only their names, so such a one is removed, not edited
     var runs: [RemoteRun]?   // chat: the model's work, run by run
     var req: UUID?           // fetch, file, error: which request
     var path: String?        // fetch, file

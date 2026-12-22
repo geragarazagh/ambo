@@ -95,8 +95,6 @@ struct OpenChat: Equatable {
     var tasks = 0
     /// His messages that wait on the Mac for the running reply to end (Follow-up behavior: Queue).
     var queued: [String] = []
-    var queuedIds: [UUID] = []
-    var queuedFiles: [Int] = []
 }
 
 enum Route: Hashable, Codable {
@@ -468,7 +466,6 @@ final class AmboModel {
                 if heldUnread == c.id { mark(c.id, unread: true) }
             }
             repeatActions()
-            for (id, chat) in unqueued { askOff(id, chat) }
             // One that waits for a message no longer on its way would wait for ever.
             for i in outgoing.indices { if let a = outgoing[i].follows, !outgoing.contains(where: { $0.id == a }) { outgoing[i].follows = nil } }
             if !searchQuery.isEmpty { sendSearch(searchQuery) }
@@ -571,8 +568,6 @@ final class AmboModel {
             c.restartable = f.restartable ?? false
             c.tasks = f.tasks ?? 0
             c.queued = f.queued ?? []
-            c.queuedIds = f.queuedIds ?? []
-            c.queuedFiles = f.queuedFiles ?? []
             c.commands = f.commands ?? []
             c.loaded = true
             current = c
@@ -634,10 +629,6 @@ final class AmboModel {
             }
             if f.req == nil, let id = f.chat, id == current?.id, chat(id) == nil { chatGone(id, f.text); return }
             if f.upload == nil { show(f.text ?? "") }
-        case .unqueue:
-            // Off the Mac's queue: its words are in the field again. With files it was removed whole.
-            guard let id = f.chat, let q = f.req, unqueued.removeValue(forKey: q) != nil, let t = f.text, !t.isEmpty else { return }
-            putBack(Draft(text: t), into: .chat(id))
         case .sent:
             if let r = f.req { arrived(r) }
         case .copied:
@@ -935,21 +926,6 @@ final class AmboModel {
         f.on = showsDeleted ? true : nil
         session.send(f)
     }
-
-    /// Takes a message off the Mac's queue; `edit`: its words come back into the field with the Mac's answer.
-    func unqueue(_ id: UUID, edit: Bool) {
-        guard let c = current, reached() else { return }
-        if edit { unqueued[id] = c.id }
-        askOff(id, c.id)
-    }
-    private func askOff(_ id: UUID, _ chat: UUID) {
-        var f = Frame(.unqueue)
-        f.chat = chat
-        f.req = id
-        session.send(f)
-    }
-    /// Asked for and not answered yet, with their chats: asked again on the next link, or the words were lost with the old one.
-    @ObservationIgnored private var unqueued: [UUID: UUID] = [:]
 
     func stop() {
         guard let c = current, reached() else { return }

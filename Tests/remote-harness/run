@@ -34,8 +34,6 @@ HOST_OVERRIDE=$ip $out/client $out/payload.json $bigid | while IFS= read -r line
     vm $machine sh "printf x >> '${line#TOUCH NOW }' && echo touched" </dev/null | sed 's/^/run: /'
   fi
   if [[ $line == "AGENT NOW"* ]]; then vm $machine sh "export $envs; echo brief | $bin new -" </dev/null > $out/agent-id.tmp 2>/dev/null; mv $out/agent-id.tmp $out/agent-id; fi
-  if [[ $line == "QUEUE NOW"* ]]; then vm $machine sh "export $envs; $bin follow-up queue" >/dev/null </dev/null; touch $out/queue-on; fi
-  if [[ $line == "QUEUE DONE"* ]]; then vm $machine sh "export $envs; $bin follow-up steer" >/dev/null </dev/null; fi
   if [[ $line == "REVOKE NOW "* ]]; then
     vm $machine sh "export $envs; $bin devices revoke ''" >/dev/null 2>&1 </dev/null && print 0 > $out/revoke-empty || print 1 > $out/revoke-empty
     vm $machine sh "export $envs; $bin devices revoke harness" >/dev/null </dev/null

@@ -789,40 +789,6 @@ let start = Task {
     _ = await follow(sh, chat: chat)
     sh.close()
 
-    // 9e. A message waiting in the Mac's queue, taken off from the phone; asked again (its link died before the answer) the words come again.
-    print("QUEUE NOW"); fflush(stdout)
-    let queueFlag = payloadURL.deletingLastPathComponent().appendingPathComponent("queue-on")
-    for _ in 0..<100 where !FileManager.default.fileExists(atPath: queueFlag.path) { try? await Task.sleep(for: .milliseconds(200)) }
-    let qc = Client(host: host, port: payload.port, pin: payload.pin)
-    _ = await qc.connect(); hello(qc, token)
-    _ = await qc.next { $0.t == .welcome }
-    var qo = Frame(.open); qo.chat = chat; qc.send(qo)
-    _ = await qc.next { $0.t == .chat && $0.chat == chat }
-    var q1 = Frame(.send); q1.chat = chat; q1.text = "Runs first"; q1.req = UUID(); qc.send(q1)
-    _ = await qc.next { $0.chat == chat && $0.busy == true }
-    var q2 = Frame(.send); q2.chat = chat; q2.text = "Waits behind"; q2.req = UUID(); qc.send(q2)
-    let held = await qc.next { $0.t == .chat && $0.chat == chat && $0.queued?.contains("Waits behind") == true }
-    check(held?.queuedIds?.count == 1 && held?.queuedFiles == [0], "queue: a waiting message comes with its id", "\(String(describing: held?.queuedIds))")
-    if let id = held?.queuedIds?.first {
-        var u = Frame(.unqueue); u.chat = chat; u.req = id
-        qc.send(u)
-        check(await qc.next { $0.t == .unqueue && $0.req == id }?.text == "Waits behind", "queue: taken off, its words come back")
-        qc.close()
-        let qd = Client(host: host, port: payload.port, pin: payload.pin)
-        _ = await qd.connect(); hello(qd, token)
-        _ = await qd.next { $0.t == .welcome }
-        qd.send(u)
-        check(await qd.next { $0.t == .unqueue && $0.req == id }?.text == "Waits behind", "queue: asked again on another link, they come again")
-        var never = Frame(.unqueue); never.chat = chat; never.req = UUID(); qd.send(never)
-        let none = await qd.next { $0.t == .unqueue && $0.req == never.req }
-        check(none != nil && none?.text == nil, "queue: one that is not there is answered without words")
-        // One press of Stop said twice is one press.
-        var st = Frame(.stop); st.chat = chat; st.req = UUID(); qd.send(st); qd.send(st)
-        check(await qd.next(timeout: 2) { $0.t == .error } == nil, "a Stop said twice is heard once")
-        qd.close()
-    }
-    print("QUEUE DONE"); fflush(stdout)
-
     // 10. Revoked. First an empty selector, which took the only device (the run script tries it and writes its exit code).
     print("REVOKE NOW \(token.prefix(8))"); fflush(stdout)
     let flag = payloadURL.deletingLastPathComponent().appendingPathComponent("revoked")
