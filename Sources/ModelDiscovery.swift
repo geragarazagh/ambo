@@ -104,6 +104,13 @@ import AppKit
         let before = Catalog.models(of: p)
         guard ModelList.shared.set(p, list) else { return }
         var prefs = Catalog.prefs
+        // «Add as New» and «Add Unchecked» leave the person on the older version, and so new chats too: their row's name now
+        // means the newer one, and unchecked, it left them on the first model of the picker.
+        let last = Catalog.canonical(UserDefaults.standard.string(forKey: "lastModel") ?? Catalog.defaultModel)
+        if prefs.rule != .replace, let was = before.first(where: { $0.id == last && $0.latest }), let old = was.resolved ?? was.wire,
+           let now = list.first(where: { $0.id == last && $0.latest }), now.resolved != old, let kept = list.first(where: { $0.id == old || $0.wire == old }) {
+            UserDefaults.standard.set(kept.id, forKey: "lastModel")
+        }
         let (absorbed, fresh) = Catalog.lineup.absorbing(old: before, new: list, rule: prefs.rule)
         if absorbed != Catalog.lineup { Catalog.lineup = absorbed }
         if !fresh.isEmpty {
