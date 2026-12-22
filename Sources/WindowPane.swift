@@ -141,7 +141,13 @@ import AppKit
 
     /// A dictation's words for a chat that is no longer in front (Dictation.deliver).
     static func dictated(in chat: UUID, _ text: String, send: Bool) {
-        guard Store.shared.chat(chat) != nil else { return }
+        // A new chat with nothing in it is let go when it is left, or it was deleted: the words are not.
+        guard Store.shared.chat(chat) != nil else {
+            guard !text.isEmpty else { return }
+            let last = Catalog.lastUsed
+            Store.shared.setDraft(Store.shared.newDraft(model: last.model, effort: last.effort).id, ChatDraft(text: text, attachments: []))
+            return
+        }
         let c = Chats.shared.controller(chat)
         var d = c.draft
         if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
