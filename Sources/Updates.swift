@@ -387,6 +387,7 @@ extension Updates: NSMenuItemValidation {
             MainActor.assumeIsolated {
                 guard self.waiting, self.working() == 0 else { return }
                 self.expected = true
+                Self.notice?()
                 self.fire()
             }
         }
@@ -423,15 +424,22 @@ extension Updates: NSMenuItemValidation {
         a.messageText = sentence(chats: chats)
         a.addButton(withTitle: "OK")
         a.addButton(withTitle: "Install Now")
+        // AppKit refuses a quit while a sheet or an alert stands, and this one stood in the way of the very quit it announces.
+        a.window.preventsApplicationTerminationWhenModal = false
         return a
     }
+
+    /// Takes the notice off the screen: what it waited for has come.
+    private static var notice: (() -> Void)?
 
     static func showWaiting(_ chats: Int) {
         let a = waitingAlert(chats)
         let done: (NSApplication.ModalResponse) -> Void = { r in
+            notice = nil
             if r == .alertSecondButtonReturn { InstallGate.shared.installNow() }
         }
         if let w = NSApp.keyWindow ?? NSApp.mainWindow, w.attachedSheet == nil, w.isVisible {
+            notice = { [weak w] in w?.endSheet(a.window, returnCode: .alertFirstButtonReturn) }
             a.beginSheetModal(for: w, completionHandler: done)
         } else {
             // Not in the main queue's own block: the queue, and every chat with it, would stand still until OK.
