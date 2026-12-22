@@ -21,6 +21,7 @@ struct Composer: View {
         static let stop = "Stop"
         static let remove = "Remove"
         static let notConnected = "Not Connected"
+        static let connecting = "Connecting…"
         static let takeBack = "Edit"
         static let unreadable = "Some items could not be read."
     }
@@ -52,7 +53,7 @@ struct Composer: View {
                 SwiftUI.Text(n).font(.footnote).foregroundStyle(.secondary).lineLimit(2)
                     .accessibilityIdentifier("notice")
             } else if !live {
-                SwiftUI.Text(Text.notConnected).font(.footnote).foregroundStyle(.secondary)
+                SwiftUI.Text(model.phase == .connecting ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary)
             }
             // What has not reached the model yet: queued on the Mac behind the running reply, and what the Mac does not have.
             ForEach(Array(queued.enumerated()), id: \.offset) { _, t in
