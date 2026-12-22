@@ -63,7 +63,8 @@ enum SaveFolder {
                 replace(target, with: path)
             }
         }
-        if let w = NSApp.keyWindow ?? NSApp.mainWindow { panel.beginSheetModal(for: w, completionHandler: done) } else { panel.begin(completionHandler: done) }
+        // Not on Quick Look's panel, which is key while a file is looked at.
+        if let w = [NSApp.keyWindow, NSApp.mainWindow].compactMap({ $0 }).first(where: { !($0 is NSPanel) }) { panel.beginSheetModal(for: w, completionHandler: done) } else { panel.begin(completionHandler: done) }
     }
 
     /// The panel has already asked about a name that is taken. The copy is made beside the target first, so a copy that
