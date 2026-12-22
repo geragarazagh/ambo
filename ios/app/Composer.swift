@@ -339,6 +339,7 @@ struct AttachmentChip: View {
                     .background(Circle().fill(Color(.systemBackground)).padding(2))
                     .buttonStyle(.plain)
                     .modifier(SmallTap())
+                    .accessibilityLabel("\(Text.remove) \(attachment.name)")
                     .offset(x: 4, y: -4)
             }
         }
