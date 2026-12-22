@@ -160,7 +160,7 @@ private struct StepView: View {
                     if !step.detail.isEmpty {
                         Text(step.detail)
                             .font(.caption.monospaced())
-                            .foregroundStyle(.tertiary)
+                            .foregroundStyle(.secondary)
                     }
                     if step.failed {
                         Text("failed").font(.footnote).foregroundStyle(.secondary).layoutPriority(1)

@@ -79,7 +79,7 @@ struct AgentRow: View {
                 if !kind.isEmpty {
                     SwiftUI.Text(kind)
                         .font(.footnote)
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(.secondary)
                         .lineLimit(1)
                 }
             }
