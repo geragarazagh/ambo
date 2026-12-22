@@ -451,6 +451,9 @@ enum ImageInfo {
     }
 
     static func pointSize(ofImageAt path: String) -> CGSize? {
+        // Only in iCloud: its header would come with the whole download, waited for on the main thread (ShownFile shows its name).
+        var st = stat()
+        guard stat(path, &st) == 0, st.st_flags & UInt32(SF_DATALESS) == 0 else { return nil }
         guard isRegularFile(path), let source = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
               let props = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
               let pw = props[kCGImagePropertyPixelWidth] as? CGFloat,

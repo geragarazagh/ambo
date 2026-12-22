@@ -38,6 +38,9 @@ struct ShownFile: Equatable {
         guard stat(path, &st) == 0 else { return nil }
         let folder = st.st_mode & S_IFMT == S_IFDIR
         guard folder || st.st_mode & S_IFMT == S_IFREG else { return nil }
+        // Only in iCloud: reading its first bytes waits for the whole download, on the main thread. Shown by its name; a click
+        // (Quick Look) fetches it, and it is looked at again at the next opening.
+        if !folder, st.st_flags & UInt32(SF_DATALESS) != 0 { return ShownFile(kind: .other) }
         let key = "\(stamp)|\(path)"
         if let k = known[key] { return k }
         guard let found = look(path, kind(byName: path), folder: folder) else {
@@ -115,7 +118,8 @@ struct ShownFile: Equatable {
         let a = Answer()
         Task.detached(priority: .userInitiated) {
             defer { a.done.signal() }
-            let asset = AVURLAsset(url: url)
+            // A film may name others' files and addresses to play from: none of them is asked.
+            let asset = AVURLAsset(url: url, options: [AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue])
             guard let tracks = try? await asset.load(.tracks), !tracks.isEmpty else { return }
             guard let v = tracks.first(where: { $0.mediaType == .video }) else {
                 if tracks.contains(where: { $0.mediaType == .audio }) { a.value = .soundOnly }

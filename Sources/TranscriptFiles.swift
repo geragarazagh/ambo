@@ -577,7 +577,8 @@ final class FilmView: FileTileView, @preconcurrency AVPlayerViewDelegate {
         v.videoGravity = .resizeAspect
         v.tile = self
         v.delegate = self
-        let p = AVPlayer(url: URL(fileURLWithPath: a.path))
+        let p = AVPlayer(playerItem: AVPlayerItem(asset: AVURLAsset(url: URL(fileURLWithPath: a.path),
+                                                                    options: [AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue])))
         if TestBuild.on { p.volume = 0 }
         if place != .zero { p.seek(to: place, toleranceBefore: .zero, toleranceAfter: .zero) }
         v.player = p
