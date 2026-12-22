@@ -1099,13 +1099,18 @@ final class AmboModel {
     /// What the Share extension left for the app: not sent, its files and text land in that chat's field, and the chat opens;
     /// sent out with no answer, it goes on as any message the Mac has not confirmed, under the same id.
     private func takeShared() {
-        for item in ShareInbox.take() {
+        let waiting = ShareInbox.waiting()
+        for (_, item) in waiting {
             var files: [Attachment] = []
             for f in item.files {
                 let slot = Self.outboxSlot().appendingPathComponent(f.lastPathComponent)
                 if (try? FileManager.default.moveItem(at: f, to: slot)) != nil { files.append(Attachment(url: slot)) }
+                // Not moved (a full disk): it is sent from where it lies.
+                else if FileManager.default.fileExists(atPath: f.path) { files.append(Attachment(url: f)) }
             }
-            if let slot = item.files.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: slot) }
+            if let slot = item.files.first?.deletingLastPathComponent(), !files.contains(where: { $0.url.deletingLastPathComponent().path == slot.path }) {
+                try? FileManager.default.removeItem(at: slot)
+            }
             let here = item.mac == nil || item.mac == macPin
             if item.transmitted == true, let req = item.req {
                 guard !outgoing.contains(where: { $0.id == req }) else { continue }
@@ -1124,8 +1129,11 @@ final class AmboModel {
             drafts[route] = d
             selection = route
         }
-        // Now, not in half a second: the share's own copy is gone.
+        // Now, not in half a second: the share's own record goes after it.
         Outbox.save(drafts: drafts, outgoing: outgoing)
+        for (record, _) in waiting { try? FileManager.default.removeItem(at: record) }
+        let held = drafts.values.flatMap(\.attachments) + outgoing.flatMap(\.draft.attachments)
+        ShareInbox.sweep(except: Set(held.map { $0.url.deletingLastPathComponent().lastPathComponent }))
         pump()
     }
 
