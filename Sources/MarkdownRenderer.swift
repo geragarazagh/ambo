@@ -835,7 +835,7 @@ final class MarkdownRenderer {
         case .table:
             let model = TableModel(header: alignedRow(p.tableHeader, p.tableAlignments),
                                    rows: p.tableRows.map { alignedRow($0, p.tableAlignments) })
-            let table = reused(key, as: TableAttachment.self) { TableAttachment(model: model, bodySize: style.size) }
+            let table = reused(key, as: TableAttachment.self) { TableAttachment(model: model, bodySize: style.size, context: context) }
             table.update(model: model)
             result = attachmentParagraph(table, indent: x, spacingBefore: space, copy: table)
             prev = .block
@@ -964,6 +964,10 @@ final class MarkdownRenderer {
             para.alignment = column < alignments.count ? alignments[column] : .natural
             para.lineHeightMultiple = 1.08
             cell.addAttribute(.paragraphStyle, value: para, range: NSRange(location: 0, length: cell.length))
+            // Drawn, not in a text view that colours its links itself (TranscriptView.linkTextAttributes).
+            cell.enumerateAttribute(.link, in: NSRange(location: 0, length: cell.length)) { v, r, _ in
+                if v != nil { cell.addAttribute(.foregroundColor, value: NSColor.controlAccentColor, range: r) }
+            }
         }
         return cells
     }

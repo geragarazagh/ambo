@@ -8,6 +8,7 @@ private enum Text {
     static let copied = "Copied"
     static let copyResponse = "Copy"
     static let share = "Share"
+    static let copyLink = "Copy Link"
 }
 
 // Everything in the transcript that is not text (code block header, image, table, file chips, the response copy
@@ -843,7 +844,10 @@ final class TableAttachment: TranscriptAttachment, CopyTextProviding {
     let padH: CGFloat
     let padV: CGFloat
 
-    @MainActor init(model: TableModel, bodySize: CGFloat) {
+    @MainActor private(set) weak var context: TranscriptContext?
+
+    @MainActor init(model: TableModel, bodySize: CGFloat, context: TranscriptContext?) {
+        self.context = context
         self.model = model
         padH = round(bodySize * 0.6)
         padV = round(bodySize * 0.4)
@@ -914,6 +918,7 @@ private final class TableContainerView: NSScrollView {
         grid.layoutInfo = l
         grid.frame = CGRect(x: 0, y: 0, width: max(l.width, bounds.width), height: l.height)
         grid.needsDisplay = true
+        grid.changed()
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -925,8 +930,19 @@ private final class TableContainerView: NSScrollView {
     }
 }
 
+/// A drawn part of a view that VoiceOver finds and presses as a control of its own.
 @MainActor
-private final class TableGridView: NSView {
+final class PressElement: NSAccessibilityElement {
+    var press: (() -> Void)?
+    /// Asked on the main thread, as every accessibility call of a view is.
+    nonisolated override func accessibilityPerformPress() -> Bool {
+        let box = MainThreadBox(value: self)
+        return MainActor.assumeIsolated { box.value.press?(); return box.value.press != nil }
+    }
+}
+
+@MainActor
+final class TableGridView: NSView {
     weak var attachment: TableAttachment?
     var layoutInfo: TableLayout?
 
@@ -934,6 +950,111 @@ private final class TableGridView: NSView {
 
     override func resetCursorRects() {
         addCursorRect(bounds, cursor: .arrow)
+        for l in links() { addCursorRect(l.rect, cursor: .pointingHand) }
+    }
+
+    // MARK: links and VoiceOver. The cells are drawn, not views, so where a link stands is asked of a layout like the drawing's.
+
+    /// Every cell's text and the rectangle it is drawn in, the header's row first.
+    private func cells() -> [(row: Int, column: Int, text: NSAttributedString, rect: NSRect)] {
+        guard let attachment, let l = layoutInfo else { return [] }
+        var out: [(Int, Int, NSAttributedString, NSRect)] = [], y: CGFloat = 0
+        for (r, row) in ([attachment.model.header] + attachment.model.rows).enumerated() where r < l.rowHeights.count {
+            var x: CGFloat = 0
+            for c in 0..<l.columnWidths.count {
+                let w = l.columnWidths[c], inset = l.insets(c)
+                if c < row.count {
+                    out.append((r, c, row[c], NSRect(x: x + inset.left, y: y + attachment.padV, width: w - inset.left - inset.right,
+                                                     height: l.rowHeights[r] - 2 * attachment.padV)))
+                }
+                x += w
+            }
+            y += l.rowHeights[r]
+        }
+        return out
+    }
+
+    /// Where each link of the table stands (one that breaks over two lines: a rectangle a line).
+    private func links() -> [(rect: NSRect, link: Any)] {
+        var out: [(NSRect, Any)] = []
+        for cell in cells() where cell.text.length > 0 {
+            let all = NSRange(location: 0, length: cell.text.length)
+            var found: [(NSRange, Any)] = []
+            cell.text.enumerateAttribute(.link, in: all) { v, r, _ in if let v { found.append((r, v)) } }
+            guard !found.isEmpty else { continue }
+            let storage = NSTextStorage(attributedString: cell.text), manager = NSLayoutManager()
+            let container = NSTextContainer(size: NSSize(width: cell.rect.width, height: .greatestFiniteMagnitude))
+            container.lineFragmentPadding = 0
+            manager.addTextContainer(container)
+            storage.addLayoutManager(manager)
+            for (r, link) in found {
+                let glyphs = manager.glyphRange(forCharacterRange: r, actualCharacterRange: nil)
+                manager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container) { rect, _ in
+                    out.append((rect.offsetBy(dx: cell.rect.minX, dy: cell.rect.minY), link))
+                }
+            }
+        }
+        return out
+    }
+
+    func link(at point: NSPoint) -> Any? { links().first { $0.rect.contains(point) }?.link }
+    private func address(_ link: Any) -> String { (link as? URL)?.absoluteString ?? link as? String ?? "" }
+
+    private var pressed: Any?
+    override func mouseDown(with event: NSEvent) {
+        pressed = link(at: convert(event.locationInWindow, from: nil))
+        if pressed == nil { super.mouseDown(with: event) }
+    }
+    override func mouseUp(with event: NSEvent) {
+        guard let was = pressed else { super.mouseUp(with: event); return }
+        pressed = nil
+        guard let now = link(at: convert(event.locationInWindow, from: nil)), address(now) == address(was) else { return }
+        attachment?.context?.view?.openLink(now, at: 0)
+    }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        guard let link = link(at: convert(event.locationInWindow, from: nil)) else { return super.menu(for: event) }
+        let menu = NSMenu()
+        let item = NSMenuItem(title: Text.copyLink, action: #selector(copyLink(_:)), keyEquivalent: "")
+        item.target = self
+        item.representedObject = address(link)
+        menu.addItem(item)
+        return menu
+    }
+    @objc private func copyLink(_ sender: NSMenuItem) {
+        if let s = sender.representedObject as? String { attachment?.context?.copyToPasteboard(s) }
+    }
+
+    /// The table or its place changed: the links' addresses under the pointer again.
+    func changed() {
+        removeAllToolTips()
+        for l in links() { addToolTip(l.rect, owner: address(l.link) as NSString, userData: nil) }
+        spoken = nil
+        window?.invalidateCursorRects(for: self)
+    }
+
+    /// Each cell is read with its column's heading, a cell with a link opens it at a press.
+    private var spoken: [NSAccessibilityElement]?
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? {
+        if let spoken { return spoken }
+        let heads = attachment?.model.header.map(\.string) ?? []
+        let made = cells().filter { !$0.text.string.isEmpty }.map { cell -> NSAccessibilityElement in
+            let e = PressElement()
+            let link = links().first { cell.rect.insetBy(dx: -1, dy: -1).contains($0.rect.origin) }?.link
+            e.setAccessibilityRole(link == nil ? .staticText : .link)
+            let head = cell.row > 0 && heads.indices.contains(cell.column) ? heads[cell.column] : ""
+            let words = head.isEmpty ? cell.text.string : head + ": " + cell.text.string
+            e.setAccessibilityLabel(words)
+            if link == nil { e.setAccessibilityValue(words) }
+            e.setAccessibilityParent(self)
+            // Flipped here, not in the space the system reads the frame in.
+            e.setAccessibilityFrameInParentSpace(NSRect(x: cell.rect.minX, y: bounds.height - cell.rect.maxY, width: cell.rect.width, height: cell.rect.height))
+            if let link { e.press = { [weak self] in self?.attachment?.context?.view?.openLink(link, at: 0) } }
+            return e
+        }
+        spoken = made
+        return made
     }
 
     override func draw(_ dirtyRect: NSRect) {

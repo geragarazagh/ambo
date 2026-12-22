@@ -1491,7 +1491,7 @@ final class TranscriptView: NSView {
     }
 
     /// `index`: where the clicked link stands in the text.
-    fileprivate func openLink(_ link: Any, at index: Int) {
+    func openLink(_ link: Any, at index: Int) {
         let url: URL? = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
         guard let url else { return }
         if url.absoluteString.hasPrefix(Self.statusActionPrefix) {
@@ -1746,6 +1746,7 @@ final class TranscriptTextView: NSTextView {
     /// every move, over the controls' own cursor rectangles too, so Copy and Share looked like places to type.
     private func overControl(_ event: NSEvent) -> Bool {
         guard let superview, let hit = hitTest(superview.convert(event.locationInWindow, from: nil)), hit !== self else { return false }
+        if let table = hit as? TableGridView, table.link(at: table.convert(event.locationInWindow, from: nil)) != nil { NSCursor.pointingHand.set(); return true }
         if !(hit is NSText) { NSCursor.arrow.set() }   // a text file shown in the answer keeps its own
         return true
     }
