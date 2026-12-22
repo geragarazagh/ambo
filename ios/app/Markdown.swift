@@ -56,6 +56,17 @@ enum MarkdownSegments {
                 }
                 continue
             }
+            // «1. ```bash»: the number stands as a line of its own, the block under it, as on the Mac.
+            if let m = line.prefixMatch(of: /( *(?:[-*+]|\d{1,9}[.)]) +)[`~]{3}/), let f = opens(line[m.1.endIndex...], inList: true) {
+                flushTable()
+                prose.append(m.1)
+                flushProse()
+                indent = m.1.count
+                inList = true
+                fence = f
+                code = []
+                continue
+            }
             // Inside a list a fence stands indented by its item; at the top level four spaces make plain code of it.
             if let f = opens(line, inList: inList) {
                 indent = line.prefix { $0 == " " }.count
