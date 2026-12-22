@@ -915,7 +915,11 @@ private final class TableContainerView: NSScrollView {
 
     required init?(coder: NSCoder) { fatalError("TableContainerView is never archived") }
 
+    /// The width the links were last looked for at; -1: not since the table changed.
+    private var linkedWidth: CGFloat = -1
+
     func modelChanged() {
+        linkedWidth = -1
         needsLayout = true
         grid.needsDisplay = true
     }
@@ -933,7 +937,7 @@ private final class TableContainerView: NSScrollView {
         grid.layoutInfo = l
         grid.frame = CGRect(x: 0, y: 0, width: max(l.width, bounds.width), height: l.height)
         grid.needsDisplay = true
-        grid.changed()
+        if linkedWidth != bounds.width { linkedWidth = bounds.width; grid.changed() }
     }
 
     override func scrollWheel(with event: NSEvent) {
@@ -991,6 +995,14 @@ final class TableGridView: NSView {
 
     /// Where each link of the table stands (one that breaks over two lines: a rectangle a line).
     private func links() -> [(rect: NSRect, link: Any)] {
+        if let found { return found }
+        let made = findLinks()
+        found = made
+        return made
+    }
+    /// Kept until the table changes: asked for at every move of the pointer.
+    private var found: [(rect: NSRect, link: Any)]?
+    private func findLinks() -> [(rect: NSRect, link: Any)] {
         var out: [(NSRect, Any)] = []
         for cell in cells() where cell.text.length > 0 {
             let all = NSRange(location: 0, length: cell.text.length)
@@ -1042,6 +1054,7 @@ final class TableGridView: NSView {
 
     /// The table or its place changed: the links' addresses under the pointer again.
     func changed() {
+        found = nil
         removeAllToolTips()
         for l in links() { addToolTip(l.rect, owner: address(l.link) as NSString, userData: nil) }
         spoken = nil
