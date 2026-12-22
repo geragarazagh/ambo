@@ -72,7 +72,7 @@ sleep 1
 # (renamed, pinned) stayed in the copy's folder, so a run's result hung on the runs before it (2026-12-15: 33
 # of 37 tests failed on one main after a day of runs; 2026-12-11: shot runs broke two tests). The seeded chats are made
 # again below. A row's place in the list is no longer the tests' concern (uitests/ChatRows.swift).
-vm $machine sh "rm -rf $rt/chats; mkdir -p $rt/chats" </dev/null
+vm $machine sh "rm -rf $rt/chats $rt/remote/devices.json; mkdir -p $rt/chats" </dev/null
 # This Mac's port taken by another run's copy (a session beside this one): the copy would never listen and every
 # `devices pair` would answer «starting to listen» (2026-12-13, two sessions on 47671).
 if [ $machine = local ] && lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
@@ -371,7 +371,7 @@ fi
         debug*) what=$(sed -n 1p $r) dev=$(sed -n 2p $r)
                 # The copy has one phone, the simulator under test: asked by its id. Its name is not the same on both sides:
                 # iOS tells an app the model («iPhone 15 Pro») and the test runner the simulator's own name (2026-12-16).
-                id=$(amb devices --json | python3 -I -c "import json,sys; d=json.load(sys.stdin); print(d[0]['id'] if len(d)==1 else '')" || true)
+                id=$(amb devices --json | python3 -I -c "import json,sys; d=json.load(sys.stdin); c=[x for x in d if x.get('connected')]; pick=c if len(c)==1 else d; print(pick[0]['id'] if len(pick)==1 else '')" || true)
                 [ -n "$id" ] && dev=$id
                 # The exit code caught, not left to set -e: a refusal (exit 1, what a phone in the background gets) ended
                 # the whole watcher, and every later request waited for nothing (2026-12-16).
