@@ -659,7 +659,8 @@ extension Composer {
         guard let r = SlashMenuLogic.word(textView.string) else { return }
         slash.hide()
         textView.insertText(e.insertion, replacementRange: r)
-        textView.argHint = e.hint.map { (textView.string, $0) }
+        // Drawn at the text's end, so only when the command is the text's end: before other words it stood after them.
+        textView.argHint = NSMaxRange(r) >= (textView.string as NSString).length - e.insertion.utf16.count + r.length ? e.hint.map { (textView.string, $0) } : nil
         window?.makeFirstResponder(textView)
     }
 }
