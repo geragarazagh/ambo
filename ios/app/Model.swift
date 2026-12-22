@@ -198,6 +198,8 @@ final class AmboModel {
     /// The query whose answer `hits` holds, and that answer; an answer to an older query is dropped.
     private(set) var hitsQuery = ""
     private(set) var hits: [RemoteHit] = []
+    /// A chat opened from a search's results, and the words it was found by: its feed goes to them (Feed.swift).
+    private(set) var found: (chat: UUID, words: String)?
 
     @ObservationIgnored private let session = MacSession()
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -680,8 +682,10 @@ final class AmboModel {
         PhoneAudio.shared.left(for: shown)
         guard case .chat(let id)? = selection else {
             if selection == nil { current = nil }
+            found = nil
             return
         }
+        found = !hitsQuery.isEmpty && hitsQuery == searchQuery && hits.contains { $0.id == id } ? (id, hitsQuery) : nil
         guard current?.id != id else { return }
         let row = chat(id)
         var c = OpenChat(id: id, title: row?.title ?? "", model: row?.model ?? "", effort: row?.effort ?? "")

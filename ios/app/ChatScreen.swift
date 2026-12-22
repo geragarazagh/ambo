@@ -352,7 +352,7 @@ struct Transcript: View {
                      away: { on in DispatchQueue.main.async { jump.set(on) } },
                      // Once per open, after open.shown (AmboModel): the feed's end was drawn in sight.
                      reachedEnd: { if let c { Diag.log("open.end", ["chat": c.id.uuidString]) } },
-                     onLine: onLine)
+                     onLine: onLine, find: model.found.flatMap { $0.chat == c?.id ? $0.words : nil })
                     // Under the bars above and below only. Sideways too, on the iPad's split view the feed was laid over the whole window's width from
                     // the list's edge on, and its text stood a list's width to the right, cut off by the screen (2026-12-20).
                     .ignoresSafeArea(edges: .vertical)
