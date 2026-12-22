@@ -97,6 +97,8 @@ extension Harness {
         writeInPlace(png(300, 600, .red), picture)
         let before = inline()?.0.stamp
         FileWatch.shared.recheckAll(reason: "key")
+        // Read off the main thread since 2026-12-22 (a dead network share held the window): a moment later, not in the same call.
+        _ = wait(1) { inline()?.0.stamp != before }
         expect(inline()?.0.stamp != before && inline()?.0.stamp == FileStamp.of(picture), "re-check on key did not see the change")
         let t4 = wait(2) { isColour(centreColour(), .red) }
         print("file change: re-check on key: new picture after \(t4.map { "\(Int($0 * 1000)) ms" } ?? "never")")

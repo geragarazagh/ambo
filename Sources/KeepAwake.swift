@@ -151,12 +151,17 @@ enum KeepAwakeMode: String, CaseIterable, Sendable {
     }
 
     /// The approval comes from System Settings with no notice to the app: looked at every two seconds while waiting.
+    private var polls = 0
     private func pollApproval() {
         approvalPoll?.invalidate()
+        polls = 0
         approvalPoll = Timer.scheduledTimer(withTimeInterval: 2, repeats: true) { _ in
             MainActor.assumeIsolated {
                 let k = KeepAwake.shared
                 guard KeepAwakeMode.current == .lid else { k.approvalPoll?.invalidate(); k.approvalPoll = nil; return }
+                // Every two seconds for five minutes, then once in half a minute: the approval may never come.
+                k.polls += 1
+                guard k.polls < 150 || k.polls % 15 == 0 else { return }
                 if k.service.status == .enabled {
                     k.approvalPoll?.invalidate()
                     k.approvalPoll = nil

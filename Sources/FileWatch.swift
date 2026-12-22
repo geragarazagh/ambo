@@ -135,10 +135,13 @@ final class FileWatch {
     /// Re-reads the stamps of the watched files in these folders (nil: all) and tells the owners of each that changed.
     func recheck(dirs: Set<String>?, reason: String) {
         let paths: [String] = dirs.map { $0.flatMap { byDir[$0] ?? [] } } ?? Array(entries.keys)
+        apply(paths.map { ($0, FileStamp.of($0)) }, reason: reason)
+    }
+
+    private func apply(_ stamps: [(String, FileStamp?)], reason: String) {
         var changed = 0
-        for p in paths {
+        for (p, now) in stamps {
             guard var e = entries[p] else { continue }
-            let now = FileStamp.of(p)
             guard now != e.stamp else { continue }
             e.stamp = now
             entries[p] = e
@@ -150,10 +153,24 @@ final class FileWatch {
                 o.changed(p)
             }
         }
-        if changed > 0 && reason != "event" { Diag.log("file.recheck", ["reason": reason, "paths": paths.count, "changed": changed]) }
+        if changed > 0 && reason != "event" { Diag.log("file.recheck", ["reason": reason, "paths": stamps.count, "changed": changed]) }
     }
 
-    func recheckAll(reason: String) { recheck(dirs: nil, reason: reason) }
+    /// Read off the main thread: a file on a network share that went away held every change of window for as long as the system waits.
+    func recheckAll(reason: String) {
+        guard !rechecking, !entries.isEmpty else { return }
+        rechecking = true
+        let paths = Array(entries.keys)
+        Task.detached(priority: .userInitiated) {
+            let stamps = paths.map { ($0, FileStamp.of($0)) }
+            await MainActor.run {
+                let me = FileWatch.shared
+                me.rechecking = false
+                me.apply(stamps, reason: reason)
+            }
+        }
+    }
+    private var rechecking = false
 
     /// Tells the owners of `path` it changed when only what is known of it did (a film's size learned late, ShownFile).
     func tell(_ path: String) {
