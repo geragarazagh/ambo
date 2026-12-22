@@ -552,12 +552,15 @@ final class ImageAttachment: TranscriptAttachment {
     private(set) var naturalSize: CGSize
     @MainActor private(set) var stamp: FileStamp?
     private let maxHeight: CGFloat
+    /// What the answer says of the picture: VoiceOver's words for it.
+    let alt: String
     @MainActor let gallery: [String]
     @MainActor let index: Int
     @MainActor let context: TranscriptContext
 
     @MainActor init(path: String, naturalSize: CGSize, stamp: FileStamp?, maxHeight: CGFloat, gallery: [String], index: Int,
-                    context: TranscriptContext) {
+                    context: TranscriptContext, alt: String = "") {
+        self.alt = alt
         self.path = path
         self.naturalSize = naturalSize
         self.stamp = stamp
@@ -610,6 +613,15 @@ private final class InlineImageView: NSView {
     init(attachment: ImageAttachment) {
         self.attachment = attachment
         super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.image)
+        setAccessibilityLabel(attachment.alt.isEmpty ? (attachment.path as NSString).lastPathComponent : attachment.alt)
+    }
+
+    override func accessibilityPerformPress() -> Bool {
+        guard let attachment else { return false }
+        attachment.context.preview(attachment.gallery, index: attachment.index)
+        return true
     }
 
     required init?(coder: NSCoder) { fatalError("InlineImageView is never archived") }
@@ -1184,6 +1196,26 @@ final class ChipsAttachment: TranscriptAttachment {
 @MainActor
 final class ChipsView: NSView {
     private weak var attachment: ChipsAttachment?
+    /// VoiceOver: each file a button with its name and size, a press opens it.
+    override func isAccessibilityElement() -> Bool { false }
+    override func accessibilityChildren() -> [Any]? {
+        guard let a = attachment else { return nil }
+        return a.chipFrames(forWidth: bounds.width).enumerated().map { i, f in
+            let e = PressElement()
+            e.setAccessibilityRole(.button)
+            e.setAccessibilityLabel([a.names[i], a.sizes[i]].compactMap { $0 }.joined(separator: ", "))
+            if missing.contains(i) { e.setAccessibilityEnabled(false) }
+            e.setAccessibilityParent(self)
+            e.setAccessibilityFrameInParentSpace(NSRect(x: f.minX, y: bounds.height - f.maxY, width: f.width, height: f.height))
+            e.press = { [weak self] in
+                guard let self, let a = self.attachment else { return }
+                self.checkFiles()
+                if !self.missing.contains(i) { self.preview(from: i, a) }
+            }
+            return e
+        }
+    }
+
     private var pressed: Int?
     private var thumbnails: [Int: NSImage] = [:]
     private var requestedScale: CGFloat = 0

@@ -844,7 +844,7 @@ final class MarkdownRenderer {
             let gallery = lastGallery
             let image = reused(key, as: ImageAttachment.self, same: { $0.path == path && $0.stamp == stamp }) {
                 ImageAttachment(path: path, naturalSize: size, stamp: stamp, maxHeight: (style.size * 38).rounded(),
-                                gallery: gallery.isEmpty ? [path] : gallery, index: gallery.isEmpty ? 0 : index, context: context)
+                                gallery: gallery.isEmpty ? [path] : gallery, index: gallery.isEmpty ? 0 : index, context: context, alt: alt)
             }
             result = attachmentParagraph(image, indent: x, spacingBefore: space, copy: "![\(alt)](\(path))")
             prev = .block

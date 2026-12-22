@@ -17,6 +17,7 @@ import WebKit
 
 private enum Text {
     static let play = "Play"
+    static let gone = "not found"
     static let previous = "Previous Page"
     static let next = "Next Page"
     static func page(_ n: Int, _ of: Int) -> String { "\(n) of \(of)" }
@@ -224,6 +225,7 @@ class FileTileView: NSView, NSDraggingSource {
     private func check() {
         guard let a = attachment, a.refresh() else { return }
         alphaValue = gone ? 0.4 : 1
+        setAccessibilityLabel(gone ? a.title + ", " + Text.gone : a.title)
         if !gone { asked = ""; fileChanged() }
         needsLayout = true
         needsDisplay = true
@@ -338,6 +340,12 @@ class FileTileView: NSView, NSDraggingSource {
 
 @MainActor
 final class DocumentView: FileTileView {
+    override init(_ a: FileAttachment) {
+        super.init(a)
+        setAccessibilityRole(.button)   // nothing in it but the file itself
+    }
+    required init?(coder: NSCoder) { fatalError("DocumentView is never archived") }
+
     override func wanted() -> (page: Int?, size: CGSize)? {
         guard attachment?.bare == false else { return nil }
         return (nil, CGSize(width: bounds.width, height: bounds.width * 1.5))
