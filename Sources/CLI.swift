@@ -1476,6 +1476,7 @@ enum CommandSocket {
                 let p = Provider(rawValue: w[1])!
                 return u.update(p) ? .none : .error("Nothing newer to install for \(w[1]).")
             default:
+                if ProviderSetup.all.allSatisfy({ $0.binary() == nil }) { return .line("No tool is installed.") }
                 if u.states.isEmpty { u.check(); return .line("Looking; run it again in a moment.") }
                 return .ok(Data(ProviderSetup.all.compactMap { s in
                     guard let t = u.states[s.provider] else { return nil }
