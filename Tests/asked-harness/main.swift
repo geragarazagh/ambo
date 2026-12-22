@@ -16,6 +16,7 @@ check(q("Done. I will remove the old folder. Shall I?"), "I will remove the old 
 check(q("Two ways.\n\nWhich one do you prefer for the site?\n\n1. Static pages\n2. A small server"), "Which one do you prefer for the site?", "choices under the question")
 check(q("Which one do you prefer for the site?\n\n- **A.** Static\n- **B.** Server\n\nI would take the first."), "Which one do you prefer for the site?", "choices and one line of advice")
 check(q("Which one do you prefer for the site?\n\n**A.** Static\n**B)** Server"), "Which one do you prefer for the site?", "choices in bold, not a list")
+check(q("Fixed.\n\nWhat changed?\n\n- The cache is new\n- The token lives longer"), nil, "a question answered by its own list")
 check(q("Before I start:\n\n1. What color is the logo?\n2. Which size do you need?\n3. By when?"), "What color is the logo? Which size do you need? By when?", "numbered questions in a row")
 check(q("Is it `config.json?raw=1` or the v1.2 file. **Which should I keep?**"), "Which should I keep?", "bold, and marks inside names")
 check(q("Do you want it on the left? Or on the right side?"), "Do you want it on the left? Or on the right side?", "two questions in a row")
