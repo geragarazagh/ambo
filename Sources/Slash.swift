@@ -38,7 +38,11 @@ import Foundation
 
 /// One row of the «/» menu.
 struct SlashEntry: Codable, Sendable, Equatable {
-    enum Kind: String, Codable, Sendable { case skill, command }
+    enum Kind: String, Codable, Sendable {
+        case skill, command
+        /// A kind a later Mac may send is a command here: unknown, it made the whole chat's frame unreadable on an older phone.
+        init(from d: any Decoder) throws { self = Kind(rawValue: try d.singleValueContainer().decode(String.self)) ?? .command }
+    }
     var kind: Kind
     /// What follows the slash (a skill's or command's name, as typed).
     var name: String
