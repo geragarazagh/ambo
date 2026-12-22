@@ -41,7 +41,9 @@ enum DropIntake {
         }
         // Text alone (a selection dragged from Safari or Notes) is text, not a file; a URL of a web page too.
         let fileTypes = types.filter { t in
+            // A name with an extension is a file's (Files): source, JSON and CSV landed in the field as words, or were refused.
             !(t.conforms(to: .text) || t.conforms(to: .url)) || t.conforms(to: .fileURL)
+                || (t.conforms(to: .text) && !((p.suggestedName ?? "") as NSString).pathExtension.isEmpty)
         }
         guard let t = fileTypes.first(where: { $0.conforms(to: .data) || $0.conforms(to: .package) }) ?? fileTypes.first else { return nil }
         return await copy(p, type: t, name: nil)

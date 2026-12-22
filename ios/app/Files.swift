@@ -43,7 +43,7 @@ private enum FileText {
 
 extension RemoteFile {
     var isPicture: Bool { UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .image) == true }
-    var isMovie: Bool { UTType(filenameExtension: (name as NSString).pathExtension)?.conforms(to: .audiovisualContent) == true }
+    var isMovie: Bool { UTType(filenameExtension: (name as NSString).pathExtension).map { $0.conforms(to: .audiovisualContent) && !$0.conforms(to: .audio) } == true }
     var sizeText: String? { size.map { ByteCountFormatter.string(fromByteCount: Int64($0), countStyle: .file) } }
     /// What Reply quotes: the picture as the answer's Markdown names it, a file by its path, so the model knows which.
     var replyText: String { isPicture ? "![\(name)](\(src ?? path))" : path }
