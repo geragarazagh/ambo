@@ -926,7 +926,7 @@ final class AmboUITests: XCTestCase {
     /// Reply, and Reply quotes the picture into the composer. Drag the answer's picture onto the composer: it attaches.
     func testFilesFromTheMac() {
         openChat("Picture chat")
-        let pictures = app.images.matching(identifier: "picture-Wide.png")
+        let pictures = app.descendants(matching: .any).matching(identifier: "picture-Wide.png")
         wait(30, "both pictures") { pictures.count >= 2 }
         // The picture lowest on the screen, the answer's: «last» by index was the user's own, half under the navigation bar,
         // and a press at its centre landed on the bar (after the line under the answer grew a few points).

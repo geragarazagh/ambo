@@ -59,7 +59,7 @@ final class FilesTests: XCTestCase {
         close.tap()
         XCTAssertTrue(ql.waitForNonExistence(timeout: 5))
 
-        let film = app.images["picture-tall.mov"].firstMatch
+        let film = app.descendants(matching: .any)["picture-tall.mov"].firstMatch
         up(to: film)
         RunLoop.current.run(until: Date().addingTimeInterval(2))
         shot("3-film")

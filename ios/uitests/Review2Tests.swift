@@ -40,7 +40,7 @@ final class Review2Tests: XCTestCase {
         app.showChatRow("Picture long chat").tap()   // ChatRows.swift
         XCTAssertTrue(app.textViews.matching(NSPredicate(format: "value CONTAINS %@", "Answer 30.")).firstMatch
             .waitForExistence(timeout: 15), "opens at the end")
-        let pic = app.images["picture-Wide.png"].firstMatch
+        let pic = app.descendants(matching: .any)["picture-Wide.png"].firstMatch
         for _ in 0..<30 where !whole(pic) { app.swipeDown(velocity: .fast) }
         XCTAssertTrue(whole(pic), "scrolled up to the picture")
         wait(30, "the picture loaded the first time") { colourful(pic) }
@@ -50,7 +50,7 @@ final class Review2Tests: XCTestCase {
         // iOS 27 takes far rows out at the feed's next move, not at the jump's end (PictureTests).
         app.swipeDown(velocity: .slow)
         app.swipeUp(velocity: .slow)
-        wait(10, "the picture's row left the transcript") { !app.images["picture-Wide.png"].exists }
+        wait(10, "the picture's row left the transcript") { !app.descendants(matching: .any)["picture-Wide.png"].exists }
         try bridge("purge-files")
         try bridge("memwarn")
         pause(1)

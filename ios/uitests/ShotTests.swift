@@ -236,7 +236,7 @@ final class ShotTests: XCTestCase {
         app.navigationBars.buttons["BackButton"].firstMatch.tap()
         pause(1)
         app.cells.containing(.any, identifier: "chat-Picture chat").firstMatch.tap()
-        _ = app.images["picture-Wide.png"].firstMatch.waitForExistence(timeout: 30)
+        _ = app.descendants(matching: .any)["picture-Wide.png"].firstMatch.waitForExistence(timeout: 30)
         pause(3)
         shot("4-files-bottom")
         app.swipeDown()
