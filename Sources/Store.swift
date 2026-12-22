@@ -196,7 +196,7 @@ struct Chat: Codable, Identifiable, Sendable {
 
     /// Where a search finds the chat (ChatSearch.swift); nil when it does not.
     func hit(_ query: String) -> ChatSearch.Hit? {
-        ChatSearch.hit(SearchWords(query), title: title, draft: draft?.text, messages: messages)
+        ChatSearch.hit(SearchWords(query), title: title, draft: draft?.searched, messages: messages)
     }
 
     /// The found place for its row (Messages: «matching terms in a conversation are in bold»), cut around the words to
@@ -227,8 +227,13 @@ struct Chat: Codable, Identifiable, Sendable {
     }
 
     func matches(_ query: String) -> Bool {
-        ChatSearch.found(SearchWords(query), title: title, draft: draft?.text, messages: messages[...])
+        ChatSearch.found(SearchWords(query), title: title, draft: draft?.searched, messages: messages[...])
     }
+}
+
+extension ChatDraft {
+    /// What a search reads of it: the text and the names of its files.
+    var searched: String { ([text] + attachments.map { ($0 as NSString).lastPathComponent }).joined(separator: "\n") }
 }
 
 @MainActor final class Store {

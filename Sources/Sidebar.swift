@@ -195,7 +195,7 @@ enum ChatFilter: String, CaseIterable {
         let q = query
         if !q.isEmpty {
             let words = SearchWords(q)
-            return active.filter { searched.found(words, chat: $0.id, title: $0.title, draft: $0.draft?.text, messages: $0.messages) }
+            return active.filter { searched.found(words, chat: $0.id, title: $0.title, draft: $0.draft?.searched, messages: $0.messages) }
                 .map { .chat($0.id) }
         }
         if filter == .deleted { return active.isEmpty ? [] : [.note] + active.map { .chat($0.id) } }
