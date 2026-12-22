@@ -295,7 +295,7 @@ actor Prices {
 
     /// Reads the pages again when the book is older than a day (or missing); keeps the old one on failure.
     func refreshIfOld(now: Date = Date()) async {
-        if let b = current(), now.timeIntervalSince(b.fetched) < Self.maxAge { return }
+        if let b = current(), b.fetched <= now, now.timeIntervalSince(b.fetched) < Self.maxAge { return }
         guard !fetching else { return }
         fetching = true
         defer { fetching = false }

@@ -341,7 +341,7 @@ enum UsageDates {
 
     func refresh(ifOlderThan age: TimeInterval = 0) {
         let now = Date()
-        if let f = fetched, now.timeIntervalSince(f) < age { return }
+        if let f = fetched, f <= now, now.timeIntervalSince(f) < age { return }
         // The usage endpoint behind /usage rate-limits (measured) and other clients read it too: one
         // request a minute at most.
         if let a = attempted, now.timeIntervalSince(a) < 60 { return }
