@@ -291,6 +291,7 @@ struct RemoteDevice: Codable, Sendable {
                     switch state {
                     case .ready:
                         RemoteServer.shared.port = p
+                        RemoteServer.shared.failures = 0
                         Diag.log("remote.ready", ["port": Int(p)])
                     case .failed(let e):
                         Diag.log("remote.error", ["what": "\(e)"])
@@ -313,12 +314,16 @@ struct RemoteDevice: Codable, Sendable {
         listener = nil
         port = 0
         let gen = generation
-        DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+        // Taken by another account's Ambo, the port stays taken: asked for less and less often, up to every five minutes.
+        failures += 1
+        DispatchQueue.main.asyncAfter(deadline: .now() + min(300, 3 * pow(2, Double(min(failures, 8) - 1)))) {
             MainActor.assumeIsolated { if RemoteServer.shared.generation == gen { RemoteServer.shared.start() } }
         }
     }
     /// Counts stop(): a restart planned before it does not listen again after the last device was revoked.
     private var generation = 0
+    /// Listeners that failed one after another.
+    private var failures = 0
 
     /// The port goes with the listener: kept, Pair saw a port and showed a QR code (and `devices pair` a payload) for a Mac
     /// that no longer listened, until Ambo was started again.
@@ -372,7 +377,7 @@ struct RemoteDevice: Codable, Sendable {
             done(.failure(CLIError(found.isEmpty ? "No paired device \(sel)\(names.isEmpty ? "" : " (paired: \(names))")." : "\(sel) names more than one device.")))
             return
         }
-        let live = sessions.values.filter { $0.device == d.id }
+        let live = sessions.values.filter { $0.device == d.id }.sorted { $0.since > $1.since }   // the newest: an old link may be dead and not know it
         guard !live.isEmpty else {
             done(.failure(CLIError("\(d.name) is not connected: Ambo there is not open in front, or not on this network.")))
             return
@@ -643,6 +648,8 @@ struct RemoteDevice: Codable, Sendable {
         case .setModel:
             guard let id = f.chat, let c = Store.shared.chat(id) else { send(.error(Text.noChat)); return }
             let ctl = Chats.shared.controller(id)
+            // The phone shows its choice at once: refused, it is told what stands.
+            defer { if open?.id == id { scheduleChat() } }
             if let mid = f.model, mid != c.model {
                 guard let m = Catalog.model(mid) else { send(.error(Text.noModel, chat: id)); return }
                 guard m.provider == c.provider || ctl.canSwitchProvider else {
@@ -656,17 +663,19 @@ struct RemoteDevice: Codable, Sendable {
                 }
                 ctl.setEffort(e)
             }
-            if open?.id == id { scheduleChat() }
         case .statusAction:
             guard let id = f.chat, Store.shared.chat(id) != nil else { send(.error(Text.noChat)); return }
             // By its words when the phone names them: the line may have changed between the user's look and tap (a
             // continue armed, a limit reset), and a place alone then pressed another action.
             let ctl = Chats.shared.controller(id)
             if let words = f.text {
-                guard let i = ctl.statusActions.firstIndex(where: { $0.title == words }) else { return }
+                guard let i = ctl.statusActions.firstIndex(where: { $0.title == words && $0 != .chooseFolder }) else { return }
                 ctl.statusAction(i)
             } else {
-                ctl.statusAction(f.index ?? 0)
+                // Counted among those the phone was offered (line(_:)): Choose Folder… opens a panel on the Mac and is not one.
+                let offered = ctl.statusActions.indices.filter { ctl.statusActions[$0] != .chooseFolder }
+                let i = f.index ?? 0
+                if offered.indices.contains(i) { ctl.statusAction(offered[i]) }
             }
         case .restart:
             // The phone asked first when background tasks run (its own alert, as the Mac's sheet); the Mac restarts.

@@ -92,7 +92,8 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
        \(cliName) queue CHAT [--clear]          the messages waiting for the chat's running reply, one per line (newlines as
                                                 \\n); --clear takes them all off
        \(cliName) wait CHAT [--timeout SECONDS]  waits until the chat's turn ends; prints the answer to its last message
-                                                (the error, if the turn ended in one, to standard error, exit 1)
+                                                (the error, if the turn ended in one or was cut or stopped, to
+                                                standard error, exit 1)
        \(cliName) interrupt CHAT                stops the running turn (Chat > Stop)
        \(cliName) restart CHAT [--force]       ends the chat's CLI process, for one that ignores Stop (the
                                                 composer's second Stop); the running turn ends as stopped, the next message resumes the
