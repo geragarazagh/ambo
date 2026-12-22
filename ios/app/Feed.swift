@@ -457,7 +457,8 @@ private struct FeedRowView: View {
         self.size = size
         guard bounds.width > 0 else { rows = new; bars = insets; first = rows.count; return }
         let change = {
-            self.keepingPlace(stay: tapped) {
+            let room = self.bounds.width - insets.left - insets.right - (self.bounds.width - self.bars.left - self.bars.right)
+            self.keepingPlace(stay: tapped, rewrap: newSize || room != 0) {
                 if newSize {
                     self.heights = [:]
                     for h in self.shown.values { h.view.removeFromSuperview() }
@@ -465,7 +466,9 @@ private struct FeedRowView: View {
                 }
                 let width = self.column.width
                 self.bars = insets
+                self.moving = true   // the system may move the offset with it: no scrolling of the user's
                 self.contentInset = insets
+                self.moving = false
                 self.verticalScrollIndicatorInsets = UIEdgeInsets(top: insets.top, left: 0, bottom: insets.bottom, right: 0)
                 if self.column.width != width { self.heights = [:] }
                 let old = self.first < self.rows.count ? self.rows[self.first].id : nil
@@ -483,13 +486,16 @@ private struct FeedRowView: View {
 
     /// Changes the rows or the room for them. Afterwards the end is at the end for whoever stands there, else the first line in sight
     /// stands where it stood.
-    private func keepingPlace(stay: Bool = false, _ change: () -> Void) {
+    private func keepingPlace(stay: Bool = false, rewrap: Bool = false, _ change: () -> Void) {
         let eye = bounds.minY + bars.top
+        // Another width measures every row anew: those above the screen join again between frames, as at the opening, not all in this one.
+        let from = rewrap && !tops.isEmpty ? min(row(at: eye), rows.count - 1) : first
         var marks: [(id: String, y: CGFloat)] = []
         if !tops.isEmpty {
             var i = row(at: eye)
             while i < rows.count, top(i) < bounds.maxY { marks.append((rows[i].id, top(i) - bounds.minY)); i += 1 }
         }
+        if rewrap { first = max(first, from) }
         change()
         place()
         // At least two screens stand from the first moment on.
@@ -518,8 +524,10 @@ private struct FeedRowView: View {
         if bounds.size != laidOut, bounds.width > 0 {
             let width = laidOut.width
             laidOut = bounds.size
-            keepingPlace {
+            keepingPlace(rewrap: width != bounds.width) {
+                moving = true
                 contentInset = bars
+                moving = false
                 verticalScrollIndicatorInsets = UIEdgeInsets(top: bars.top, left: 0, bottom: bars.bottom, right: 0)
                 if width != bounds.width { heights = [:] }
             }
