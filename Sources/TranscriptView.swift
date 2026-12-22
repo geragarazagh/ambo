@@ -525,7 +525,7 @@ final class TranscriptView: NSView {
             let piece: NSAttributedString
             if messages[i].kind != nil {
                 var end = i
-                while end < messages.count, messages[end].kind != nil { end += 1 }
+                while end < messages.count, messages[end].kind != nil { end += 1; if messages[end - 1].worked != nil { break } }
                 piece = renderRun(first..<end)
                 i = end
             } else {
@@ -613,6 +613,11 @@ final class TranscriptView: NSView {
         if stream != nil { endAssistant() }
         let follow = pinnedToBottom
         messages.append(m)
+        // A background turn after one that ended on work: the same run goes on. Begun anew, its first step's change drew the
+        // whole run a second time, in the old place, and one line stayed at «Thinking».
+        if lastRun == nil, messages.count > 1, messages[messages.count - 2].kind != nil, messages[messages.count - 2].worked == nil {
+            lastRun = runKey(containing: messages.count - 2)
+        }
         if let key = lastRun, rerenderRun(key) {
             starts.append(starts.last ?? 0)
         } else {
@@ -1021,14 +1026,14 @@ final class TranscriptView: NSView {
     private func runKey(containing index: Int) -> UUID? {
         guard messages.indices.contains(index), messages[index].kind != nil else { return nil }
         var i = index
-        while i > 0, messages[i - 1].kind != nil { i -= 1 }
+        while i > 0, messages[i - 1].kind != nil, messages[i - 1].worked == nil { i -= 1 }   // a turn's end closes its run
         return messages[i].id
     }
 
     private func runRange(of key: UUID) -> Range<Int>? {
         guard let first = messages.firstIndex(where: { $0.id == key }), messages[first].kind != nil else { return nil }
         var end = first
-        while end < messages.count, messages[end].kind != nil { end += 1 }
+        while end < messages.count, messages[end].kind != nil { end += 1; if messages[end - 1].worked != nil { break } }
         return first..<end
     }
 
