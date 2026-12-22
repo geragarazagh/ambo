@@ -783,7 +783,7 @@ final class ChatRowView: NSTableCellView {
         let said = found?.line ?? preview.stringValue
         setAccessibilityLabel([title.stringValue, time.stringValue, said]
             .filter { !$0.isEmpty }.joined(separator: ", "))
-        for v in [title, time, preview] as [NSView] { v.setAccessibilityElement(false) }
+        for v in [title, time, preview] as [NSView] where v !== title || !title.isEditable { v.setAccessibilityElement(false) }
         recolor()
     }
 
@@ -812,6 +812,8 @@ final class ChatRowView: NSTableCellView {
         title.isEditable = true
         title.isSelectable = true
         title.textColor = .labelColor
+        title.setAccessibilityElement(true)
+        title.setAccessibilityLabel(Text.rename)
         window?.makeFirstResponder(title)
         title.currentEditor()?.selectAll(nil)
     }
@@ -820,6 +822,7 @@ final class ChatRowView: NSTableCellView {
         if !commit { title.stringValue = oldTitle }
         title.isEditable = false
         title.isSelectable = false
+        title.setAccessibilityElement(false)
         recolor()
     }
 
