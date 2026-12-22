@@ -80,6 +80,9 @@ import AppKit
             files.rlim_cur = min(4096, files.rlim_max)
             setrlimit(RLIMIT_NOFILE, &files)
         }
+        for (name, away) in [(NSApplication.didResignActiveNotification, true), (NSApplication.didBecomeActiveNotification, false)] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: nil) { _ in Diag.background.withLock { $0 = away } }
+        }
         _ = Store.shared
         StoreTrouble.start()
         Store.shared.sweepPasted()
