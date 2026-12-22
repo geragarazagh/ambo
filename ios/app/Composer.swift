@@ -231,6 +231,7 @@ private struct QuotedAnswers: View {
                             get: { model.drafts[route]?.quotes.first { $0.id == q.id }?.above ?? "" },
                             set: { model.setAbove($0, quote: q.id, in: route) }), axis: .vertical)
                         .writingToolsBehavior(.disabled)
+                        .accessibilityLabel("Message")
                         .focused($writing, equals: q.id)
                     }
                     QuoteBar(text: q.quote) { model.drafts[route]?.remove(quote: q.id) }
@@ -327,7 +328,7 @@ struct AttachmentChip: View {
         VStack(spacing: 3) {
             Group {
                 if let thumbnail {
-                    Image(uiImage: thumbnail).resizable().scaledToFill()
+                    Image(uiImage: thumbnail).resizable().scaledToFill().accessibilityIgnoresInvertColors()
                 } else {
                     Image(systemName: FileIcon.symbol(attachment.name)).font(.title2).foregroundStyle(.secondary)
                 }

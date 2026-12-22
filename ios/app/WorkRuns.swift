@@ -91,7 +91,13 @@ private struct TapRoom: ViewModifier {
     }
 }
 
+/// A line's tap area grown up and down into the feed's gaps, nothing drawn moved.
+private struct TapTall: ViewModifier {
+    func body(content: Content) -> some View { content.padding(.vertical, 9).contentShape(Rectangle()).padding(.vertical, -9) }
+}
+
 struct WorkRunView: View {
+    @Environment(\.accessibilityReduceMotion) private var still
     let run: RemoteRun
     /// For a run that ends its turn (`worked`): the turn's answer to copy and when it was answered (Turns.answered).
     var answer = ""
@@ -102,7 +108,7 @@ struct WorkRunView: View {
         let open = model.openRuns.contains(run.id)
         VStack(alignment: .leading, spacing: 8) {
             Button {
-                withAnimation(.snappy(duration: 0.2)) {
+                withAnimation(still ? nil : .snappy(duration: 0.2)) {
                     if open { model.openRuns.remove(run.id) } else { model.openRuns.insert(run.id) }
                 }
             } label: {
@@ -115,8 +121,9 @@ struct WorkRunView: View {
                         .font(.caption2.weight(.semibold))
                         .foregroundStyle(.tertiary)
                         .rotationEffect(.degrees(open ? 90 : 0))
+                        .accessibilityHidden(true)
                 }
-                .contentShape(Rectangle())
+                .modifier(TapTall())
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workRun")
@@ -136,6 +143,7 @@ struct WorkRunView: View {
 private struct StepView: View {
     let step: RemoteStep
     @Environment(AmboModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var still
 
     var body: some View {
         let open = model.openSteps.contains(step.id)
@@ -143,7 +151,7 @@ private struct StepView: View {
         VStack(alignment: .leading, spacing: 6) {
             Button {
                 guard hasBody else { return }
-                withAnimation(.snappy(duration: 0.2)) {
+                withAnimation(still ? nil : .snappy(duration: 0.2)) {
                     if open { model.openSteps.remove(step.id) } else { model.openSteps.insert(step.id) }
                 }
             } label: {
@@ -153,6 +161,7 @@ private struct StepView: View {
                         .font(.footnote)
                         .foregroundStyle(step.failed ? AnyShapeStyle(Color.red) : AnyShapeStyle(.secondary))
                         .frame(width: 18)
+                        .accessibilityHidden(true)
                     Text(step.verb)
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -169,7 +178,7 @@ private struct StepView: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
+                .contentShape(Rectangle().inset(by: -3))   // half the gap to the next step
             }
             .buttonStyle(.plain)
             .accessibilityIdentifier("workStep")

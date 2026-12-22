@@ -246,7 +246,7 @@ struct PictureView: View {
         let natural = file.width.map { CGFloat($0) } ?? maxWidth
         ZStack {
             if let image {
-                Image(uiImage: image).resizable().scaledToFill()
+                Image(uiImage: image).resizable().scaledToFill().accessibilityIgnoresInvertColors()
             } else {
                 Rectangle().fill(Color(.secondarySystemFill))
                 Image(systemName: failed ? "photo.badge.exclamationmark" : "photo")

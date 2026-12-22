@@ -458,6 +458,7 @@ struct UserPill: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .accessibilityLabel("You")   // who speaks stands only in the place and the colour
         .accessibilityIdentifier("userMessage")
     }
 
@@ -505,6 +506,7 @@ struct QuoteBar: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
+            .accessibilityLabel("Quote: \(text)")
             .layoutValue(key: QuotedColumn.IsQuote.self, value: true)
     }
 }

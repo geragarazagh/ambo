@@ -265,7 +265,9 @@ enum ProseRenderer {
                 let style = NSMutableParagraphStyle()
                 style.paragraphSpacing = body.pointSize * 0.4
                 style.paragraphSpacingBefore = body.pointSize * 0.3
-                emit(inline(String(m.2), font: font, color: .label, style: style))
+                let title = NSMutableAttributedString(attributedString: inline(String(m.2), font: font, color: .label, style: style))
+                title.addAttribute(.accessibilityTextHeadingLevel, value: level, range: NSRange(location: 0, length: title.length))   // VoiceOver's rotor
+                emit(title)
                 continue
             }
             if let m = line.wholeMatch(of: listItem) {
