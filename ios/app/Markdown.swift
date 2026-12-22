@@ -17,7 +17,9 @@ enum Segment: Equatable {
 enum MarkdownSegments {
     /// `pictures`: the links of the pictures the Mac serves for this message (RemoteFile.src); a Markdown image with one
     /// of them becomes a picture of its own where it stands, any other stays text.
-    static func segments(_ group: String, pictures: Set<String> = []) -> [Segment] {
+    static func segments(_ source: String, pictures: Set<String> = []) -> [Segment] {
+        // «\r\n» is one character, no «\n»: a Windows file's text was one paragraph.
+        let group = source.utf8.contains(13) ? source.replacingOccurrences(of: "\r\n", with: "\n") : source
         var out: [Segment] = []
         var prose: [Substring] = []
         var code: [Substring]?
@@ -94,12 +96,12 @@ enum MarkdownSegments {
                 var rest = line
                 while let m = picture(in: rest, pictures: pictures) {
                     let before = rest[rest.startIndex..<m.range.lowerBound]
-                    if !before.trimmingCharacters(in: .whitespaces).isEmpty { prose.append(before) }
+                    if words(before) { prose.append(before) }
                     flushProse()
                     out.append(.picture(src: m.src, alt: m.alt))
                     rest = rest[m.range.upperBound...]
                 }
-                if !rest.trimmingCharacters(in: .whitespaces).isEmpty { prose.append(rest) }
+                if words(rest) { prose.append(rest) }
                 continue
             }
             prose.append(line)
@@ -109,6 +111,9 @@ enum MarkdownSegments {
         flushProse()
         return out
     }
+
+    /// Something to read, not a lone bullet, bracket or «**» left beside a picture.
+    private static func words(_ s: Substring) -> Bool { s.contains { !$0.isWhitespace && !"-*+•[]()_>".contains($0) } }
 
     /// The first `![alt](link)` in the line whose link (bare or in <…>, a title after it allowed) is one of `pictures`.
     static func picture(in line: Substring, pictures: Set<String>) -> (range: Range<Substring.Index>, src: String, alt: String)? {
@@ -173,10 +178,11 @@ enum MarkdownSegments {
         if t.hasSuffix("|") { t.removeLast() }
         // An escaped pipe, and one inside backticks, is the cell's own.
         var out: [String] = [], cell = "", code = false, escaped = false
+        var ticks = t.count { $0 == "`" }   // the last of an odd number opens nothing: it swallowed the rest of the row
         for c in t {
             if escaped { if c != "|" { cell.append("\\") }; cell.append(c); escaped = false; continue }
             if c == "\\" { escaped = true; continue }
-            if c == "`" { code.toggle() }
+            if c == "`" { ticks -= 1; if code || ticks > 0 { code.toggle() } }
             if c == "|", !code { out.append(cell); cell = "" } else { cell.append(c) }
         }
         if escaped { cell.append("\\") }
@@ -199,7 +205,8 @@ enum ProseRenderer {
         }
         func flush() {
             guard !paragraph.isEmpty else { return }
-            let joined = paragraph.joined(separator: " ").replacingOccurrences(of: "\u{2028} ", with: "\u{2028}")
+            var joined = paragraph.joined(separator: " ").replacingOccurrences(of: "\u{2028} ", with: "\u{2028}")
+            while joined.last == "\u{2028}" { joined.removeLast() }   // a break after the last line is an empty line
             let style = NSMutableParagraphStyle()
             style.paragraphSpacing = body.pointSize * 0.6
             if quote {
