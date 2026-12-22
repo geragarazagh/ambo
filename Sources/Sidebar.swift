@@ -272,7 +272,8 @@ enum ChatFilter: String, CaseIterable {
                 programmatic = false
                 selectionOrder = selectionOrder.filter { rows.contains(.chat($0)) }
             } else {
-                selectRow(i)
+                // Scrolled to only when the list became another one: each move of any chat pulled the list back to the open chat.
+                selectRow(i, reveal: searchEnded || filterChanged || oldIndex == nil)
             }
         } else if query.isEmpty, Store.shared.chat(sel) != nil, oldIndex == nil || searchEnded || filterChanged {
             // The open chat is not in this list, though it was not taken from it here (the other list, a search ended): it stays
@@ -366,11 +367,11 @@ enum ChatFilter: String, CaseIterable {
         }
     }
 
-    private func selectRow(_ i: Int) {
+    private func selectRow(_ i: Int, reveal: Bool = true) {
         if case .chat(let id) = rows[i] { selectionOrder = [id] }
         programmatic = true
         table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false)
-        table.scrollRowToVisible(i)
+        if reveal { table.scrollRowToVisible(i) }
         programmatic = false
     }
 
