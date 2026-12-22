@@ -80,9 +80,11 @@ import AppKit
         check(open?.provider == .claude && open?.model == claude.id, "New Claude Chat: on \(claude.id), got \(open?.model ?? "-")")
         check(Array(Store.shared.chats.values).filter { $0.messages.isEmpty }.count <= 1, "no pile of empty chats")
 
-        // The window closed: an item brings it back with the new chat. A chat with a message is in the list first: with
-        // none, closing the window drops the empty New Chat from the list, whose onEmpty starts New Chat and shows the
-        // window again (main's behaviour, measured here, not the Dock's).
+        // The window closed on the only chat, an empty one: it stays closed. An item brings it back with the new chat.
+        w.close()
+        await pause(0.5)
+        check(!w.isVisible, "the window of the only empty chat closes and stays closed")
+        await choose("New Claude Chat")
         let kept = Store.shared.newDraft(model: claude, effort: Catalog.defaultEffort)
         Store.shared.update(kept.id) {
             $0.title = "Kept"
