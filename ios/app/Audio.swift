@@ -140,6 +140,7 @@ struct AudioRow: View {
     @Environment(AmboModel.self) private var model
     @Environment(\.macChat) private var chat
     @State private var busy = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     private var key: String { "\(file.path)|\(file.stamp ?? "")" }
 
@@ -161,13 +162,19 @@ struct AudioRow: View {
             .accessibilityLabel(on ? "Pause" : "Play")
             .accessibilityIdentifier("audio-play-\(file.name)")
             if let length {
-                Slider(value: Binding(get: { now / length }, set: { audio.seek(key, to: $0 * length) }))
-                    .tint(Color.systemAccent)
-                    .accessibilityLabel("Position")
-                Text("\(Self.time(now)) / \(Self.time(length))")
-                    .font(.caption.monospacedDigit())
-                    .foregroundStyle(.secondary)
-                    .fixedSize()
+                // At the largest sizes the time stands under the slider, which had no width left beside it.
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 2)) : AnyLayout(HStackLayout(spacing: 10))
+                layout {
+                    Slider(value: Binding(get: { now / length }, set: { audio.seek(key, to: $0 * length) }))
+                        .tint(Color.systemAccent)
+                        .accessibilityLabel("Position")
+                        .accessibilityValue("\(Self.time(now)) of \(Self.time(length))")
+                    Text("\(Self.time(now)) / \(Self.time(length))")
+                        .font(.caption.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .fixedSize()
+                        .accessibilityHidden(true)
+                }
             } else {
                 // Not fetched yet: what it is and how much there is to fetch.
                 Text(title).font(.footnote).lineLimit(1).truncationMode(.middle)

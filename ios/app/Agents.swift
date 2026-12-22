@@ -47,6 +47,7 @@ struct AgentRow: View {
     let agent: RemoteAgent
     /// The indicator's column, the width of the system's spinner.
     @ScaledMetric(relativeTo: .headline) private var mark: CGFloat = 20
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -61,11 +62,12 @@ struct AgentRow: View {
             .frame(width: mark)
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 6 }
             VStack(alignment: .leading, spacing: 2) {
-                HStack(alignment: .firstTextBaseline) {
+                let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 2)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                layout {
                     SwiftUI.Text(agent.title)
                         .font(.headline)
-                        .lineLimit(1)
-                    Spacer(minLength: 8)
+                        .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                    if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                     time
                         .font(.subheadline.monospacedDigit())
                         .foregroundStyle(.secondary)

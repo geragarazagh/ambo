@@ -260,12 +260,13 @@ struct PendingRow: View {
     let note: String
     var action: String?
     var onAction: () -> Void = {}
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.footnote).foregroundStyle(.secondary)
             SwiftUI.Text(verbatim: text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? text)
-                .font(.footnote).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+                .font(.footnote).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).frame(maxWidth: .infinity, alignment: .leading)
             SwiftUI.Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             if let action {
                 Button(action, action: onAction).font(.footnote.weight(.medium)).foregroundStyle(Color.systemAccent)
@@ -418,11 +419,14 @@ struct SlashList: View {
     let rows: [SlashEntry]
     let take: (SlashEntry) -> Void
 
+    @ScaledMetric(relativeTo: .caption) private var heading: CGFloat = 34
+    @ScaledMetric(relativeTo: .body) private var plain: CGFloat = 38
+    @ScaledMetric(relativeTo: .body) private var detailed: CGFloat = 56
     private var height: CGFloat {
         var h: CGFloat = 8
         for (i, e) in rows.enumerated() {
-            if i == 0 || rows[i - 1].kind != e.kind { h += 34 }
-            h += e.detail.isEmpty ? 38 : 56
+            if i == 0 || rows[i - 1].kind != e.kind { h += heading }
+            h += e.detail.isEmpty ? plain : detailed
         }
         return h
     }

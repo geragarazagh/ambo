@@ -214,11 +214,13 @@ struct ChatList: View {
         if model.hitsQuery == q {
             ForEach(model.hits) { hit in
                 VStack(alignment: .leading, spacing: 3) {
-                    HStack(alignment: .firstTextBaseline) {
+                    // Laid out as the list's own rows are at the accessibility sizes.
+                    let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
+                    layout {
                         SwiftUI.Text(Self.marked(hit.title, q))
                             .font(.headline)
-                            .lineLimit(1)
-                        Spacer(minLength: 8)
+                            .lineLimit(typeSize.isAccessibilitySize ? 3 : 1)
+                        if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                         SwiftUI.Text(Self.when(hit.updated))
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
