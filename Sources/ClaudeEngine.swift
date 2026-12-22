@@ -311,6 +311,8 @@ import Foundation
             if start() {
                 for message in messages {
                     unconfirmed.append(message)
+                    // Awaited anew (start() emptied the list): its replay is the word that the model has it.
+                    if let text = Self.text(of: message) { awaited.append(text) }
                     write(message)
                 }
                 return
