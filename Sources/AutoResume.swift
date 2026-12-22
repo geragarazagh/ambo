@@ -32,14 +32,26 @@ enum AutoResumeText {
         // nosemgrep (a setting of the app, not sensitive data)
         set {
             UserDefaults.standard.set(newValue, forKey: key)
-            guard !newValue else { return }
+            if newValue {
+                // Off and on again: the chats this took it from have it back, if nothing went on in them since.
+                for (id, was) in takenBack {
+                    guard let c = Store.shared.chats[id], c.autoResume == nil, c.lastError != nil, c.updated == was.updated else { continue }
+                    Store.shared.update(id) { $0.autoResume = was.at }
+                    Chats.shared.existing(id)?.lineChanged()
+                }
+                takenBack = [:]
+                return
+            }
             // Off means no chat goes on by itself: those already armed went on hours later all the same.
-            for c in Store.shared.chats.values where c.autoResume != nil {
+            for c in Store.shared.chats.values {
+                guard let at = c.autoResume else { continue }
+                takenBack[c.id] = (at, c.updated)
                 Store.shared.update(c.id) { $0.autoResume = nil }
                 Chats.shared.existing(c.id)?.lineChanged()
             }
         }
     }
+    private static var takenBack: [UUID: (at: Date, updated: Date)] = [:]
     private var timer: Timer?
     private var tokens: [NSObjectProtocol] = []
 
