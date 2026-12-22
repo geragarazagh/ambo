@@ -231,10 +231,19 @@ struct AccountState: Equatable, Sendable {
         let file = dir.appendingPathComponent("\(p.rawValue)-setup.command")
         // The script removes itself first (zsh keeps reading the open file), so nothing of it stays in Caches.
         var script = "#!/bin/zsh -il\nrm -f -- \"$0\"\nsetopt pipefail\nclear\n"   // curl … | bash: offline, bash alone ends well on nothing
+        // Where the person's own shell keeps the tool's sign-in, when that shell is not zsh: signed in elsewhere, the chats did not see it.
+        // nosemgrep (names of folders' variables, no secret)
+        for name in ["CLAUDE_CONFIG_DIR", "CODEX_HOME"] {
+            if let v = EngineEnvironment.ready?[name], !v.isEmpty { script += "export \(name)=\(Self.quote(v))\n" }
+        }
         if !before.isEmpty { script += "echo \(Self.quote(before))\necho\n" }
         // The closing line only after the tool succeeded; a failure leaves the tool's own words as the last ones.
         script += "if \(command); then\n  echo\n  echo \(Self.quote(done))\nelse\n  echo\n  echo 'It did not finish: the lines above say why.'\nfi\n"
-        try? script.write(to: file, atomically: true, encoding: .utf8)
+        do { try script.write(to: file, atomically: true, encoding: .utf8) } catch {
+            // Said, not left at «Installing in Terminal…» with no Terminal.
+            RunLoop.main.perform(inModes: [.common]) { MainActor.assumeIsolated { _ = NSAlert(error: error).runModal() } }
+            return
+        }
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: file.path)
         pending[p] = step
         pendingSince[p] = Date()
