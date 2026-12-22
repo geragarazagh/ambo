@@ -142,7 +142,8 @@ struct Chat: Codable, Identifiable, Sendable {
         return head + "…"
     }
 
-    /// The last message as one line for the sidebar's two-line preview: the text a reader sees, not its Markdown.
+    /// The last message as one line for the sidebar's two-line preview: the text a reader sees, not its Markdown. An
+    /// answer that ends with a question shows the question.
     var preview: String {
         if messages.isEmpty, let d = draft, !d.isEmpty {
             if d.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -154,7 +155,17 @@ struct Chat: Codable, Identifiable, Sendable {
         if m.text.isEmpty {
             return m.attachments.count == 1 ? Text.attachment : String(format: Text.attachments, m.attachments.count)
         }
-        return PlainText.from(markdown: String(m.text.prefix(3000)), limit: 300)
+        let whole = PlainText.from(markdown: String(m.text.prefix(3000)), limit: 300)
+        // An answer that fits the row shows whole, its question with it; of a longer one the question it waits on.
+        return whole.count > AskedQuestion.fits ? question ?? whole : whole
+    }
+
+    /// The question the last answer ends with (AskedQuestion.swift), for the row and `ambo-cli list --json`; nil once the
+    /// user has written after it, and while a turn runs: a question in an answer being written is not yet its end, and the
+    /// row would change under the eye with every sentence.
+    var question: String? {
+        guard turn == nil, let m = previewMessage, m.role == .assistant, m.auto != true else { return nil }
+        return AskedQuestion.text(in: m.text)
     }
 
     /// The message the preview is made from: the last one that says something.
@@ -167,7 +178,8 @@ struct Chat: Codable, Identifiable, Sendable {
     var previewKey: PreviewKey {
         if messages.isEmpty, let d = draft, !d.isEmpty { return PreviewKey(draft: d.text, attachments: d.attachments.count) }
         guard let m = previewMessage else { return PreviewKey() }
-        return PreviewKey(message: m.id, bytes: m.text.utf8.count, prefix: String(m.text.prefix(64)), attachments: m.attachments.count)
+        return PreviewKey(message: m.id, bytes: m.text.utf8.count, prefix: String(m.text.prefix(64)), attachments: m.attachments.count,
+                          over: turn == nil)
     }
 
     struct PreviewKey: Hashable {
@@ -177,6 +189,8 @@ struct Chat: Codable, Identifiable, Sendable {
         /// A rewrite of the same length (a message replaced in place) still makes a new key in practice.
         var prefix = ""
         var attachments = 0
+        /// The turn's end brings the question the answer ends with (`question`).
+        var over = false
     }
 
     /// Where a search found the chat, for its row (Messages: «matching terms in a conversation are in bold»): the

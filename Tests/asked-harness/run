@@ -1,0 +1,7 @@
+#!/bin/sh
+# The question a chat's row shows (Sources/AskedQuestion.swift): what counts as an answer's closing question and what the
+# row says. Foundation only, so it runs on a Mac and on Linux alike. PlainText is taken out of Store.swift, which needs
+# the whole app. Prints ok/FAIL lines and a total; exit 0 only when all are ok.
+here=$(cd "$(dirname "$0")" && pwd); app=$(cd "$here/../.." && pwd); out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
+{ echo "import Foundation"; sed -n '/^enum PlainText/,/^}/p' "$app/Sources/Store.swift"; } > "$out/PlainText.swift"
+swiftc -swift-version 6 -warnings-as-errors "$app/Sources/AskedQuestion.swift" "$out/PlainText.swift" "$here/main.swift" -o "$out/asked" && "$out/asked"
