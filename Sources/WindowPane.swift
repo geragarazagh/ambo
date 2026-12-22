@@ -196,7 +196,8 @@ import AppKit
         let now = controller?.chat?.isUnread ?? false
         guard now != waits else { return }
         waits = now
-        if now, let w = view.window, !w.occlusionState.contains(.visible) { transcript.showAnswerStart() }
+        // An offscreen test window is never in sight; its harnesses follow answers to the end.
+        if now, !TestShot.offscreen, let w = view.window, !w.occlusionState.contains(.visible) { transcript.showAnswerStart() }
     }
 
     /// Each chat's reading place for this run of the app (TranscriptView.Place): taken when the pane leaves a chat,
