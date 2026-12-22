@@ -283,6 +283,14 @@ final class ComposerTextView: NSTextView {
     /// Only text is dropped into the text itself; files and images fall through to the pane, which makes chips.
     override var acceptableDragTypes: [NSPasteboard.PasteboardType] { [.string] }
 
+    /// Long text dropped becomes a file, as a long text pasted does; the field's own text only moves.
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        guard (sender.draggingSource as? NSView) !== self, let s = sender.draggingPasteboard.string(forType: .string), s.count > Intake.longText
+        else { return super.performDragOperation(sender) }
+        take(sender.draggingPasteboard)
+        return true
+    }
+
     /// Text goes in through NSTextView's own paste, so it is one undo step of its own («Paste»), as in Notes and
     /// TextEdit: typed on its own, a paste and the dot typed after it are two steps, and ⌘Z takes the dot alone.
     /// (Inserted as typing, by insertText, it joined the typing around it, and one ⌘Z took the whole text.)
