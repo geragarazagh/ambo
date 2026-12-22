@@ -14,6 +14,8 @@ import Security
     func dictationChanged()
     /// The words, to be put where the person was typing; `send`: and sent at once.
     func dictated(_ text: String, send: Bool)
+    /// Nothing will come: STT is recording for another app (`busy`), or it failed or ended.
+    func dictationFailed(busy: Bool)
     /// The chat in the composer now.
     var dictationChat: UUID? { get }
 }
@@ -200,6 +202,8 @@ import Security
     }
 
     private func lost() {
+        let f = field, open = state != .off && state != .ready
+        defer { if open { Diag.log("dictation.lost", [:]); f?.dictationFailed(busy: false) } }
         source?.cancel()
         source = nil
         fd = -1
@@ -259,8 +263,11 @@ import Security
         case "cancelled": over()
         case "failed":
             Diag.log("dictation.failed", ["why": d["why"] as? String ?? ""])
+            let busy = d["why"] as? String == "busy", f = field ?? front()
+            // Busy with a dictation already running here is the answer to a second «start».
+            if case .recording = state, busy { return }
             over()
-            if d["why"] as? String != "busy" { NSSound.beep() }
+            f?.dictationFailed(busy: busy)
         default: break
         }
     }

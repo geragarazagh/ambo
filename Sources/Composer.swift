@@ -16,6 +16,8 @@ private enum Text {
     static let dictate = "Dictate"
     static let cancel = "Cancel"
     static let done = "Done"
+    static let sttBusy = "STT is busy with another dictation."
+    static let notHeard = "The dictation was not recognised."
     // Undo step names, as Mail names its own (Edit ▸ Undo Paste, File ▸ Attach Files…, Remove Attachments).
     static let pasteStep = "Paste"
     static let attachStep = "Attach File"
@@ -545,6 +547,13 @@ private enum Text {
 
 extension Composer: DictationField {
     var dictationChat: UUID? { chatID?() }
+
+    func dictationFailed(busy: Bool) {
+        guard let w = window, w.isVisible, w.attachedSheet == nil else { return }
+        let a = NSAlert()
+        a.messageText = busy ? Text.sttBusy : Text.notHeard
+        a.beginSheetModal(for: w)
+    }
 
     func dictationChanged() {
         if case .recording(let since) = Dictation.shared.state, Dictation.shared.isFor(self) {
