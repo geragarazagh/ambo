@@ -191,7 +191,6 @@ class FileTileView: NSView, NSDraggingSource {
     var image: CGImage? { didSet { needsDisplay = true } }
     private var loading: Task<Void, Never>?
     private var asked = ""
-    private var letGo: Task<Void, Never>?
     private var downAt: NSPoint?
 
     init(_ a: FileAttachment) {
@@ -216,17 +215,8 @@ class FileTileView: NSView, NSDraggingSource {
         guard window != nil, let a = attachment else {
             FileWatch.shared.unwatch(self)
             left()
-            // The picture is let go after a while out of sight; the last few dozen are kept by FilePictures.
-            letGo?.cancel()
-            letGo = Task { [weak self] in
-                try? await Task.sleep(for: .seconds(20))
-                guard let self, !Task.isCancelled, self.window == nil else { return }
-                self.image = nil
-                self.asked = ""
-            }
             return
         }
-        letGo?.cancel()
         FileWatch.shared.watch([a.path], by: self) { [weak self] _ in self?.check() }
         check()
         came()
