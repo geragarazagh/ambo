@@ -180,10 +180,15 @@ private final class SlashRowView: NSTableRowView {
         table.reloadData()
         let content = rows.reduce(CGFloat(0)) { $0 + height($1) }
         let visible = rows.prefix(Self.maxVisible + 1).reduce(CGFloat(0)) { $0 + height($1) }
-        let h = min(content, visible) + 2 * Self.inset
+        var h = min(content, visible) + 2 * Self.inset
         let w = min(Self.width, max(window.frame.width - 40, 240))
         // Above the slash's line, its left edge under the slash with the row's text lined up on it.
-        let origin = NSPoint(x: anchor.minX - Self.inset - Self.textInset, y: anchor.maxY + 6)
+        // Whole on the screen: no higher than its top (the rest scrolls), no further right than its edge.
+        var origin = NSPoint(x: anchor.minX - Self.inset - Self.textInset, y: anchor.maxY + 6)
+        if let v = window.screen?.visibleFrame {
+            h = max(Self.rowHeight + Self.headingHeight + 2 * Self.inset, min(h, v.maxY - origin.y - 4))
+            origin.x = max(v.minX, min(origin.x, v.maxX - w))
+        }
         panel.setFrame(NSRect(origin: origin, size: NSSize(width: w, height: h)), display: true)
         if panel.parent !== window {
             panel.parent?.removeChildWindow(panel)
@@ -199,6 +204,7 @@ private final class SlashRowView: NSTableRowView {
 
     func hide() {
         moved = false
+        spoken = nil
         guard panel.isVisible else { return }
         panel.parent?.removeChildWindow(panel)
         panel.orderOut(nil)
@@ -223,7 +229,14 @@ private final class SlashRowView: NSTableRowView {
     private func isEntry(_ i: Int) -> Bool { if case .entry = rows[i] { return true } else { return false } }
     private func height(_ r: Row) -> CGFloat { if case .heading = r { return Self.headingHeight } else { return Self.rowHeight } }
 
+    /// The panel never has the keyboard, so VoiceOver is told the row the arrows or the typing chose.
+    private var spoken: SlashEntry?
     private func refreshChosen() {
+        if NSWorkspace.shared.isVoiceOverEnabled, let e = selectedEntry, e != spoken, let w = panel.parent {
+            spoken = e
+            NSAccessibility.post(element: w, notification: .announcementRequested,
+                                 userInfo: [.announcement: e.detail.isEmpty ? e.title : e.title + ", " + e.detail, .priority: NSAccessibilityPriorityLevel.high.rawValue])
+        }
         for i in rows.indices { (table.rowView(atRow: i, makeIfNecessary: false) as? SlashRowView)?.chosen = i == selected }
     }
 
@@ -241,6 +254,7 @@ private final class SlashRowView: NSTableRowView {
         case .entry(let e): v.title = e.title; v.detail = e.detail
         }
         v.chosen = row == selected
+        v.setAccessibilityLabel(v.detail.isEmpty ? v.title : v.title + ", " + v.detail)
         return v
     }
 }
