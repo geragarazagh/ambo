@@ -136,6 +136,15 @@ enum EngineEnvironment {
         DispatchQueue.global(qos: .userInitiated).async { _ = personClaude.count }
     }
 
+    /// On the main thread once the login shell has answered (or its time is over): what looks for a CLI asks the shell's PATH
+    /// when it is not in its usual place, and on the main thread that wait held the first window, up to 11 s.
+    static func whenRead(_ go: @escaping @MainActor @Sendable () -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async {
+            _ = person.count
+            DispatchQueue.main.async { MainActor.assumeIsolated { go() } }
+        }
+    }
+
     private static let passthrough = ["SSH_AUTH_SOCK", "__CF_USER_TEXT_ENCODING", "LANG", "TMPDIR"]
 
     private static func load() -> (env: [String: String], probed: Bool) {

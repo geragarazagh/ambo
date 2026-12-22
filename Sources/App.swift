@@ -77,8 +77,10 @@ import AppKit
         _ = Store.shared
         StoreTrouble.start()
         Store.shared.sweepPasted()
-        UsageLimits.startAll()
-        ModelDiscovery.shared.start()
+        EngineEnvironment.whenRead {
+            UsageLimits.startAll()
+            ModelDiscovery.shared.start()
+        }
         AutoResume.shared.start()
         Reachability.shared.start()
         KeepAwake.shared.start()
