@@ -314,7 +314,7 @@ final class ComposerTextView: NSTextView {
     static func read(_ pb: NSPasteboard, textAllowed: Bool = true) -> Result {
         // Files first: Finder also puts their names as text and their icon as an image on the pasteboard.
         let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
-        if !urls.isEmpty { return .files(urls.map(\.path)) }
+        if !urls.isEmpty { return .files(urls.map { keep($0) ?? $0.path }) }
         // Cells and styled text out of Excel, Numbers or Word come with a picture of themselves, sometimes first: the text is
         // meant, at any length (long, it becomes a text file as any long text does, never a picture of the cells).
         if textAllowed, let types = pb.types, types.contains(.string), types.contains(.rtf) || types.contains(.tabularText),
@@ -331,6 +331,19 @@ final class ComposerTextView: NSTextView {
             }
         }
         return .none
+    }
+
+    /// A file in the system's own temporary folder (the screenshot's floating thumbnail hands such a one) is gone soon after: a copy
+    /// among the pasted ones is taken instead. nil for any other file.
+    private static func keep(_ file: URL) -> String? {
+        let path = file.resolvingSymlinksInPath().path
+        guard path.hasPrefix("/var/folders/") || path.hasPrefix("/private/var/folders/"),
+              (try? file.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true else { return nil }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let stem = file.deletingPathExtension().lastPathComponent, ext = file.pathExtension.isEmpty ? "" : "." + file.pathExtension
+        var url = dir.appendingPathComponent(stem + ext), n = 2
+        while FileManager.default.fileExists(atPath: url.path) { url = dir.appendingPathComponent("\(stem) \(n)\(ext)"); n += 1 }
+        return (try? FileManager.default.copyItem(at: file, to: url)) != nil ? url.path : nil
     }
 
     private static func writeImage(_ pb: NSPasteboard) -> String? {
