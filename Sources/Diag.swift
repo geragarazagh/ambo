@@ -267,15 +267,12 @@ enum Diag {
 
     private struct MainThreadPort: Sendable { let port: thread_act_t }
 
-    /// Nobody waits for the window: a stall is still seen, up to a second late, and the Mac is not woken ten times a second for days.
-    static let background = Mutex(false)
-
     private static func watch(_ main: MainThreadPort) {
         let answered = Mutex(true)
         let frames = UnsafeMutableBufferPointer<UInt>.allocate(capacity: 64)
         while true {
             answered.withLock { $0 = true }
-            usleep(useconds_t((background.withLock { $0 } ? 1000 : pingMs) * 1000))
+            usleep(useconds_t(pingMs * 1000))
             answered.withLock { $0 = false }
             let sent = DispatchTime.now().uptimeNanoseconds
             DispatchQueue.main.async { answered.withLock { $0 = true } }
