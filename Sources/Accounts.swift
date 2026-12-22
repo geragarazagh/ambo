@@ -152,7 +152,9 @@ struct AccountState: Equatable, Sendable {
                     if let was = accounts.states[p], was.installed { found[p] = was }
                 }
                 if !Reachability.shared.online {
-                    for (p, st) in found where st.installed && !st.ready { found[p] = accounts.states[p] ?? AccountState(installed: true, signed: .unknown) }
+                    for (p, st) in found where st.installed && !st.ready {
+                        found[p] = accounts.states[p].flatMap { $0.installed ? $0 : nil } ?? AccountState(installed: true, signed: .unknown)
+                    }
                 }
                 let joined = found.filter { $0.value.ready && accounts.states[$0.key].map { !$0.ready } ?? false }.map(\.key)
                 accounts.states = found
