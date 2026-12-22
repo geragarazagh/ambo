@@ -282,7 +282,7 @@ enum ChatFilter: String, CaseIterable {
             table.deselectAll(nil)
             programmatic = false
             selectionOrder = []
-        } else if query.isEmpty || ghost {
+        } else if query.isEmpty || ghost || (oldIndex != nil && !rows.isEmpty && Store.shared.chat(sel).map(filter.admits) == false) {
             // The open chat left the list: the one now in its place, else the one before.
             let chats = rows.enumerated().compactMap { (i, r) -> (Int, UUID)? in if case .chat(let id) = r { return (i, id) }; return nil }
             let start = oldIndex ?? 0
