@@ -224,8 +224,12 @@ enum ProseRenderer {
                 let item: NSMutableAttributedString
                 let color = quote ? UIColor.secondaryLabel : UIColor.label
                 if bullet {
-                    style.headIndent = indent + 16
-                    style.tabStops = [NSTextTab(textAlignment: .left, location: indent + 16)]
+                    // 16 pt, wider once the bullet grows past it: at the largest text sizes the tab had no stop left
+                    // and the item's words were not drawn at all (2026-12-22).
+                    let dot = ceil(("•" as NSString).size(withAttributes: [.font: body]).width)
+                    let column = max(16, dot + (body.pointSize * 0.3).rounded())
+                    style.headIndent = indent + column
+                    style.tabStops = [NSTextTab(textAlignment: .left, location: indent + column)]
                     item = NSMutableAttributedString(string: "•\t", attributes: [.font: body, .foregroundColor: color, .paragraphStyle: style])
                 } else {
                     // A numbered item as the Mac draws it (MarkdownRenderer): the number in digits of one width, set
