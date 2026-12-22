@@ -125,6 +125,7 @@ final class FileChip: ChipBackground {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel((path as NSString).lastPathComponent)
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: Text.remove) { [weak self] in MainActor.assumeIsolated { self?.remove() }; return true }])
     }
     required init?(coder: NSCoder) { fatalError("not used") }
 

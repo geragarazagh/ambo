@@ -64,6 +64,7 @@ final class QueueStrip: NSStackView {
 /// after it.
 final class QueuePill: NSView {
     private static let removeName = "Remove"   // the system's word for taking an item off a list
+    private static let queued = "Queued"
     var onEdit: (() -> Void)?
     var onRemove: (() -> Void)?
     let label = NSTextField(labelWithString: "")
@@ -114,7 +115,8 @@ final class QueuePill: NSView {
         ])
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(label.stringValue)
+        setAccessibilityLabel(Self.queued + ": " + label.stringValue)
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: Self.removeName) { [weak self] in MainActor.assumeIsolated { self?.onRemove?() }; return true }])
         toolTip = q.text.count > 400 ? String(q.text.prefix(400)) + "…" : q.text
     }
     required init?(coder: NSCoder) { fatalError("not used") }
