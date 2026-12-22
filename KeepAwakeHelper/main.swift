@@ -102,13 +102,14 @@ final class Keeper: @unchecked Sendable {
         } else if sleepDisabled() != true {
             // The mark first: a crash or a power cut between the two then leaves a mark the next start clears, never a 1
             // nobody will give back. No mark, no hold: a 1 this helper could not say was its own would stay for good.
+            let had = heldByHelper()
             guard FileManager.default.createFile(atPath: heldMark, contents: nil) else {
                 log.error("the held mark could not be written: sleep is not disabled")
                 return false
             }
             let done = setSleepDisabled(true)
             // pmset failed: the mark goes, so the person's own 1 set later is not taken for this helper's.
-            if !done || sleepDisabled() == false { try? FileManager.default.removeItem(atPath: heldMark) }
+            if !done && !had || sleepDisabled() == false { try? FileManager.default.removeItem(atPath: heldMark) }
         }
         return sleepDisabled() ?? false
     }
