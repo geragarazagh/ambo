@@ -66,7 +66,8 @@ final class FileAttachment: TranscriptAttachment {
             var w = min(natural, width), h = w * shown.size.height / shown.size.width
             let most = 570 * scale
             if h > most { h = most; w = max(h * shown.size.width / shown.size.height, min(width, 240 * scale)) }
-            return CGSize(width: floor(w), height: floor(h))
+            // A strip much wider than high had no height for the player, or none at all, which ended the app.
+            return CGSize(width: floor(w), height: floor(max(h, 72 * scale)))
         case .pdf:
             return CGSize(width: width, height: floor(width * min(shown.size.height / shown.size.width, 1.5)))
         case .text:

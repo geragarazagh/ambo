@@ -577,7 +577,7 @@ final class ImageAttachment: TranscriptAttachment {
             h = maxHeight
             w = h * naturalSize.width / naturalSize.height
         }
-        return CGSize(width: floor(w), height: floor(h))
+        return CGSize(width: max(1, floor(w)), height: max(1, floor(h)))   // a strip much wider than high had no height, and was not shown
     }
 
     @MainActor override func makeView() -> NSView { InlineImageView(attachment: self) }
