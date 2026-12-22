@@ -64,6 +64,8 @@ import Foundation
     /// a process that ends before that leaves no trace of it in the session (measured 2026-12-20).
     private var awaited: [String] = []
     let acknowledges = true
+    /// A turn's first message was written and the CLI has not answered with anything yet: an «idle» now is the last turn's.
+    private var unstarted = false
     private var resumeFailure: String?
 
     /// `/compact` was sent and its `compact_boundary` has not come: a result without one says why it did not run.
@@ -133,6 +135,7 @@ import Foundation
             pieces.markBoundary()
         } else {
             beginTurn(deferred: true)
+            unstarted = true
         }
         var message: [String: Any] = [
             "type": "user",
@@ -255,6 +258,7 @@ import Foundation
         initSeen = false
         unconfirmed = []
         awaited = []
+        unstarted = false
         resumeFailure = nil
         do {
             child = try ChildProcess(
@@ -408,6 +412,10 @@ import Foundation
             emit(.session(id: id))
         }
         switch wire.kind {
+        case .ignore, .state, .control, .background, .title, .commandList, .initialized: break
+        default: unstarted = false
+        }
+        switch wire.kind {
         case .ignore:
             break
         case .initialized(let skills, let terminal):
@@ -429,6 +437,8 @@ import Foundation
             }
         case .state(let state):
             // At rest the CLI's own queue is empty: whatever it took without giving it back (a command) is done too.
+            if state == "running" { unstarted = false }
+            if state == "idle", unstarted { break }
             if state == "idle" {
                 awaited = []
                 emit(.taken(all: true))
