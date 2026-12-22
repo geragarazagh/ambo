@@ -305,12 +305,14 @@ enum ChatFilter: String, CaseIterable {
         }
     }
 
-    /// The visible rows' contents brought up to date in place.
+    /// The contents of every row that has a view brought up to date in place: the table keeps some just out of sight too, and
+    /// those came into view with an old status, time or dot.
     private func refreshVisible() {
-        let r = table.rows(in: table.visibleRect)
-        for i in r.lowerBound..<min(r.upperBound, rows.count) {
-            (table.view(atColumn: 0, row: i, makeIfNecessary: false) as? ChatRowView).map { configure($0, row: i) }
-            if rows[i] == .note { (table.view(atColumn: 0, row: i, makeIfNecessary: false) as? HeaderRowView)?.label.stringValue = KeepDeleted.current.note }
+        table.enumerateAvailableRowViews { [weak self] _, i in
+            guard let self, i >= 0, i < self.rows.count else { return }
+            let v = self.table.view(atColumn: 0, row: i, makeIfNecessary: false)
+            (v as? ChatRowView).map { self.configure($0, row: i) }
+            if self.rows[i] == .note { (v as? HeaderRowView)?.label.stringValue = KeepDeleted.current.note }
         }
     }
 
