@@ -68,8 +68,9 @@ final class AudioPlayback {
     /// The length is read off the main thread, once for each version of the file.
     func readDuration(_ path: String) {
         Task {
-            let asset = Self.asset(path)
-            guard let d = try? await asset.load(.duration).seconds, d.isFinite, d > 0 else { return }
+            let asset = Self.asset(path), stamp = FileStamp.of(path)
+            // Written on meanwhile: the length is of neither version, and the watch asks again.
+            guard let d = try? await asset.load(.duration).seconds, d.isFinite, d > 0, FileStamp.of(path) == stamp else { return }
             durations[path] = d
             changed()
         }
@@ -77,8 +78,8 @@ final class AudioPlayback {
 
     func forget(_ path: String) {
         durations[path] = nil
+        if path == self.path { stop() }   // which keeps the place
         positions[path] = nil
-        if path == self.path { stop() }
     }
 
     func toggle(_ path: String, title: String) {
@@ -289,6 +290,7 @@ final class AudioRowView: NSView {
         setAccessibilityElement(true)
         setAccessibilityRole(.group)
         setAccessibilityLabel(attachment.title)
+        stamp = FileStamp.of(path)
         AudioPlayback.shared.add(self)
         AudioPlayback.shared.readDuration(path)
         refresh()
@@ -321,11 +323,14 @@ final class AudioRowView: NSView {
         attachment?.diag(window == nil ? "row.detach" : "row.attach")
         guard window != nil else { FileWatch.shared.unwatch(self); return }
         FileWatch.shared.watch([path], by: self) { [weak self] _ in self?.fileChanged() }
-        refresh()
+        // Written again while the row was off the screen: the old take played.
+        if FileStamp.of(path) != stamp { fileChanged() } else { refresh() }
     }
+    private var stamp: FileStamp?
 
     /// Written again: its length is read anew and it starts from the beginning. Gone: the row stays, greyed.
     private func fileChanged() {
+        stamp = FileStamp.of(path)
         AudioPlayback.shared.forget(path)
         AudioPlayback.shared.readDuration(path)
         refresh()
