@@ -45,7 +45,8 @@ private struct ShareSheet: View {
     let providers: [NSItemProvider]
     let done: () -> Void
     @State private var text = ""
-    @State private var chat: UUID? = Vault.chats.first?.id
+    /// nil: a new chat. The top one was an unrelated agent's as often as not, and Send there cannot be taken back.
+    @State private var chat: UUID?
     @State private var loaded: [ShareLoader.Loaded] = []
     @State private var slot = ShareInbox.slot()
     @State private var loading = true
