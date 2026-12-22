@@ -119,6 +119,9 @@ import AppKit
         let ready = Accounts.shared.states.filter(\.value.ready).keys
         if !ready.isEmpty, !ready.contains(Catalog.lastUsed.model.provider), let m = Catalog.visible.first(where: { ready.contains($0.provider) }) {
             Catalog.remember(model: m.id, effort: Catalog.effort(Catalog.defaultEffort, for: m))
+            if let open = (NSApp.delegate as? AppDelegate)?.main?.pane.chatID, let c = Store.shared.chat(open), c.messages.isEmpty, !ready.contains(c.provider) {
+                Chats.shared.controller(open).setModel(m.id)
+            }
         }
         Welcome.close()
     }
