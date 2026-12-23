@@ -15,6 +15,8 @@ struct Spoken: Codable, Identifiable, Equatable {
     var route: Route
     /// Samples, once it has ended.
     var count: Int?
+    /// Files added to the message while it was said (none in one kept by an older build).
+    var added: [AddedFile]?
     /// Send was pressed: the message goes with the words. New Chat's choices with it.
     var send = false
     var model = "", effort = "", folder: String?
@@ -177,6 +179,16 @@ final class PhoneDictation {
         forget(s.id)
     }
 
+    /// A moment of the dictation being said, by its sound. A photo is there seconds after it was chosen: it belongs to the choice.
+    struct Moment { fileprivate let id: UUID, at: Double }
+    var moment: Moment? { now.map { Moment(id: $0.id, at: Double(levels.count) * 0.05) } }
+    /// A file came into the message: the model is told where in the words.
+    func added(_ name: String, at m: Moment) {
+        let file = AddedFile(at: m.at, name: name)
+        if now?.id == m.id { now?.added = (now?.added ?? []) + [file]; now?.save() }
+        else if let i = waiting.firstIndex(where: { $0.id == m.id }), saidEnd[m.id] == nil { waiting[i].added = (waiting[i].added ?? []) + [file]; waiting[i].save() }
+    }
+
     /// The person went to another chat: the one being said goes with them.
     func moved(to route: Route?) {
         guard let route, now != nil, now?.route != route else { return }
@@ -250,7 +262,7 @@ final class PhoneDictation {
                     await self.received()
                 } else if let count = s.count, self.saidEnd[s.id].map({ Date().timeIntervalSince($0) > 20 }) ?? true {
                     var f = Frame(.soundEnd)
-                    f.upload = s.id; f.size = count
+                    f.upload = s.id; f.size = count; f.added = s.added
                     self.saidEnd[s.id] = Date()
                     self.send(f)
                 } else {

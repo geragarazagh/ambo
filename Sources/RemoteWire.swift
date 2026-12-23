@@ -61,7 +61,8 @@
 // Still version 2 (kinds only a side that knows them gets): dictation on the phone. A phone that has it says «dictation» in
 // `caps`; the Mac answers it with `dictates` (whether STT is there to recognise), at once and on every change. The phone records,
 // sends the sound as it is said (`sound`: `upload` the dictation's id, `index` its first sample, `bytes` 16 kHz mono 16-bit little
-// endian) and keeps the whole of it until the Mac answers `heard`; `soundEnd` says how many samples there are (`size`). The Mac asks
+// endian) and keeps the whole of it until the Mac answers `heard`; `soundEnd` says how many samples there are (`size`) and
+// which files were added to the message while it was said (`added`; an older Mac passes over it). The Mac asks
 // for what it lacks with `soundMore` (`index`: from which sample). Everything may be said twice: the Mac recognises an id once.
 import Foundation
 
@@ -299,6 +300,9 @@ struct RemoteHit: Codable, Sendable, Equatable, Identifiable {
     var updated: Date
 }
 
+/// A file added to the message while a dictation was being said, and the second of it.
+struct AddedFile: Codable, Sendable, Equatable { var at: Double, name: String }
+
 /// Everything either side sends, as one JSON object with `t` naming the kind and only that kind's fields set.
 struct Frame: Codable, Sendable, Equatable {
     var t: Kind
@@ -330,7 +334,7 @@ struct Frame: Codable, Sendable, Equatable {
                          // → file, then its bytes in binary frames | error (req)
         case diag        // lines, req: the phone's own diagnostics, JSON Lines as its Diag wrote them → diagged (req)
         case sound       // upload, index, bytes: a piece of a dictation
-        case soundEnd    // upload, size: all of it was said → heard | soundMore
+        case soundEnd    // upload, size, added: all of it was said → heard | soundMore
         case soundDrop   // upload: thrown away
         case debugged    // req, text or bytes: the answer to the Mac's `debug`
         // Mac → phone
@@ -418,6 +422,8 @@ struct Frame: Codable, Sendable, Equatable {
     var bytes: Data?         // debugged (not `data`: Frame.data() is the encoded frame)
     // added within version 2 (the agents' debugging commands)
     var caps: [String]?      // hello: what this phone answers beyond the version («debug»)
+
+    var added: [AddedFile]?  // soundEnd
 
     init(_ t: Kind) { self.t = t }
 

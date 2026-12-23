@@ -356,6 +356,7 @@ private enum Text {
     private func setChips(_ new: [String], action: String) {
         let old = chips.paths
         guard old != new else { return }
+        if speaking { Dictation.shared.added(new.filter { !old.contains($0) }) }
         textView.breakUndoCoalescing()
         if new.count > old.count, Array(new.prefix(old.count)) == old { chips.add(Array(new.dropFirst(old.count))) }
         else if new == old.filter(new.contains) { chips.keep(only: new) } else { chips.set(new) }

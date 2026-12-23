@@ -38,3 +38,6 @@ enum SessionFiles {
     nonisolated static func removeBrain(_ session: String) {}
     @MainActor static func forgetLater(_ provider: Provider, session: String) {}
 }
+
+/// As in RemoteWire.swift.
+struct AddedFile: Codable, Sendable, Equatable { var at: Double, name: String }

@@ -7,7 +7,7 @@
 // where it is ended. Ended by the key in another app, STT pastes them there; begun there, it goes on here.
 //
 // The text comes twice: as said, for the person, and marked for the model (where the speech paused, what a second model
-// heard in a doubtful place). The chat shows the first; the second goes to the model with the message that holds the
+// heard in a doubtful place, where a file was added while they spoke). The chat shows the first; the second goes to the model with the message that holds the
 // words (`heard`) in the same chat, through its draft or queue. The sound stays in STT's history.
 import AppKit
 import Security
@@ -58,6 +58,8 @@ import Security
     /// Send was pressed: the message goes with the words.
     private(set) var sendAfter = false
     private var askedAt = Date.distantPast
+    /// The files added while the recording runs, in the order STT was told of them.
+    private var added: [String] = []
     private var told = false
     private var retry: Timer?
     private var tokens: [any NSObjectProtocol] = []
@@ -106,31 +108,73 @@ import Security
         say(["do": "cancel"])
     }
 
+    /// Files put into the message while the person speaks: the model is told where in the words each came.
+    func added(_ paths: [String]) {
+        guard case .recording = state else { return }
+        for p in paths {
+            added.append(p)
+            say(["do": "added", "at": Double(levels.count) * 0.05])   // by the sound itself, as the wave
+        }
+    }
+
     // MARK: what the model gets
 
-    private struct Said { let text: String, marked: String, chat: UUID? }
+    /// `added`: the files of its marks [+1], [+2]…: paths, or a phone's names.
+    private struct Said {
+        let text: String, marked: String, added: [String]
+        var chat: UUID?
+
+        /// The marked text with its files named as the message names them. One taken off again, or gone with another chat, leaves no
+        /// mark. `files`: those of the message no mark has yet.
+        func marked(with files: inout [String]) -> String {
+            var out = marked
+            // From the end: a file taken off and added again came the last time.
+            for (n, name) in added.enumerated().reversed() {
+                let i = files.lastIndex(of: name) ?? files.lastIndex { Said.same(name, $0) }
+                let file = i.map { (files.remove(at: $0) as NSString).lastPathComponent }
+                if let file { out = out.replacingOccurrences(of: "[+\(n + 1)]", with: "[+" + file + "]") }
+                else { for m in [" [+\(n + 1)]", "[+\(n + 1)] "] { out = out.replacingOccurrences(of: m, with: "") } }
+            }
+            return out
+        }
+        /// A phone's file as it lies here: a name already taken has a number after it (RemoteSession.write).
+        private static func same(_ name: String, _ path: String) -> Bool {
+            guard !name.hasPrefix("/") else { return false }
+            let safe = name.replacingOccurrences(of: ":", with: "-") as NSString, here = (path as NSString).lastPathComponent as NSString
+            guard safe.pathExtension == here.pathExtension else { return false }
+            let a = safe.deletingPathExtension, b = here.deletingPathExtension
+            return a == b || b.hasPrefix(a + " ") && Int(b.dropFirst(a.count + 1)) != nil
+        }
+    }
     private var said: [Said] = []
 
     /// `text` with every dictation in it in its marked form; nil when it holds none that has marks. One the person has
     /// edited is no longer what was heard and goes as it stands.
     /// Each goes with one message: kept after it, a short «Да.» marked every later message that held it, typed ones too.
-    func heard(_ text: String, in chat: UUID?) -> String? {
+    func heard(_ text: String, in chat: UUID?, files: [String] = []) -> String? {
         guard !text.hasPrefix("/") else { return nil }   // a command's argument is read by a program
-        var places: [(Range<String.Index>, String)] = [], used = IndexSet()
+        var places: [(Range<String.Index>, String)] = [], used = IndexSet(), files = files, named = false
         // The latest first, at its last place: the same words dictated twice are two places in the text.
         for (i, s) in said.enumerated().reversed() where s.chat == chat {
             var end = text.endIndex
             while let r = text.range(of: s.text, options: .backwards, range: text.startIndex..<end) {
-                if Self.whole(r, in: text), !places.contains(where: { $0.0.overlaps(r) }) { places.append((r, s.marked)); used.insert(i); break }
+                if Self.whole(r, in: text), !places.contains(where: { $0.0.overlaps(r) }) {
+                    let before = files.count
+                    places.append((r, s.marked(with: &files)))
+                    if files.count < before { named = true }
+                    used.insert(i)
+                    break
+                }
                 end = text.index(before: r.upperBound)
             }
         }
-        let marked = places.contains { text[$0.0] != $0.1 }
+        // By words: a mark taken out again leaves the spaces as STT joined them.
+        let marked = places.contains { text[$0.0].split(whereSeparator: \.isWhitespace) != $0.1.split(whereSeparator: \.isWhitespace) }
         said = said.enumerated().filter { !used.contains($0.offset) }.map(\.element)
         guard marked else { return nil }
         var out = text
         for (r, m) in places.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) { out.replaceSubrange(r, with: m) }
-        return out + "\n\n" + Self.legend
+        return out + "\n\n" + (named ? Self.legend.dropLast() + Self.fileLegend + ")" : Self.legend)
     }
     private static func whole(_ r: Range<String.Index>, in t: String) -> Bool {
         func word(_ c: Character) -> Bool { c.isLetter || c.isNumber }
@@ -141,13 +185,15 @@ import Security
     /// What the marks mean, for a model that has never seen them.
     static let legend = "(Dictated. [1:47]: went on at this second after a silence. {word}: a second speech model heard this here; {–}: it heard nothing here, so the word before may not have been said.)"
 
+    static let fileLegend = " [+name]: this attached file was added at that moment."
+
     /// The words went into another chat (theirs is gone): their marks with them.
-    func moved(from: UUID, to: UUID) { said = said.map { $0.chat == from ? Said(text: $0.text, marked: $0.marked, chat: to) : $0 } }
+    func moved(from: UUID, to: UUID) { for i in said.indices where said[i].chat == from { said[i].chat = to } }
 
     /// Kept while the words may still be waiting in a draft or a queue.
-    func keep(text: String, marked: String, chat: UUID?) {
+    func keep(text: String, marked: String, added: [String] = [], chat: UUID?) {
         guard !text.isEmpty else { return }
-        said.append(Said(text: text, marked: marked, chat: chat))
+        said.append(Said(text: text, marked: marked, added: added, chat: chat))
         if said.count > 50 { said.removeFirst() }
     }
 
@@ -252,7 +298,7 @@ import Security
 
     enum FarReply { case text(String), more(Int), failed }
     /// `scope`: the phone, for the marks until its message comes. `ended`: STT has all of it and is reading.
-    private struct Far { var scope: UUID, ended = false, reply: (FarReply) -> Void }
+    private struct Far { var scope: UUID, ended = false, added: [String] = [], reply: (FarReply) -> Void }
     private var far: [UUID: Far] = [:]
     /// Read already: the phone may ask again on a new link, and nothing is recognised twice.
     private var farRead: [(id: UUID, text: String)] = []
@@ -264,12 +310,12 @@ import Security
         far[id] = Far(scope: scope, reply: reply)
         say(["do": "sound", "id": id.uuidString, "from": from, "data": data.base64EncodedString()])
     }
-    func farEnd(_ id: UUID, count: Int, scope: UUID, reply: @escaping (FarReply) -> Void) {
+    func farEnd(_ id: UUID, count: Int, added: [AddedFile] = [], scope: UUID, reply: @escaping (FarReply) -> Void) {
         if let r = farRead.last(where: { $0.id == id }) { reply(.text(r.text)); return }
         guard fd >= 0, isThere else { return }   // asked again when STT is back (`dictates`)
         let reading = far[id]?.ended == true
-        far[id] = Far(scope: scope, ended: true, reply: reply)
-        if !reading { say(["do": "end", "id": id.uuidString, "count": count]) }
+        far[id] = Far(scope: scope, ended: true, added: added.map(\.name), reply: reply)
+        if !reading { say(["do": "end", "id": id.uuidString, "count": count, "added": added.map(\.at)]) }
     }
     func farDrop(_ id: UUID) {
         guard far.removeValue(forKey: id) != nil else { return }
@@ -285,7 +331,7 @@ import Security
             let text = d["text"] as? String ?? ""
             far[id] = nil
             farRead = farRead.suffix(20) + [(id, text)]
-            keep(text: text, marked: d["marked"] as? String ?? text, chat: f.scope)
+            keep(text: text, marked: d["marked"] as? String ?? text, added: f.added, chat: f.scope)
             f.reply(.text(text))
         case "failed":
             far[id] = nil
@@ -297,7 +343,7 @@ import Security
     /// A phone's message is on its way into `chat`: the marks of what was dictated for it go with it. False: nothing of it was.
     func moved(from scope: UUID, to chat: UUID, in text: String) -> Bool {
         let mine = said.indices.filter { said[$0].chat == scope && text.contains(said[$0].text) }
-        for i in mine { said[i] = Said(text: said[i].text, marked: said[i].marked, chat: chat) }
+        for i in mine { said[i].chat = chat }
         return !mine.isEmpty
     }
 
@@ -341,6 +387,7 @@ import Security
             // By STT's key: the composer in front takes it.
             if field == nil { field = front() }
             levels = []
+            added = []
             sendAfter = false
             stopped = nil
             askedAt = .distantPast
@@ -364,7 +411,7 @@ import Security
             show(.reading)
         case "text":
             let text = d["text"] as? String ?? "", f = field, chat = self.chat, send = sendAfter
-            keep(text: text, marked: d["marked"] as? String ?? text, chat: chat)
+            keep(text: text, marked: d["marked"] as? String ?? text, added: added, chat: chat)
             over()
             if let f, f.dictationChat == chat {
                 // Nothing heard, Send pressed: what was typed goes.

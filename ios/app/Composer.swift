@@ -172,7 +172,7 @@ struct Composer: View {
             Task {
                 var lost = false
                 for item in items {
-                    if let f = try? await item.loadTransferable(type: PickedFile.self) { model.attach([f.url], to: load.route) } else { lost = true }
+                    if let f = try? await item.loadTransferable(type: PickedFile.self) { model.attach([f.url], load) } else { lost = true }
                 }
                 model.endLoading(load)
                 if lost { model.say(Text.unreadable) }
@@ -183,7 +183,7 @@ struct Composer: View {
             let load = model.beginLoading(route)
             Task {
                 let copied = await Task.detached(priority: .userInitiated) { urls.compactMap(Self.copyIn) }.value
-                model.attach(copied, to: load.route)
+                model.attach(copied, load)
                 model.endLoading(load)
                 if copied.count < urls.count { model.say(Text.unreadable) }
             }

@@ -180,10 +180,14 @@ final class AmboModel {
     /// Files being read out of the photo library or a drop, by chat: Send waits for them, or the message went without its photo.
     var loadingFiles: [Route: Int] = [:]
     /// One such reading. New Chat may become a chat while it lasts: what it brings goes where the draft went, not into the next New Chat.
-    final class Loading { fileprivate(set) var route: Route; fileprivate init(_ r: Route) { route = r } }
+    final class Loading {
+        fileprivate(set) var route: Route
+        fileprivate let moment: PhoneDictation.Moment?
+        fileprivate init(_ r: Route, _ m: PhoneDictation.Moment?) { route = r; moment = m }
+    }
     @ObservationIgnored private var loads: [Loading] = []
     func beginLoading(_ route: Route) -> Loading {
-        let l = Loading(route)
+        let l = Loading(route, dictation.moment)
         loads.append(l)
         loadingFiles[route, default: 0] += 1
         return l
@@ -1117,7 +1121,7 @@ final class AmboModel {
                 return (try? d.write(to: url, options: .atomic)) != nil ? url : nil
             }.value
             endLoading(load)
-            if let url { attach([url], to: load.route) } else { say(Text.pasteLost) }
+            if let url { attach([url], load) } else { say(Text.pasteLost) }
         }
     }
 
@@ -1166,7 +1170,9 @@ final class AmboModel {
         return dir
     }
 
-    func attach(_ urls: [URL], to route: Route) {
+    /// What a loading brought, at the moment it was chosen.
+    func attach(_ urls: [URL], _ l: Loading) { attach(urls, to: l.route, at: l.moment) }
+    func attach(_ urls: [URL], to route: Route, at moment: PhoneDictation.Moment? = nil) {
         for u in urls {
             // The same file again (a second press of Paste, a photo chosen twice) adds nothing, as on the Mac.
             if drafts[route]?.attachments.contains(where: { SameFile.are($0.url, u) }) == true {
@@ -1174,6 +1180,7 @@ final class AmboModel {
                 continue
             }
             drafts[route, default: Draft()].attachments.append(Attachment(url: u))
+            if let m = moment ?? dictation.moment { dictation.added(u.lastPathComponent, at: m) }
         }
     }
 

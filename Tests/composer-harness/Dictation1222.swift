@@ -50,6 +50,16 @@ extension Harness {
         check("not inside a word", d.heard("Дата", in: nil), nil as String?)
         check("the last of two places", d.heard("Да, Да", in: nil) ?? "", "Да, {Да}\n\n" + Dictation.legend)
 
+        // Files added while speaking: each named where it came; one taken off again leaves no mark.
+        let said = "вот эта [+1] картинка [+2] и эта. [+3]", plain = "вот эта картинка и эта."
+        d.keep(text: plain, marked: said, added: ["/a/1.png", "/a/2.png", "/a/1.png"], chat: nil)
+        check("files at their moment", d.heard(plain, in: nil, files: ["/a/2.png", "/a/1.png"]) ?? "",
+              "вот эта картинка [+2.png] и эта. [+1.png]\n\n" + Dictation.legend.dropLast() + Dictation.fileLegend + ")")
+        d.keep(text: plain, marked: said, added: ["a", "b", "c"], chat: nil)
+        check("no file left, no marks", d.heard(plain, in: nil, files: ["/x/d"]), nil as String?)
+        d.keep(text: plain, marked: "вот эта [+1] картинка и эта.", added: ["IMG.png"], chat: nil)
+        check("a phone's file under the name it has here", d.heard(plain, in: nil, files: ["/p/IMG 2.png"])?.hasPrefix("вот эта [+IMG 2.png] картинка") ?? false, true)
+
         // A phone's dictation: its marks wait under the phone and go with its own message alone.
         let phone = UUID(), chat = UUID()
         d.keep(text: "и Мавин паспорт", marked: "и Мавин {мамин} паспорт", chat: phone)

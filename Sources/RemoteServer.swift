@@ -724,7 +724,7 @@ struct RemoteDevice: Codable, Sendable {
             Dictation.shared.farSound(id, from: from, d, scope: device) { [weak self] in self?.heard(id, $0) }
         case .soundEnd:
             guard let id = f.upload, let count = f.size, let device else { return }
-            Dictation.shared.farEnd(id, count: count, scope: device) { [weak self] in self?.heard(id, $0) }
+            Dictation.shared.farEnd(id, count: count, added: f.added ?? [], scope: device) { [weak self] in self?.heard(id, $0) }
         case .soundDrop:
             if let id = f.upload { Dictation.shared.farDrop(id) }
         case .diag:
