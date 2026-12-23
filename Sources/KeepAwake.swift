@@ -1,6 +1,6 @@
 // Keep Mac awake (Settings ▸ General; `ambo-cli keep-awake`): while Ambo is open the Mac does not sleep (the phone
 // must be able to reach Ambo at any time). Three values:
-// - Off: the Mac sleeps as System Settings say.
+// - Off: the Mac sleeps as System Settings say, but not while a chat works (Chats.holdActivity).
 // - On: an IOKit power assertion (PreventUserIdleSystemSleep) held while Ambo runs; idle sleep is off, a closed lid
 //   without an external display still sleeps the Mac (IOPMLib.h says so, and so it measures). No root needed.
 // - On with Lid Closed: the same assertion, plus the system's SleepDisabled switch, which only root may set, through

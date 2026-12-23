@@ -96,6 +96,11 @@ struct Chat: Codable, Identifiable, Sendable {
     /// The last turn was cut by Ambo's end and nothing has gone on since: the foot says «Interrupted», with the automatic
     /// continue or a Continue (Interrupted.swift). nil otherwise; optional, older files decode unchanged.
     var interrupted: Bool?
+    /// Begun with the messages of another provider's chat, and no session of its own has them yet: the first message takes them
+    /// along (ChatController.hand). nil otherwise; optional, older files decode unchanged.
+    var handover: Bool?
+    /// Ambo's own mark on a chat whose `autoResume` is set (ChatSeal.swift). nil otherwise.
+    var seal: String?
     /// When the chat went into Recently Deleted; nil for a chat in the list. Optional: older files decode unchanged.
     var deletedAt: Date?
 
@@ -271,7 +276,7 @@ extension ChatDraft {
     private var copies: [UUID: [URL]] = [:]
     static let trouble = Notification.Name("AmboStoreTrouble")
 
-    nonisolated private static func encode(_ c: Chat) throws -> Data {
+    nonisolated static func encode(_ c: Chat) throws -> Data {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
         e.dateEncodingStrategy = .iso8601
@@ -303,7 +308,13 @@ extension ChatDraft {
         let read = Set(box.all.map(\.0))
         unreadable = files.indices.filter { !read.contains($0) }.map { files[$0] }
         for u in unreadable { Diag.log("store.unreadable", ["file": u.lastPathComponent]) }
-        for (i, c) in box.all {
+        for (i, read) in box.all {
+            var c = read
+            if c.autoResume != nil, !ChatSeal.holds(c) {
+                Diag.log("store.unsealed", ["chat": c.id.uuidString])
+                c.autoResume = nil
+            }
+            c.seal = nil
             let name = c.id.uuidString.lowercased()
             if files[i].deletingPathExtension().lastPathComponent.lowercased() != name {
                 // A copy under another name («<id> copy.json»): erased with the chat, or it brought the chat back next launch.
@@ -518,7 +529,7 @@ extension ChatDraft {
         // Encoded on the writer's queue: a long chat's JSON is megabytes, made once a second while it streams.
         writer.async {
             do {
-                try Self.encode(c).write(to: url, options: .atomic)
+                try Self.encode(ChatSeal.sealed(c)).write(to: url, options: .atomic)
                 DispatchQueue.main.async { MainActor.assumeIsolated { Store.shared.saved(id, nil) } }
             } catch {
                 let why = error.localizedDescription

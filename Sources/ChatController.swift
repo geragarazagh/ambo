@@ -23,6 +23,7 @@ private enum Text {
     /// Apple's words for a failed attempt (Messages, App Store); ChatGPT says «Try again», Claude «Retry».
     static let tryAgain = "Try Again"
     static let chooseFolder = "Choose Folder…"
+    static let onCodex = "Continue in a New Chat on Codex"
     static let task = "1 task"
     static let tasks = "%d tasks"
     static let since = "since %@"
@@ -439,7 +440,9 @@ struct ComposerDraft {
 
     /// What the status line's action words do.
     enum StatusAction: Equatable {
-        case tryAgain, chooseFolder, toggleAutoResume(on: Bool), compact, cancelCompact, continueCut
+        case tryAgain, chooseFolder, toggleAutoResume(on: Bool), compact, cancelCompact, continueCut, newChatOnCodex
+        /// Opens something on the Mac's screen: not offered to the phone.
+        var macOnly: Bool { self == .chooseFolder || self == .newChatOnCodex }
         var title: String {
             switch self {
             case .continueCut: return InterruptedText.continueNow
@@ -447,6 +450,7 @@ struct ComposerDraft {
             case .cancelCompact: return Compaction.Words.cancel
             case .tryAgain: return Text.tryAgain
             case .chooseFolder: return Text.chooseFolder
+            case .newChatOnCodex: return Text.onCodex
             case .toggleAutoResume(let on): return on ? AutoResumeText.turnOn : AutoResumeText.turnOff
             }
         }
@@ -468,13 +472,41 @@ struct ComposerDraft {
             return compactNext ? [.cancelCompact] : [.compact]
         }
         guard let e = lastError, let c = chat else { return [] }
-        if ChatStatus.paused(c) != nil { return [.toggleAutoResume(on: false)] }
-        if resumeTime(c) != nil { return [.toggleAutoResume(on: true)] }
+        let codex: [StatusAction] = codexModel == nil ? [] : [.newChatOnCodex]
+        if ChatStatus.paused(c) != nil { return [.toggleAutoResume(on: false)] + codex }
+        if resumeTime(c) != nil { return [.toggleAutoResume(on: true)] + codex }
         // The plan's own notice, or a plan used up: nothing to try before the reset. Antigravity's quota pattern also takes
         // a passing 429 or rate limit, which the next try gets past: with the plan not spent it keeps Try Again.
-        if AutoResume.isLimit(e) || AutoResume.spent(c) { return [] }
+        if AutoResume.isLimit(e) || AutoResume.spent(c) { return codex }
         guard !busy else { return [] }
         return folderGone ? [.chooseFolder, .tryAgain] : [.tryAgain]
+    }
+
+    /// The Codex model a chat stopped by a usage limit can go on with: the first of the picker, or of Codex's own list
+    /// when the picker shows none, once Codex is installed and
+    /// signed in; nil in a Codex chat or without Codex, and then nothing is offered.
+    private var codexModel: ModelInfo? {
+        guard let c = chat, c.provider != .codex, !working, Accounts.shared.states[.codex]?.ready == true else { return nil }
+        return Catalog.picker.first { $0.provider == .codex } ?? Catalog.models(of: .codex).first
+    }
+
+    /// The conversation goes on in a chat of its own on Codex; this one stays as it is, its automatic continue off, or both
+    /// would do the same work after the reset. The new chat shows everything said so far, and its first message carries it to
+    /// the model (Chat.handover).
+    private func goOnWithCodex() {
+        guard let m = codexModel, let c = chat else { return }
+        if c.autoResume != nil { toggleAutoResume() }
+        let new = store.newDraft(model: m, effort: Catalog.effort(c.effort, for: m)).id
+        store.update(new) {
+            $0.title = c.title
+            $0.autoTitle = c.autoTitle
+            $0.titlesWritten = c.titlesWritten
+            $0.folder = c.folder
+            $0.messages = c.messages
+            $0.handover = true
+        }
+        Chats.shared.controller(new).send(text: AutoResumeText.message, attachments: [], quote: nil, auto: true)
+        (NSApp.delegate as? AppDelegate)?.main?.show(new)
     }
 
     /// The chat's folder is not there (renamed, moved, its disk unplugged): nothing can start in it until it is back or another is chosen.
@@ -536,6 +568,7 @@ struct ComposerDraft {
         switch actions[index] {
         case .tryAgain: tryAgain()
         case .chooseFolder: chooseFolder()
+        case .newChatOnCodex: goOnWithCodex()
         case .toggleAutoResume: toggleAutoResume()
         case .compact: setCompactNext(true)
         case .cancelCompact: setCompactNext(false)
@@ -998,7 +1031,7 @@ struct ComposerDraft {
         let from = min(turnFrom, c.messages.count)
         guard let asked = c.messages[..<from].lastIndex(where: { $0.role == .user }), asked > 0 else { return nil }
         return Handover.block(Array(c.messages[..<asked]), missed: false, window: Self.contextWindow(c.model),
-                              name: { Catalog.info($0, provider: c.provider).name })
+                              name: { Catalog.model($0)?.name ?? $0 })
     }
 
     /// Gives a message to the engine. The messages no process has read (Chat.unseen: the last one ended first, or a Stop
@@ -1016,6 +1049,12 @@ struct ComposerDraft {
             ids = missed.map(\.id) + ids
             text = (missed + [m]).map { PromptText.compose(text: $0.heard ?? $0.text, attachments: $0.attachments, quote: $0.quote) }
                 .joined(separator: "\n\n")
+            attachments = []
+            quote = nil
+        }
+        // A chat begun with another provider's messages: its new session has none of them until this one brings them.
+        if let c = chat, c.handover == true, c.sessionId == nil, let block = conversationBeforeTurn {
+            text = HandoverText.prefixed(PromptText.compose(text: text, attachments: attachments, quote: quote), with: block)
             attachments = []
             quote = nil
         }
@@ -1078,7 +1117,7 @@ struct ComposerDraft {
             if let c = chat, let old = c.sessionId, !old.isEmpty, old != sid {
                 SessionFiles.replaced(provider: c.provider, session: old, chat: id)
             }
-            store.update(id, notify: false) { $0.sessionId = sid }
+            store.update(id, notify: false) { $0.sessionId = sid; $0.handover = nil }
             // A new chat's turn starts before its session has an id, and the helpers' folder is named by that id: looked
             // for now, not at the status line's next change of word (one self-test run in about ten listed
             // no helper for a whole turn whose word never changed).
@@ -1666,9 +1705,20 @@ private struct WeakObserver { weak var value: ChatObserver? }
     /// A compaction setting changed: every chat in memory sets its idle compaction and its line anew.
     func compactionChanged() { controllers.values.forEach { $0.scheduleIdleCompaction(); $0.lineChanged() } }
 
-    /// While any chat works, App Nap must not slow the app with its windows hidden or closed (Quit.swift).
+    /// While any chat works, App Nap must not slow the app with its windows hidden or closed (Quit.swift), and the Mac does
+    /// not go to sleep by itself in the middle of the work, whatever Settings ▸ General ▸ Keep Mac awake says (2026-12-23). A chat that
+    /// only waits for its wake-up time does not hold the Mac.
     private var activity: NSObjectProtocol?
+    private var awake: NSObjectProtocol?
+    var holdsMacAwake: Bool { awake != nil }
     func holdActivity() {
+        let runs = controllers.values.contains { $0.busy || !$0.backgroundTasks.isEmpty }
+        if runs, awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled], reason: "Chats working")
+        } else if !runs, let a = awake {
+            ProcessInfo.processInfo.endActivity(a)
+            awake = nil
+        }
         let any = controllers.values.contains(where: \.working)
         if any, activity == nil {
             activity = ProcessInfo.processInfo.beginActivity(options: [.userInitiatedAllowingIdleSystemSleep], reason: "Chats working")

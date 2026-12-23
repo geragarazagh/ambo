@@ -15,6 +15,7 @@ struct EngineConfig: Sendable {
 }
 /// As Sources/Engine.swift's (a switch of provider's handover, put before the first message).
 struct HandoverText: Sendable, Equatable {
+    static func prefixed(_ content: String, with block: String) -> String { block + "\n\n" + content }
     var missed: String
     var whole: String
     func prefixed(_ content: String, fresh: Bool) -> String {

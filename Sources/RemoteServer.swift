@@ -670,11 +670,11 @@ struct RemoteDevice: Codable, Sendable {
             // continue armed, a limit reset), and a place alone then pressed another action.
             let ctl = Chats.shared.controller(id)
             if let words = f.text {
-                guard let i = ctl.statusActions.firstIndex(where: { $0.title == words && $0 != .chooseFolder }) else { return }
+                guard let i = ctl.statusActions.firstIndex(where: { $0.title == words && !$0.macOnly }) else { return }
                 ctl.statusAction(i)
             } else {
                 // Counted among those the phone was offered (line(_:)): Choose Folder… opens a panel on the Mac and is not one.
-                let offered = ctl.statusActions.indices.filter { ctl.statusActions[$0] != .chooseFolder }
+                let offered = ctl.statusActions.indices.filter { !ctl.statusActions[$0].macOnly }
                 let i = f.index ?? 0
                 if offered.indices.contains(i) { ctl.statusAction(offered[i]) }
             }
@@ -1390,7 +1390,7 @@ struct RemoteDevice: Codable, Sendable {
         let provider = c?.provider ?? .claude
         let name = c.map { Catalog.info($0.model, provider: $0.provider).name }
         let limits = [ctl.tokensLine, UsageLimits.of(provider).line(model: name)].filter { !$0.isEmpty }.joined(separator: " · ")
-        return (text, ctl.busy, limits.isEmpty ? nil : limits, ctl.statusActions.filter { $0 != .chooseFolder }.map(\.title), ctl.canSwitchProvider,
+        return (text, ctl.busy, limits.isEmpty ? nil : limits, ctl.statusActions.filter { !$0.macOnly }.map(\.title), ctl.canSwitchProvider,
                 // Restart Session: -1 when it does not apply, else the background tasks it would end.
                 ctl.canRestart ? ctl.backgroundTasks.count : -1)
     }

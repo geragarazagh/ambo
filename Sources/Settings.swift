@@ -15,7 +15,7 @@ private enum Text {
     static let awakeOff = "Off"
     static let awakeOn = "On"
     static let awakeLid = "On with Lid Closed"
-    static let awakeOffNote = "The Mac sleeps as set in System Settings."
+    static let awakeOffNote = "The Mac sleeps as set in System Settings, but not while a chat is working."
     static let awakeOnNote = "While Ambo is open, the Mac doesn’t sleep on its own. Closing the lid still puts it to sleep."
     static let awakeLidNote = "While Ambo is open, the Mac doesn’t sleep, even with the lid closed."
     static let awakeApproval = "Turn on Ambo in System Settings > General > Login Items & Extensions to keep the Mac awake with the lid closed."

@@ -48,6 +48,7 @@ home folder.
 - Chats: `~/.local/share/ambo/chats/<uuid>.json`, one plain JSON file per chat, written atomically by the app.
   `AMBO_DATA_DIR` points a test copy (`TEST=1 ./build`) and its command line at another folder; the real app never
   takes one (Store.swift, `root`), and its command line refuses to run with it set. Use a test copy for anything scripted.
+  An automatic continue in a chat's file counts after a launch only with Ambo's own mark on it (ChatSeal.swift).
 - Diagnostics: `~/.local/share/ambo/diag/YYYY-MM-DD.jsonl` (Diag.swift), local only, seven days. Main-thread stalls of
   250 ms or more are logged with a sampled stack; `crumb` is set only when the last mark fell inside the stall. The
   iPhone app logs the same way and its lines arrive here over the wire as «phone.» events with a `device` field

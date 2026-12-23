@@ -58,6 +58,7 @@ env_of=(
   review1213 "AMBO_IDLE_SHUTDOWN=1"
   review1217 "AMBO_STUB_PROCESS=1"
   roast1220 "AMBO_STUB_PROCESS=1"
+  answers1223 "AMBO_STUB_PROCESS=1 AMBO_ACCOUNTS=claude:in,gemini:in,codex:in"
   review2 "AMBO_CLI_GUARD=1 AMBO_STUB_DELAY=3"
 )
 for t in ${(ko)env_of}; do
