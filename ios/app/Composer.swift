@@ -275,9 +275,13 @@ struct Composer: View {
     /// The «/» list's rows for the field as it is: the open chat's provider's own (a new chat has none until its first
     /// turn tells the Mac its provider's list). The caret is taken to be at the end.
     private func slashRows(_ draft: Draft) -> [SlashEntry] {
-        guard let q = SlashMenuLogic.query(draft.text, caret: (draft.text as NSString).length),
-              case .chat(let id) = route, model.current?.id == id else { return [] }
-        return SlashMenuLogic.filter(model.current?.commands ?? [], q)
+        guard let q = SlashMenuLogic.query(draft.text, caret: (draft.text as NSString).length) else { return [] }
+        switch route {
+        case .chat(let id): return model.current?.id == id ? SlashMenuLogic.filter(model.current?.commands ?? [], q) : []
+        case .new:
+            let n = model.newCommands
+            return n.model == newModel && n.folder == newFolder ? SlashMenuLogic.filter(n.list, q) : []
+        }
     }
 
     /// A row taken: «/name » into the field; never sent.

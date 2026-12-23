@@ -72,6 +72,9 @@ struct ChatScreen: View {
                 newEffort = AmboModel.effort(model.defaultEffort, for: model.model(newModel), fallback: model.defaultEffort)
             }
             .onChange(of: model.newChatAsk) { _, _ in takeAsk() }
+            .onChange(of: [newModel, newFolder ?? "", model.phase == .live ? "live" : ""], initial: true) { _, _ in
+                if route == .new { model.askCommands(model: newModel, folder: newFolder) }
+            }
             .onChange(of: [newModel, newEffort, newFolder ?? ""]) { _, p in if route == .new, !p[0].isEmpty { model.newPick = p } }
             // A folder the Mac no longer offers: back to its working folder, as the subtitle then showed none and the Mac
             // refused the message. An empty list is the Mac not heard yet, not every folder gone.
