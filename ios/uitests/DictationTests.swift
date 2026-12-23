@@ -107,7 +107,7 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(photos.waitForExistence(timeout: 5), "the menu")
         pause(1)
         XCTAssertTrue(photos.exists, "and it stays open while the wave runs")
-        photos.tap()
+        photos.tap()   // over the quotes testFieldHasAnEnd leaves in this chat: the field's glass took the touch (2026-12-23)
         let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 15), "photo picker")
         photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()

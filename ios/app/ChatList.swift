@@ -51,6 +51,9 @@ struct ChatList: View {
     @State private var renaming: UUID?
     @State private var newName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
+    @Environment(\.colorSchemeContrast) private var contrast
+    /// The time and the last words. SwiftUI's secondary grey stays as pale as it was under Increase Contrast.
+    private var grey: AnyShapeStyle { contrast == .increased ? AnyShapeStyle(.primary.opacity(0.8)) : AnyShapeStyle(.secondary) }
     /// The unread dot: 10 pt and 6 pt down at the default size, level with the headline's first line.
     @ScaledMetric(relativeTo: .headline) private var dot: CGFloat = 10
     @ScaledMetric(relativeTo: .headline) private var dotDrop: CGFloat = 6
@@ -195,7 +198,7 @@ struct ChatList: View {
                 } header: {
                     SwiftUI.Text(model.keepNote)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(grey)
                         .textCase(nil)
                         .frame(maxWidth: .infinity)
                         .padding(.vertical, 6)
@@ -223,12 +226,12 @@ struct ChatList: View {
                         if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                         SwiftUI.Text(Self.when(hit.updated))
                             .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(grey)
                             .lineLimit(1)
                     }
                     SwiftUI.Text(Self.marked(hit.snippet, q))
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(grey)
                         .lineLimit(2)
                 }
                 .padding(.vertical, 2)
@@ -263,12 +266,12 @@ struct ChatList: View {
                 if !typeSize.isAccessibilitySize { Spacer(minLength: 8) }
                 SwiftUI.Text(when)
                     .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(grey)
                     .lineLimit(1)
             }
             SwiftUI.Text(c.preview)
                 .font(.subheadline)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(grey)
                 .lineLimit(2)
         }
         .padding(.vertical, 2)

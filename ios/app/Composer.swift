@@ -155,7 +155,9 @@ struct Composer: View {
                 .padding(.leading, 14)
                 .padding(.trailing, 5)
                 .padding(.vertical, 5)
-                .glassEffect(.regular.interactive(), in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+                // Not interactive: the + menu opens over a tall field (two quotes, a picture), and glass that answers touches took
+                // them from the menu; no row of it could be chosen (iOS 27.2, 2026-12-23).
+                .glassEffect(.regular, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
             }
         }
         .padding(.horizontal, 12)
