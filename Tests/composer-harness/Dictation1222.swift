@@ -115,10 +115,19 @@ extension Harness {
             check("a file pasted while speaking", composer.draft.attachments.last ?? "", "/System/Applications/Clock.app")
             let before = tv.string
             pb.clearContents(); pb.setString("слова", forType: .string); press()
-            check("words are not", tv.string == before && composer.draft.attachments.count == 3, true)
+            let words = composer.draft.attachments.last ?? ""
+            check("words pasted while speaking are a file", tv.string == before && composer.draft.attachments.count == 4
+                && words.hasSuffix(".txt") && (try? String(contentsOfFile: words, encoding: .utf8)) == "слова", true)
+            let long = String(repeating: "длинный текст ", count: 48_000)
+            pb.clearContents(); pb.setString(long, forType: .string); press()
+            check("a long text too", composer.draft.attachments.count == 5
+                && (try? String(contentsOfFile: composer.draft.attachments.last ?? "", encoding: .utf8)) == long, true)
+            pb.clearContents(); pb.setString("", forType: .string); press()
+            check("an empty text is nothing", composer.draft.attachments.count, 5)
+            shoot("pasted")
             let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
             pb.clearContents(); pb.setData(r?.representation(using: .png, properties: [:]), forType: .png); press()
-            check("a picture pasted while speaking", composer.draft.attachments.count, 4)
+            check("a picture pasted while speaking", composer.draft.attachments.count, 6)
         }
         d.take(["is": "reading"]); d.take(["is": "text", "text": "Про вторую.", "marked": "Про вторую."])
         check("the words follow the last quote", tv.string.hasSuffix("\u{FFFC}\nПро вторую."), true)

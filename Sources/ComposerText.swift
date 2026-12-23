@@ -158,11 +158,11 @@ final class ComposerTextView: NSTextView {
     }
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool { takesFiles(item.action) ?? super.validateUserInterfaceItem(item) }
 
-    /// Paste while a dictation has the text: a locked text view refuses it, but files and pictures are still taken. nil: not asked here.
+    /// Paste while a dictation has the text: a locked text view refuses it, but whatever is pasted is taken as a file (`take`). nil: not asked here.
     private func takesFiles(_ a: Selector?) -> Bool? {
         guard onDictationKey != nil, let a, [#selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:))].contains(a) else { return nil }
         let pb = NSPasteboard.general
-        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.availableType(from: [.png, .tiff]) != nil
+        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.availableType(from: [.png, .tiff, .string]) != nil
     }
 
     // MARK: quotes
@@ -324,8 +324,9 @@ final class ComposerTextView: NSTextView {
     /// (Inserted as typing, by insertText, it joined the typing around it, and one ⌘Z took the whole text.)
     /// Files, an image and long text become chips (one «Paste» step of the composer's).
     private func take(_ pb: NSPasteboard) {
-        // While a dictation has the text, files and pictures still come in; words do not.
-        switch Intake.read(pb, textAllowed: onDictationKey == nil) {
+        // While a dictation has the text's place, words come in as a file however short they are: put into the text they would
+        // be out of sight under the wave, and ⌘V would look like a key not pressed (his recording 2026-12-23).
+        switch Intake.read(pb, longText: onDictationKey == nil ? Intake.longText : 0) {
         case .files(let paths): onFiles?(paths)
         case .text: super.pasteAsPlainText(nil)
         case .unsaved: Intake.tellUnsaved(in: window)
@@ -352,7 +353,8 @@ final class ComposerTextView: NSTextView {
     static let longText = 9_876
     static let dir = Store.root.appendingPathComponent("pasted", isDirectory: true)
 
-    static func read(_ pb: NSPasteboard, textAllowed: Bool = true) -> Result {
+    /// Text longer than `longText` characters becomes a file.
+    static func read(_ pb: NSPasteboard, textAllowed: Bool = true, longText: Int = longText) -> Result {
         // Files first: Finder also puts their names as text and their icon as an image on the pasteboard.
         let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         if !urls.isEmpty { return .files(urls.map { keep($0) ?? $0.path }) }
