@@ -393,6 +393,9 @@ extension ChatDraft {
     }
 
     func isDraft(_ id: UUID) -> Bool { drafts.contains(id) }
+    /// At most this many new chats with text (his word 2026-12-23: 98, a bound nobody meets): New Chat then opens the
+    /// oldest of them (MainWindowController.beginNewChat), so nothing typed is thrown away.
+    static let maxDrafts = 98
 
     /// A new chat left with no message and nothing typed goes (its file too, if text once kept it); one with
     /// messages or typed text stays.

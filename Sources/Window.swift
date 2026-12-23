@@ -328,6 +328,13 @@ extension NSToolbarItem.Identifier {
         }
         sidebar.clearSearch()
         pane.saveDraftNow()
+        let kept = Store.shared.chats.values.filter(\.isDraftWithText)
+        if kept.count >= Store.maxDrafts, let oldest = kept.min(by: { $0.created < $1.created }) {
+            sidebar.select(oldest.id)
+            show(oldest.id)
+            pane.focusComposer()
+            return
+        }
         let last = Catalog.lastUsed
         let c = Store.shared.newDraft(model: last.model, effort: last.effort)
         sidebar.showFresh(c.id)

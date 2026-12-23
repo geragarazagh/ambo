@@ -147,6 +147,19 @@ import AppKit
         let got = app.startNewChat(model: other, effort: nil)
         check(got.flatMap { Store.shared.chat($0) }.map { $0.messages.isEmpty && !$0.isDraftWithText } == true, "beside 12 drafts New Chat is an empty chat")
         check(drafts().count == 12 && drafts().map(\.model) == models, "and the drafts stay as they were")
+        // At the limit New Chat opens the oldest draft, on its own model.
+        while drafts().count < Store.maxDrafts {
+            let d = Store.shared.newDraft(model: model, effort: Catalog.defaultEffort)
+            Store.shared.update(d.id) { $0.draft = ChatDraft(text: "Надиктовано \(made.count)", attachments: []) }
+            made.append(d.id)
+        }
+        m.show(his.id)
+        let first = drafts().first
+        let atLimit = app.startNewChat(model: other, effort: nil)
+        check(atLimit == first?.id && drafts().first?.model == first?.model, "at \(Store.maxDrafts) drafts New Chat opens the oldest, its model as it was")
+        m.show(his.id)
+        for id in made.dropFirst(12) { Store.shared.update(id) { $0.draft = nil } }
+        app.startNewChat()   // the checks below begin on an empty chat
         // One that is not touched adds no second row, pressed again or left and made anew.
         let rows = Store.shared.chats.count
         for _ in 0..<3 { app.startNewChat() }

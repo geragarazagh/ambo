@@ -236,6 +236,8 @@ import AppKit
         m.newChat(nil)
         m.window?.makeKeyAndOrderFront(nil)
         guard let id = m.pane.chatID, let c = Chats.shared.existing(id) else { return nil }
+        // At the drafts' limit New Chat is the oldest draft: it keeps the model it was written for.
+        guard c.chat?.isDraftWithText != true else { return id }
         if let model, c.chat?.model != model.id { c.setModel(model.id) }
         if let effort { c.setEffort(effort) }
         return id
