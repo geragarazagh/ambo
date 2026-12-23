@@ -3,6 +3,9 @@
 // The two are one thing: STT's own key (⌥⌘Space) with Ambo in front starts the same dictation as the button; in any
 // other app it gives plain text, as always. The connection and its messages: STT's mac/ambo.swift, the top.
 //
+// A recording follows the person: begun in one chat it runs on in whichever chat they open, and the words go to the chat
+// where it is ended. Ended by the key in another app, STT pastes them there; begun there, it goes on here.
+//
 // The text comes twice: as said, for the person, and marked for the model (where the speech paused, what a second model
 // heard in a doubtful place). The chat shows the first; the second goes to the model with the message that holds the
 // words (`heard`) in the same chat, through its draft or queue. The sound stays in STT's history.
@@ -30,12 +33,14 @@ import Security
         case reading                 // stopped, the last words are being recognised
     }
     private(set) var state = State.off
-    /// How loud, ten a second, the newest last.
-    private(set) var levels: [Double] = []
+    /// How loud each 50 ms of the recording was.
+    private(set) var levels: [Float] = []
+    /// Of the recording being shown; `stopped` once its last words are being read.
+    private(set) var since: Date?, stopped: Date?
     /// The composer this dictation is for.
     private(set) weak var field: DictationField?
-    /// The chat it was begun in: the main window's composer is one for all chats, and the words went to whichever stood in it
-    /// when they came, sent too if Send had been pressed.
+    /// The chat it was ended in: the main window's composer is one for all chats, and another may stand in it by the time the
+    /// words come.
     private var chat: UUID?
     /// The words for a chat no longer in its composer, or whose window is gone: into its draft, or (`send`) sent with it.
     var deliver: (UUID, String, Bool) -> Void = { _, _, _ in }
@@ -47,14 +52,15 @@ import Security
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
     private var buffer = Data()
-    private var sendAfter = false
+    /// Send was pressed: the message goes with the words.
+    private(set) var sendAfter = false
     private var askedAt = Date.distantPast
     private var told = false
     private var retry: Timer?
     private var tokens: [any NSObjectProtocol] = []
 
     func add(_ f: DictationField) { fields.add(f) }
-    func isFor(_ f: DictationField) -> Bool { field === f && f.dictationChat == chat }
+    func isFor(_ f: DictationField) -> Bool { field === f && (stopped == nil || f.dictationChat == chat) }
 
     // MARK: the button
 
@@ -64,20 +70,33 @@ import Security
         guard Date().timeIntervalSince(askedAt) > 1 else { return }
         askedAt = Date()
         field = f
-        chat = f.dictationChat
         say(["do": "start"])
     }
     /// The end of speaking: into the field, or (`send`) sent as soon as the words are here.
     func finish(send: Bool) {
         // Send pressed while the last words are read: the message waits for them.
-        if state == .reading, send { sendAfter = true; return }
+        if state == .reading, send { sendAfter = true; tell(); return }
         guard case .recording = state else { return }
         sendAfter = send
+        ended()
+        show(.reading)
         say(["do": "stop"])
     }
     /// Esc while the last words are read: they come into the field, unsent.
-    func unsend() { sendAfter = false }
-    /// Begun a moment ago: the second click of a double click on the microphone lands on what took its place.
+    func unsend() { sendAfter = false; tell() }
+    /// From here the words belong to the chat in front.
+    private func ended() {
+        guard stopped == nil else { return }
+        stopped = Date()
+        chat = field?.dictationChat
+    }
+    /// The person has gone to another window of Ambo: the recording is shown there.
+    private func follow() {
+        guard case .recording = state, let f = front(), f !== field else { return }
+        field = f
+        tell()
+    }
+    /// Begun a moment ago: the second click of a double click on the microphone lands on «stop», which took its place.
     var justBegun: Bool { if case .recording(let since) = state { Date().timeIntervalSince(since) < 0.6 } else { false } }
     func cancel() {
         guard case .recording = state else { return }
@@ -162,6 +181,7 @@ import Security
     }
 
     private func tellTakes() {
+        follow()
         guard fd >= 0 else { return }
         let takes = front() != nil
         guard takes != told else { return }
@@ -217,6 +237,7 @@ import Security
         show(.off)
         field = nil
         chat = nil
+        since = nil; stopped = nil; levels = []
     }
 
     private func say(_ d: [String: Any]) {
@@ -248,16 +269,29 @@ import Security
             if state == .off || state == .ready { show(model ? .ready : .off) }
         case "recording":
             // By STT's key: the composer in front takes it.
-            if field == nil { field = front(); chat = field?.dictationChat }
+            if field == nil { field = front() }
             levels = []
             sendAfter = false
+            stopped = nil
             askedAt = .distantPast
-            show(.recording(since: Date()))
+            // Begun before it came to Ambo: its first minutes are counted too.
+            let begun = Date().addingTimeInterval(-(d["seconds"] as? Double ?? 0))
+            since = begun
+            show(.recording(since: begun))
         case "level":
-            levels.append(d["level"] as? Double ?? 0)
-            if levels.count > 400 { levels.removeFirst(100) }
+            guard stopped == nil else { return }
+            if let new = d["levels"] as? [Double], let at = d["at"] as? Int, at >= 0, at <= 4 * 3600 * 20 {
+                if at > levels.count { levels += Array(repeating: 0, count: at - levels.count) }
+                levels += new.dropFirst(levels.count - at).map(Float.init)
+            } else {
+                // stt-cli 0.3 says one level for a tenth of a second.
+                let l = Float(d["level"] as? Double ?? 0)
+                levels += [l, l]
+            }
             field?.dictationChanged()
-        case "reading": show(.reading)
+        case "reading":
+            ended()
+            show(.reading)
         case "text":
             let text = d["text"] as? String ?? "", f = field, chat = self.chat, send = sendAfter
             keep(text: text, marked: d["marked"] as? String ?? text, chat: chat)
@@ -267,12 +301,12 @@ import Security
                 if !text.isEmpty || send { f.dictated(text, send: send) }
             } else if let chat, !text.isEmpty || send { deliver(chat, text, send) }
             else if !text.isEmpty { (f ?? front())?.dictated(text, send: false) }
-        case "cancelled": over()
+        case "cancelled": over()   // or ended in another app, and pasted there
         case "failed":
             Diag.log("dictation.failed", ["why": d["why"] as? String ?? ""])
             let busy = d["why"] as? String == "busy", f = field ?? front()
             // Busy with a dictation already running here is the answer to a second «start».
-            if case .recording = state, busy { return }
+            if since != nil, busy { return }
             over()
             f?.dictationFailed(busy: busy)
         default: break
@@ -281,16 +315,19 @@ import Security
 
     private func over() {
         askedAt = .distantPast
+        since = nil; stopped = nil; levels = []
         show(.ready)
         field = nil
         chat = nil
         sendAfter = false
-        levels = []
     }
 
     private func show(_ s: State) {
         guard s != state else { return }
         state = s
+        tell()
+    }
+    private func tell() {
         for f in fields.allObjects { (f as? DictationField)?.dictationChanged() }
     }
 }

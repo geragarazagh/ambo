@@ -285,9 +285,6 @@ import AppKit
         helpersPopover = nil
         if let c = controller {
             draftTimer?.invalidate()
-            // Another chat, or the window closed: the words said so far go into this chat's draft. Left running, its Done and Send
-            // stood over the next chat, whose Return sent the dictation to an agent off the screen.
-            if Dictation.shared.isFor(composer) { Dictation.shared.finish(send: false) }
             c.saveDraft(composer.draft)
             places[c.id] = transcript.place()
             controller = nil
@@ -313,7 +310,7 @@ import AppKit
         chatQueueChanged()
         chatModelChanged()
         chatStatusChanged()
-        composer.chatSwitched()
+        composer.dictationChanged()   // a recording goes on in the chat now shown
         updateTitleView()
         // Opened where the user sees it: read (Unread.swift).
         Unread.shared.readShown()

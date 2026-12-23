@@ -42,6 +42,8 @@ final class ComposerTextView: NSTextView {
     var placeholder = ""
     var onReturn: (() -> Void)?
     var onEscape: (() -> Void)?
+    /// While a dictation has the composer every key is its own (Composer.dictationKey).
+    var onDictationKey: ((NSEvent) -> Void)?
     var onFiles: (([String]) -> Void)?
     /// The «/» list's keys (SlashMenu.swift): asked first for every text command; true when it took the key.
     var onSlashKey: ((Selector) -> Bool)?
@@ -99,6 +101,7 @@ final class ComposerTextView: NSTextView {
     /// ⌘Return is no text command, so the key bindings never turn it into insertNewline: it is taken here. Not while
     /// an input method composes (its Return confirms the composition).
     override func keyDown(with event: NSEvent) {
+        if let f = onDictationKey { f(event); return }
         if Self.isReturn(event), event.modifierFlags.contains(.command), !hasMarkedText() {
             if SendKey.current.sends(event.modifierFlags) { onReturn?() } else { insertNewlineIgnoringFieldEditor(nil) }
             return
