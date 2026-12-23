@@ -8,7 +8,7 @@ import UIKit
 import UniformTypeIdentifiers
 
 /// A text read and ready to be shown. Made off the main thread, handed over once, and used there alone from then on.
-struct OpenedText: Identifiable, @unchecked Sendable {
+struct OpenedText: Identifiable, @unchecked Sendable {   // the storage is made on one thread and then used on the main one alone
     let id = UUID()
     let url: URL
     let storage: NSTextStorage
