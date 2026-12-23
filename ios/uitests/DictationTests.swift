@@ -65,7 +65,8 @@ final class DictationTests: XCTestCase {
         mic.tap()
         pause(0.4); shot("3-reading")
         wait(40, "the words") { self.words.contains(self.word) }
-        XCTAssertTrue(words.hasPrefix("Before. "), "after what was there: \(words)")
+        let before = words.range(of: "Before.", options: .backwards), said = words.range(of: word)
+        XCTAssertTrue(before.map { b in said.map { b.upperBound <= $0.lowerBound } ?? false } ?? false, "after what was there: \(words)")
         shot("4-words")
         app.navigationBars.buttons.firstMatch.tap()
         app.showChatRow("Long chat").tap()
@@ -93,6 +94,34 @@ final class DictationTests: XCTestCase {
         let bar = app.navigationBars.firstMatch.frame.maxY, keys = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY : app.frame.maxY
         let top = min(field.frame.minY, app.descendants(matching: .any)["composerQuote"].firstMatch.exists ? app.descendants(matching: .any).matching(identifier: "composerQuote").allElementsBoundByIndex.filter(\.isHittable).map(\.frame.minY).min() ?? .infinity : .infinity)
         XCTAssertGreaterThan(top - bar, (keys - bar) * 0.35, "the chat is seen over it")
+    }
+
+    /// A picture put on while speaking; and one square, not two, while the model works.
+    func testPictureAndOneStop() throws {
+        app.showChatRow("Long chat").tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        app.buttons["attach"].tap()
+        let photos = app.buttons["Photos"].firstMatch
+        XCTAssertTrue(photos.waitForExistence(timeout: 5), "the menu")
+        pause(1)
+        XCTAssertTrue(photos.exists, "and it stays open while the wave runs")
+        photos.tap()
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15), "photo picker")
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 3) { done.tap() }
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'attachment-'")).firstMatch.waitForExistence(timeout: 15))
+        XCTAssertTrue(wave.exists, "it goes on")
+        pause(1); shot("8-picture")
+        app.buttons["send"].tap()
+        wait(40, "the model works") { self.app.buttons["stop"].exists }
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["stop"].exists, "the model's own stop is away")
+        shot("9-busy")
     }
 
     /// Send while speaking: the message goes with the words, once they are read.

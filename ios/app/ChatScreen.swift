@@ -497,7 +497,7 @@ struct QuoteBar: View {
                     Button("Remove Quote", systemImage: "xmark.circle.fill", action: remove)
                         .labelStyle(.iconOnly)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .modifier(RemoveLook())
                         .buttonStyle(.plain)
                         .modifier(SmallTap())
                         .padding(5)

@@ -121,6 +121,7 @@ struct Composer: View {
                                                 AttachmentChip(attachment: a) { model.remove(a, from: route) }
                                             }
                                         }
+                                        .padding([.top, .trailing], 6)   // the × stands out of its picture, and was cut
                                     }
                                     .scrollIndicators(.hidden)
                                 }
@@ -133,7 +134,7 @@ struct Composer: View {
                     }
                     HStack(alignment: .bottom, spacing: 6) {
                         if dictating {
-                            DictationRow(since: model.dictation.since, stopped: model.dictation.stopped, levels: model.dictation.levels)
+                            DictationRow(voice: model.dictation)
                                 .transition(Self.turn)
                         } else {
                         TextField(Text.placeholder, text: Binding(
@@ -162,7 +163,7 @@ struct Composer: View {
         .frame(maxWidth: 760)
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 20,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
-        .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old { typing = true } }
+        .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old, !model.dictation.has(route) { typing = true } }
         .onAppear { if route == .new, model.drafts[.new]?.isEmpty ?? true { typing = true } }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -219,7 +220,8 @@ struct Composer: View {
             .disabled(!(voice.recording || voice.canStart))
             .accessibilityIdentifier("dictate")
         }
-        if busy {
+        // Not while a dictation runs: two squares side by side, one for the voice and one for the model (his word 2026-12-23).
+        if busy, !dictating {
             // Beside Send while something is typed: a turn gone wrong could not be stopped until the text was erased.
             Button(Text.stop, systemImage: "stop.circle.fill") { if !justSent { Haptic.tap(); model.stop() } }
                 .labelStyle(.iconOnly)
@@ -321,6 +323,14 @@ private struct QuotedAnswers: View {
                 }
             }
             .padding(.top, 6)
+    }
+}
+
+/// The × over a picture or a quote: white on a grey disc, seen on a black picture (3.4:1) and on a white one (6.2:1) alike. The
+/// symbol's own × is a hole, and on a dark picture it was black on black (his word 2026-12-23).
+struct RemoveLook: ViewModifier {
+    func body(content: Content) -> some View {
+        content.symbolRenderingMode(.palette).foregroundStyle(.white, Color(white: 0.38))
     }
 }
 
@@ -428,8 +438,7 @@ struct AttachmentChip: View {
             if removable {
                 Button(Text.remove, systemImage: "xmark.circle.fill", action: onRemove)
                     .labelStyle(.iconOnly)
-                    .foregroundStyle(.tertiary)
-                    .background(Circle().fill(Color(.systemBackground)).padding(2))
+                    .modifier(RemoveLook())
                     .buttonStyle(.plain)
                     .modifier(SmallTap())
                     .accessibilityLabel("\(Text.remove) \(attachment.name)")

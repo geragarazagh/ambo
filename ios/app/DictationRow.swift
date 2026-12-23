@@ -2,10 +2,12 @@
 import SwiftUI
 
 struct DictationRow: View {
-    let since: Date?, stopped: Date?
-    let levels: [Float]
+    /// Read here alone: its levels change ten times a second, and read by the composer they made all of it anew each time, an
+    /// open + menu with it.
+    let voice: PhoneDictation
 
     var body: some View {
+        let since = voice.since, stopped = voice.stopped, levels = voice.levels
         HStack(spacing: 10) {
             Wave(since: since, stopped: stopped, levels: levels)
                 .frame(height: WaveDrawing.height)
