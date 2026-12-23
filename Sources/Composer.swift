@@ -195,8 +195,7 @@ private enum Text {
         for v in [wave, spoken, stopMark] as [NSView] { v.alphaValue = 0; v.isHidden = true; content.addSubview(v) }
 
         textHeight = textScroll.heightAnchor.constraint(equalToConstant: 24)
-        let p = Self.padding, rows = NSLayoutGuide()
-        content.addLayoutGuide(rows)
+        let p = Self.padding
         NSLayoutConstraint.activate([
             glass.leadingAnchor.constraint(equalTo: leadingAnchor), glass.trailingAnchor.constraint(equalTo: trailingAnchor),
             glass.topAnchor.constraint(equalTo: topAnchor), glass.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -214,12 +213,11 @@ private enum Text {
             mic.widthAnchor.constraint(equalToConstant: 28), mic.heightAnchor.constraint(equalToConstant: 28),
             stopMark.centerXAnchor.constraint(equalTo: mic.centerXAnchor), stopMark.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
             stopMark.widthAnchor.constraint(equalToConstant: 26), stopMark.heightAnchor.constraint(equalToConstant: 26),
-            spoken.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -10), spoken.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
+            // In the text's row and nowhere else: the row of controls stays as it is.
+            spoken.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16), spoken.centerYAnchor.constraint(equalTo: textScroll.centerYAnchor),
             // The time's widest ordinary form is left room for, so the wave's edge does not move at ten minutes.
-            wave.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 8), wave.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -62),
-            // The middle of the text's row and the controls', under the files.
-            rows.topAnchor.constraint(equalTo: textScroll.topAnchor), rows.bottomAnchor.constraint(equalTo: controls.bottomAnchor),
-            wave.centerYAnchor.constraint(equalTo: rows.centerYAnchor), wave.heightAnchor.constraint(equalToConstant: DictationWave.height),
+            wave.leadingAnchor.constraint(equalTo: textScroll.leadingAnchor), wave.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -62),
+            wave.centerYAnchor.constraint(equalTo: textScroll.centerYAnchor), wave.heightAnchor.constraint(equalToConstant: DictationWave.height),
         ])
         Dictation.shared.add(self)
         refreshSend()
@@ -487,10 +485,9 @@ private enum Text {
         }
         dictating = on
         turn += 1
-        let own = [textScroll, modelPopup, effortPopup] as [NSView], its = [wave, spoken, stopMark] as [NSView], now = turn
+        let own = [textScroll] as [NSView], its = [wave, spoken, stopMark] as [NSView], now = turn
         textView.isEditable = !on
         textView.onDictationKey = on ? { [weak self] in self?.dictationKey($0) } : nil
-        for p in [modelPopup, effortPopup] { p.isEnabled = !on }
         for v in own { v.setAccessibilityHidden(on) }
         if on { slash.hide(); for v in its { v.isHidden = false } }
         let leave = on ? own : its, come = on ? its : own
@@ -551,7 +548,7 @@ private enum Text {
     override func hitTest(_ point: NSPoint) -> NSView? {
         let v = super.hitTest(point)
         guard dictating, let v else { return v }
-        return [mic, sendButton, plus, chips].contains { v.isDescendant(of: $0) } ? v : self
+        return v.isDescendant(of: textScroll) ? self : v
     }
 
     @objc private func sendClicked() { sendOrStop(fromReturn: false) }

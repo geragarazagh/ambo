@@ -88,6 +88,18 @@ extension Harness {
         check("+ is there", buttons().filter { $0 != "Remove" }, ["Attach Files", "Stop Dictation", "Send"])
         check("still no typing", { press(keyCode: 0, []); return tv.string.hasSuffix("\n") }(), true)
         shoot("files")
+        func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }
+        // As a click goes: from the window down.
+        func hit(_ v: NSView) -> NSView? {
+            guard let c = window.contentView, let over = c.superview else { return nil }
+            let r = v === tv ? v.visibleRect : v.bounds   // a pop-up's visibleRect is not its own bounds here
+            return c.hitTest(over.convert(v.convert(NSPoint(x: r.midX, y: r.midY), to: nil), from: nil))
+        }
+        let popups = all(composer).compactMap { $0 as? NSPopUpButton }
+        for (p, t) in zip(popups, ["Opus 5.6", "Medium"]) where p.numberOfItems == 0 { p.addItem(withTitle: t) }
+        window.contentView?.layoutSubtreeIfNeeded()
+        check("model and effort can be pressed while speaking", popups.count == 2 && popups.allSatisfy { $0.isEnabled && $0.alphaValue == 1 && hit($0) === $0 }, true)
+        check("the text cannot", hit(tv) === composer, true)
         // The clipboard is the person's own: only on a test machine (CLIPBOARD=1).
         if ProcessInfo.processInfo.environment["CLIPBOARD"] != nil {
             let pb = NSPasteboard.general, paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")

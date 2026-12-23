@@ -1,5 +1,5 @@
 // The composer while the person speaks: only the text is taken away. The wave stands in its place, one line high however
-// long the text is, the microphone's own place becomes «stop», beside it the time and Send. Files are added, looked at and
+// long the text is, the time at its end, and the microphone becomes «stop»; +, the model, the effort and Send stay and work. Files are added, looked at and
 // taken off as always, and quotes stand as tiles in the files' row, since the text that holds them is out of sight. While the last words are read the wave stands still, grey, a light going over it. The look and its numbers
 // were chosen on a film drawn first (dev/ambo.md, «Voice»: look/voice/redo).
 import AppKit
@@ -9,7 +9,7 @@ import AppKit
 /// it). A bar is drawn once its sound is known and never changes.
 @MainActor final class DictationWave: NSView {
     /// 50 ms of sound a bar, 80 pt a second.
-    static let perBar = 0.05, pitch: CGFloat = 4, bar: CGFloat = 2, height: CGFloat = 46
+    static let perBar = 0.05, pitch: CGFloat = 4, bar: CGFloat = 2, height: CGFloat = 30
     private static var speed: CGFloat { pitch / perBar }
 
     private let bars = CAShapeLayer(), light = CAShapeLayer()
