@@ -408,6 +408,7 @@ struct AttachmentChip: View {
     let attachment: Attachment
     var removable = true
     var onRemove: () -> Void
+    @State private var opened: URL?
     @State private var thumbnail: UIImage?
     @Environment(\.displayScale) private var scale
 
@@ -426,6 +427,13 @@ struct AttachmentChip: View {
                 }
             }
             .frame(width: 56, height: 56)
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            // Two screenshots look alike this small: a tap shows the one that will go.
+            .onTapGesture { opened = attachment.url }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Open \(attachment.name)")
+            .accessibilityAction { opened = attachment.url }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             // As the Mac's chip: the name in label, the size in secondary label.
             SwiftUI.Text(attachment.name)
@@ -453,6 +461,7 @@ struct AttachmentChip: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .modifier(FileOpener(url: $opened))
         .accessibilityIdentifier("attachment-\(attachment.name)")
         .task(id: attachment.url) {
             let r = QLThumbnailGenerator.Request(fileAt: attachment.url, size: CGSize(width: 56, height: 56),
