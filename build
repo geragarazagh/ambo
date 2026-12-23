@@ -11,7 +11,7 @@ cd "${0:A:h}"
 # The version changes per release, not per build (dev/apps.md, «Version numbers»). VERSION and FEED override the version
 # and the feed for a local update test only (an old-numbered copy against a feed served from this Mac, as the family's
 # builds take them; signing/release unsets both).
-name=Ambo version=${VERSION:-0.1} min=27.0 id=com.geragaraza.ambo app=Ambo.app
+name=Ambo version=${VERSION:-0.2} min=27.0 id=com.geragaraza.ambo app=Ambo.app
 # Updates (Sources/Updates.swift): the appcast.xml of the newest GitHub release, the family's rule (dev/release.md,
 # «Updates: Sparkle»), so publishing a release is publishing the update; the repository is the app's name in lower case.
 feed=${FEED:-https://github.com/geragarazagh/${(L)name}/releases/latest/download/appcast.xml}

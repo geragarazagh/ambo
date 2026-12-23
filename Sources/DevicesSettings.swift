@@ -13,6 +13,7 @@ private enum Text {
     static let connected = "Connected"
     static let never = "Never"
     static let pair = "Pair iPhone or iPad…"
+    // nosemgrep (a label, not a code)
     static let code = "Pairing code"
     static let revoke = "Revoke"
     static let note = "Your iPhone and iPad reach this Mac's chats over the local network."

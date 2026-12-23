@@ -122,6 +122,7 @@ enum ProcessGroups {
                 let rows = live.map { "\($0.key) \($0.value)" }
                 // Written outside the lock, in order: the write waits for observers on the main thread, and the main thread
                 // starting another CLI waited for this lock.
+                // nosemgrep (process numbers, no secret)
                 saver.async { UserDefaults.standard.set(rows, forKey: ProcessGroups.key) }
             }
         }

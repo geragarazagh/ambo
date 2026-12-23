@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 
 private enum Text {
     static let copy = "Copy"
+    // nosemgrep (a label, not a code)
     static let copyCode = "Copy Code"
     static let copied = "Copied"
     static let copyResponse = "Copy"

@@ -29,8 +29,8 @@ enum AutoResumeText {
     static let key = "continueAfterLimit"
     static var on: Bool {
         get { UserDefaults.standard.object(forKey: key) as? Bool ?? true }
-        // nosemgrep (a setting of the app, not sensitive data)
         set {
+            // nosemgrep (a setting of the app, not sensitive data)
             UserDefaults.standard.set(newValue, forKey: key)
             if newValue {
                 // Off and on again: the chats this took it from have it back, if nothing went on in them since.

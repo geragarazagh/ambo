@@ -29,6 +29,7 @@ struct Spoken: Codable, Identifiable, Equatable {
         try? FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
         return u
     }()
+    // nosemgrep (a dictation goes on with the screen locked: complete protection would refuse the write)
     func save() { try? JSONEncoder().encode(self).write(to: about, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication]) }
     func delete() { for u in [sound, about] { try? FileManager.default.removeItem(at: u) } }
     static func all() -> [Spoken] {
@@ -297,6 +298,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
     }
 
     private func open() -> Bool {
+        // nosemgrep (a dictation goes on with the screen locked: complete protection would refuse the write)
         guard FileManager.default.createFile(atPath: url.path, contents: nil, attributes: [.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication]),
               let h = try? FileHandle(forWritingTo: url) else { return false }
         file = h
