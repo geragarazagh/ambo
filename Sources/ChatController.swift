@@ -214,7 +214,7 @@ struct ComposerDraft {
     /// Compact chosen for the next message (the line's Compact): the next message the user sends first
     /// asks the provider to compact, and goes when that ends. Only in memory, as the offer that shows it.
     private(set) var compactNext = false
-    /// The clock the idle notice reads; Compact1213 moves it instead of waiting an hour.
+    /// The clock the idle notice reads.
     static var now: () -> Date = { Date() }
     private var activeToken: NSObjectProtocol?
     private var titleToken: NSObjectProtocol?

@@ -87,7 +87,7 @@ extension Engine {
     private var queue: [String] = []
     private var timer: Timer?
     private var turns = 0
-    /// «FAIL-TURN…»: the turn ends on a connection error, as Claude Code reports one (Try Again, Night1212 «tryagain»).
+    /// «FAIL-TURN…»: the turn ends on a connection error, as Claude Code reports one (Try Again).
     private var failTurn = false
     private var used = 18_000
 
@@ -231,36 +231,11 @@ extension Engine {
             onEvent?(.toolStarted(step))
             onEvent?(.toolFinished(id: step.id, failed: false, output: step.output))
         }
-        // «HELPERS…»: a turn that starts helpers as Claude Code does (Helpers1213.swift, HelperScenario): their files on
-        // disk under AMBO_CLAUDE_DIR, growing; a foreground helper's step stays open, a background one's closes at once and
-        // it is listed with a background command; the turn runs until stopped.
-        if text.hasPrefix("HELPERS"), let sid = config.resumeSessionId {
-            let sc = HelperScenario(sessionId: sid, cwd: config.cwd)
-            HelperScenario.current = sc
-            sc.start()
-            func agent(_ id: String, _ title: String, _ bg: Bool) -> ToolStep {
-                ToolSummary.claude(id: id, name: "Agent", input: ["description": title, "prompt": title + ": the brief.",
-                                                                  "subagent_type": "general-purpose", "run_in_background": bg], cwd: config.cwd)
-            }
-            onEvent?(.toolStarted(agent(HelperScenario.bigStep, "Measure the long transcript", false)))
-            onEvent?(.toolFinished(id: HelperScenario.bigStep, failed: false, output: "The long transcript loads in 180 ms."))
-            onEvent?(.toolStarted(agent(HelperScenario.goneStep, "Old helper", false)))
-            onEvent?(.toolFinished(id: HelperScenario.goneStep, failed: false, output: "Done."))
-            onEvent?(.toolStarted(agent(HelperScenario.bgStep, "Build the iPhone sheet", true)))
-            onEvent?(.toolFinished(id: HelperScenario.bgStep, failed: false, output: "Async agent launched successfully."))
-            onEvent?(.toolStarted(agent(HelperScenario.fgStep, "Read the screen recordings", false)))
-            let now = Date()
-            onEvent?(.background([
-                BackgroundTask(id: HelperScenario.bg, kind: "local_agent", title: "Build the iPhone sheet", parent: nil, since: now),
-                BackgroundTask(id: HelperScenario.nested, kind: "local_agent", title: "Check the wire file", parent: HelperScenario.bg, since: now),
-                BackgroundTask(id: HelperScenario.command, kind: "local_bash", title: "swift test --parallel", parent: nil, since: now),
-            ]))
-        }
         var sent = 0
         // AMBO_STUB_DELAY: seconds before the first word, as a real model thinks before it writes.
         var silent = Int((Double(ProcessInfo.processInfo.environment["AMBO_STUB_DELAY"] ?? "0") ?? 0) / 0.03)
         // «LONG-TURN» anywhere in the message: ten minutes of thinking, so a test decides when the turn ends (`interrupt`):
-        if text.contains("LONG-TURN") || text.hasPrefix("HELPERS") || ignoresStop { silent = Int(600 / 0.03) }
+        if text.contains("LONG-TURN") || ignoresStop { silent = Int(600 / 0.03) }
         // AMBO_STUB_RETRY: the turn opens with Claude Code's retry of a failed connection (api_retry, no HTTP status).
         if ProcessInfo.processInfo.environment["AMBO_STUB_RETRY"] != nil {
             onEvent?(.retrying(RetryNote(attempt: 3, max: 10, next: Date().addingTimeInterval(Double(silent) * 0.03), connection: true)))
@@ -350,7 +325,7 @@ extension Engine {
         }
     }
 
-    /// The figure the next turn reports (Compact1213 makes a turn end at a chosen fill).
+    /// The figure the next turn reports (a self-test makes a turn end at a chosen fill).
     func setUsed(_ n: Int) { used = n }
 
     func update(model: String, effort: String) {

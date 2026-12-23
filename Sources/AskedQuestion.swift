@@ -4,7 +4,7 @@
 // with a question shows that question; any other shows the answer's beginning, as before. Nothing is asked of a model and
 // nothing is guessed from the meaning: only the shape of the text's end is read, so the same answer always gives the
 // same row. The Mac's sidebar, the phone's list (it takes the Mac's preview) and `ambo-cli list --json` read it from here.
-// Foundation only: Tests/asked-harness builds this file and PlainText alone, on Linux too.
+// Foundation only.
 import Foundation
 
 enum AskedQuestion {

@@ -1,9 +1,9 @@
 // What Ambo reads of Claude Code's own folder (~/.claude, or $CLAUDE_CONFIG_DIR): a
 // session's transcript as the transcript view's messages, and the helpers (subagents) a session started, each with a
 // transcript of its own. Read only: nothing is ever written there. Foundation only and isolated to no actor, so the
-// big reads run off the main thread and a harness can build this file alone (Tests/helpers-harness).
+// big reads run off the main thread.
 //
-// The helpers' files, measured 2026-12-13 on Claude Code 2.1.332 (452 of them on a developer's Mac, Tests/helpers-harness):
+// The helpers' files, measured 2026-12-13 on Claude Code 2.1.332 (452 of them on a developer's Mac):
 // - Beside the session's transcript <projects>/<slug>/<sessionId>.jsonl, a folder <sessionId>/subagents/ holds, per
 //   helper, agent-<agentId>.jsonl (its transcript: the main transcript's lines, every one `isSidechain: true` with its
 //   `agentId`, plus bookkeeping lines of other types: attachment, api-request, api-request-shape, api-request-blob,

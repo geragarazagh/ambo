@@ -1,37 +1,27 @@
 #!/bin/zsh
-# Runs the UI tests against the real server: a TEST copy of Ambo (stand-in engine) in the test machine, started by
-# ../Tests/remote-harness/serve (REMOTE-TEST.md). Nothing listens on this Mac; the simulator reaches the machine's IP.
-#   ./test-real MACHINE DEVICE [ONLY] [ENV=VALUE ...]
-#   e.g. ./test-real mac-27b monkey-SE      (the copy must be running: VM_TOKEN=… ../Tests/remote-harness/serve start)
-#   MACHINE «local»: the TEST copy built in this repo (TEST=1 ./build) runs on this Mac, offscreen, on port 47642 (AMBO_LOCAL_PORT), with
-#   its data, stand-ins and bridge under $AMBO_LOCAL_DIR (default $TMPDIR/ambo-ios-local), so no test machine is needed
-#   and nothing is shared with a run against a machine (2026-12-13: the simulator reaches this Mac's own addresses).
+# Runs the UI tests against the real server: the TEST copy built in this repo (TEST=1 ./build; stand-in engine), offscreen on this
+# Mac, on port 47642 (AMBO_LOCAL_PORT), its data, stand-ins and bridge under $AMBO_LOCAL_DIR (default $TMPDIR/ambo-ios-local).
+#   ./test-real local DEVICE [ONLY] [ENV=VALUE ...]     e.g. ./test-real local monkey-SE AmboUITests/OutboxTests
 #   ONLY: an xcodebuild -only-testing value, or several with commas, to run tests one after another (default AmboUITests/AmboUITests); ENV=VALUE pairs go to the tests
 #   AMBO_FILLER=N (in the caller's environment): N chats that head the list, so the rows the tests need start below the
 #   screen (the default: 8 for AmboUITests/AmboUITests, 0 for the other classes; see «Filler chat» below).
-#   (TEST_RUNNER_ is added), e.g. AMBO_SHOTS=/path AMBO_SHOT_TAG=iphone-dark for ShotTests.
+#   (TEST_RUNNER_ is added), e.g. AMBO_SHOTS=/path (pictures of what a test saw).
 # What it does: restarts the copy with a 5 s pause before each answer (AMBO_STUB_DELAY, so a turn is long enough to
 # steer and stop), seeds the chats the tests read (below), pairs the simulator through pairing.json in the app's Documents, and serves the
-# tests' requests (files in the bridge folder: the simulator shares this Mac's file system): restart the server, start an
-# agent's session and stop it.
+# tests' requests (files in the bridge folder: the simulator shares this Mac's file system): restart the server, stop it, freeze it.
 set -e
 cd "${0:A:h}"
 # From here paths come from $PWD: a relative $0 («ios/test-real») is resolved against the new folder and points nowhere.
-machine=$1 device=$2 only=${3:-AmboUITests/AmboUITests}
+[ "$1" = local ] || { sed -n 2,5p test-real; exit 2; }
+device=$2 only=${3:-AmboUITests/AmboUITests}
 shift 3 2>/dev/null || shift $#
-if [ $machine = local ]; then
-  L=${AMBO_LOCAL_DIR:-${TMPDIR:-/tmp}/ambo-ios-local}
-  mkdir -p $L
-  bin="'${PWD:h}/Ambo Test.app/Contents/MacOS/Ambo'" rt=$L/rt port=${AMBO_LOCAL_PORT:-47642} bridge=$L/bridge
-  # Only a copy with the stand-in engine: one built with LIVE=1 gave the tests' phrases to real models with the run of this Mac
-  # (2026-12-20: eight Opus sessions, and five tests failed for want of the stand-in's answers).
-  # The mark is a string over 15 bytes: a shorter one lives inside the instructions, where grep does not see it.
-  grep -q AMBO_STUB_PROCESS "${PWD:h}/Ambo Test.app/Contents/MacOS/Ambo" || { print -u2 "Ambo Test.app talks to real models: build it with TEST=1 ./build"; exit 1; }
-  # What the machine's `vm sh` and `vm put` do, here.
-  vm() { shift; case $1 in sh) shift; eval "$1" ;; put) shift; cp "$1" "$2" ;; esac; }
-else
-  bin='"/Applications/Ambo Test.app/Contents/MacOS/Ambo"' rt=/tmp/ambo-rt port=47640 bridge=/tmp/ambo-ios-bridge
-fi
+L=${AMBO_LOCAL_DIR:-${TMPDIR:-/tmp}/ambo-ios-local}
+mkdir -p $L
+bin="${PWD:h}/Ambo Test.app/Contents/MacOS/Ambo" rt=$L/rt port=${AMBO_LOCAL_PORT:-47642} bridge=$L/bridge
+# Only a copy with the stand-in engine: one built with LIVE=1 gave the tests' phrases to real models with the run of this Mac
+# (2026-12-20: eight Opus sessions, and five tests failed for want of the stand-in's answers).
+# The mark is a string over 15 bytes: a shorter one lives inside the instructions, where grep does not see it.
+grep -q AMBO_STUB_PROCESS "$bin" || { print -u2 "Ambo Test.app talks to real models: build it with TEST=1 ./build"; exit 1; }
 envs="export AMBO_DATA_DIR=$rt AMBO_OFFSCREEN=1 AMBO_REMOTE_PORT=$port AMBO_STUB_DELAY=5"
 envs="$envs AMBO_CLAUDE_USAGE=$rt-usage/claude AMBO_AGY_USAGE=$rt-usage/agy"
 # Claude Code's files from a folder of the copy's own, not the Mac's.
@@ -40,7 +30,8 @@ envs="$envs AMBO_CLAUDE_DIR=$rt-claude"
 envs="$envs ${AMBO_COPY_ENV:-}"
 # The stand-in's answer to «LIST-ANSWER» (Tests/shell-stubs/Engine.swift): the list fixture, put beside the copy below.
 envs="$envs AMBO_STUB_REPLY=$rt-usage/list-chat.md"
-amb() { vm $machine sh "$envs; $bin $*" </dev/null; }
+# (Its words are joined into one shell line, so a name with a space comes quoted twice.)
+amb() { eval "$envs; '$bin' $*" </dev/null; }
 # A chat of his with TEXT as its first message (`new TEXT` makes an agent's session since 2026-12-13, in none of his
 # lists): an empty chat first, as File ▸ New Chat, then the message. Prints the chat's id.
 mine() { local id=$(amb new "''" | tail -1); amb send $id "$1" --wait >/dev/null; print $id; }
@@ -61,9 +52,9 @@ cat > $u/agy <<SH
 printf '%s' '{"status":"SUCCESS","command":{"data":{"groups":[{"name":"Gemini Models","description":"Models: Gemini 3.5 Pro, Gemini 3.5 Flash.","buckets":[{"window":"5h","remaining_fraction":0.8,"reset_time":"$a5"},{"window":"weekly","remaining_fraction":0.93,"reset_time":"$aw"}]},{"name":"Claude and GPT models","description":"Models: Claude Opus, GPT-5.","buckets":[{"window":"5h","remaining_fraction":1,"reset_time":"1970-01-01T00:00:00Z"},{"window":"weekly","remaining_fraction":0.71,"reset_time":"$aw"}]}]}}}'
 SH
 chmod +x $u/claude $u/agy
-vm $machine sh "rm -rf $rt-usage; mkdir -p $rt-usage $rt-claude/sessions" </dev/null
-vm $machine put $u/claude $rt-usage >/dev/null; vm $machine put $u/agy $rt-usage >/dev/null
-vm $machine put uitests/fixtures/list-chat.md $rt-usage >/dev/null
+rm -rf $rt-usage; mkdir -p $rt-usage $rt-claude/sessions
+cp $u/claude $rt-usage; cp $u/agy $rt-usage
+cp uitests/fixtures/list-chat.md $rt-usage
 rm -rf $u
 
 amb stop --force >/dev/null 2>&1 || true
@@ -72,10 +63,10 @@ sleep 1
 # (renamed, pinned) stayed in the copy's folder, so a run's result hung on the runs before it (2026-12-15: 33
 # of 37 tests failed on one main after a day of runs; 2026-12-11: shot runs broke two tests). The seeded chats are made
 # again below. A row's place in the list is no longer the tests' concern (uitests/ChatRows.swift).
-vm $machine sh "rm -rf $rt/chats $rt/remote/devices.json; mkdir -p $rt/chats" </dev/null
+rm -rf $rt/chats $rt/remote/devices.json; mkdir -p $rt/chats
 # This Mac's port taken by another run's copy (a session beside this one): the copy would never listen and every
 # `devices pair` would answer «starting to listen» (2026-12-13, two sessions on 47671).
-if [ $machine = local ] && lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
+if lsof -nP -iTCP:$port -sTCP:LISTEN >/dev/null 2>&1; then
   print -u2 "port $port is taken: $(lsof -nP -iTCP:$port -sTCP:LISTEN | tail -1 | awk '{print $1, $2}'); set AMBO_LOCAL_PORT"; exit 1
 fi
 # «Long chat»: 40 exchanges written as a chat file before the copy starts, for the jump-to-bottom button.
@@ -110,14 +101,11 @@ c = {"id": "1E1E1E1E-1111-4222-8333-444455556666", "title": "List chat", "provid
         "attachments": [], "date": "2026-12-02T09:05:00Z", "worked": 300}]}
 open(sys.argv[1], "w").write(json.dumps(c))
 PY
-vm $machine sh "mkdir -p $rt/chats" </dev/null
-vm $machine put $list $rt/chats >/dev/null; rm -rf ${list:h}
-vm $machine put $long $rt/chats >/dev/null; rm -rf ${long:h}
-# A model list for the copy (a models.json as ModelDiscovery keeps it) instead of the stand-in's, for shots of the real
-# providers' lists (ShotTests.testShotsModels: AMBO_MODELS_FIXTURE=/path/models.json).
-[ -n "${AMBO_MODELS_FIXTURE:-}" ] && vm $machine put $AMBO_MODELS_FIXTURE $rt/models.json >/dev/null
-# Chats of the caller's own, copied in as they are (AMBO_EXTRA_CHATS=/path/folder of chat files; FeedSpeedTests).
-[ -n "${AMBO_EXTRA_CHATS:-}" ] && for f in $AMBO_EXTRA_CHATS/*.json; do vm $machine put $f $rt/chats >/dev/null; done
+mkdir -p $rt/chats
+cp $list $rt/chats; rm -rf ${list:h}
+cp $long $rt/chats; rm -rf ${long:h}
+# Chats of the caller's own, copied in as they are (AMBO_EXTRA_CHATS=/path/folder of chat files; FeedTests).
+[ -n "${AMBO_EXTRA_CHATS:-}" ] && for f in $AMBO_EXTRA_CHATS/*.json; do cp $f $rt/chats; done
 # «Varied chat»: answers of very different heights (a line, an 18-item list, a long code block, long paragraphs), so the
 # lazy transcript's estimated heights are wrong both ways, as in his real chats (ReviewTests.testOpenSettlesAtEnd).
 varied=$(mktemp -d)/0f0f0f0f-3333-4222-8333-444455556666.json
@@ -142,7 +130,7 @@ c = {"id": "0F0F0F0F-3333-4222-8333-444455556666", "title": "Varied chat", "prov
      "updated": "2026-11-30T09:00:00Z", "messages": msgs}
 open(sys.argv[1], "w").write(json.dumps(c))
 PY
-vm $machine put $varied $rt/chats >/dev/null; rm -rf ${varied:h}
+cp $varied $rt/chats; rm -rf ${varied:h}
 # «Uneven chat»: the shape of his chat that opened black on his iPhone 2026-12-14 11:06 and stood past its end after a
 # touch («Разбор торговой недели» as it was at 11:43, when it opened black in the simulator too): every piece of it by
 # role, kind, the length of each paragraph, its pictures and attachments, the words replaced. Rows of very different
@@ -182,30 +170,15 @@ def chat(cid, title, updated, times):
 chat("0F0F0F0F-6666-4222-8333-444455556666", "Uneven chat", "2026-11-30T08:00:00Z", 1)
 chat("0F0F0F0F-7777-4222-8333-444455556666", "Uneven long chat", "2026-11-30T07:00:00Z", 5)
 PY
-for f in $uneven/*.json; do vm $machine put $f $rt/chats >/dev/null; done
+for f in $uneven/*.json; do cp $f $rt/chats; done
 rm -rf $uneven
 # The picture the files tests show, 1200×800 (wider than tall, so its proportions show), made before the copy starts:
 # «Picture long chat» below names it in its file.
 m=$(mktemp -d)
 sips -s format png -z 800 1200 /System/Library/CoreServices/CoreTypes.bundle/Contents/Resources/GenericApplicationIcon.icns --out $m/Wide.png >/dev/null 2>&1
 print "Notes the model wrote." > $m/notes.txt
-vm $machine sh "mkdir -p $rt-media" </dev/null
-vm $machine put $m/Wide.png $rt-media >/dev/null; vm $machine put $m/notes.txt $rt-media >/dev/null
-# «Files chat»: an answer with a sound, a film, a PDF, a document and a private key (FilesTests).
-../Tests/make-file-samples $m/s >/dev/null
-for f in clip1.mp3 clip2.mp3 tall.mov pages.pdf slides.pptx server.key; do vm $machine put $m/s/$f $rt-media >/dev/null; done
-python3 -I - $m/0f0f0f0f-8888-4222-8333-444455556666.json $rt-media <<'PY'
-import json, sys
-d = sys.argv[2]
-text = (f"Two voices:\n\n1. **Borzunov**, even.\n   ![Borzunov]({d}/clip1.mp3)\n2. **Sukhanov**, dark.\n   ![Sukhanov]({d}/clip2.mp3)\n\n"
-        f"The film:\n\n![the film]({d}/tall.mov)\n\nThe papers:\n\n![]({d}/pages.pdf)\n\n![]({d}/slides.pptx)\n\n![the key]({d}/server.key)\n\nThe notes are in [the notes]({d}/notes.txt:2), the key in [its file]({d}/server.key).\n\nEnd of files chat.")
-c = {"id": "0F0F0F0F-8888-4222-8333-444455556666", "title": "Files chat", "provider": "claude", "model": "opus", "effort": "high",
-     "pinned": False, "created": "2026-12-02T09:00:00Z", "updated": "2026-11-30T06:00:00Z", "messages": [
-       {"id": "0F0F0F0F-8888-4000-8000-000000000001", "role": "user", "text": "Show me the files.", "attachments": [], "date": "2026-12-02T09:00:00Z"},
-       {"id": "0F0F0F0F-8888-4000-8000-000000000002", "role": "assistant", "text": text, "attachments": [], "date": "2026-12-02T09:05:00Z", "worked": 12}]}
-open(sys.argv[1], "w").write(json.dumps(c))
-PY
-vm $machine put $m/0f0f0f0f-8888-4222-8333-444455556666.json $rt/chats >/dev/null
+mkdir -p $rt-media
+cp $m/Wide.png $rt-media; cp $m/notes.txt $rt-media
 rm -rf $m
 # «Picture long chat»: an answer showing the picture at the top, then 30 exchanges, so the picture's row leaves the lazy
 # transcript while the end is read and is made again on the way back (PictureTests, 2026-12-13).
@@ -224,7 +197,7 @@ c = {"id": "0F0F0F0F-2222-4222-8333-444455556666", "title": "Picture long chat",
      "updated": "2026-12-02T10:30:00Z", "messages": out}
 open(sys.argv[1], "w").write(json.dumps(c))
 PY
-vm $machine put $plong $rt/chats >/dev/null; rm -rf ${plong:h}
+cp $plong $rt/chats; rm -rf ${plong:h}
 # «Timed chat» and «Pill chat» (Review2Tests), dated before «Varied chat» so the rows other tests tap stay put. Timed: an
 # answer at :26 after a 25-minute wait on helpers (worked 45 s), a turn steered at :05 and answered at :06 (worked 6 m),
 # a turn that ends on a tool step (worked 12 s). Pill: his message of a file alone, of a quote alone, and «ok» under a
@@ -257,7 +230,7 @@ for cid, title, updated, msgs in (("0F0F0F0F-4444-4222-8333-444455556666", "Time
                                   ("0F0F0F0F-5555-4222-8333-444455556666", "Pill chat", "2026-11-28T09:05:00Z", pill)):
     open(f"{sys.argv[1]}/{cid.lower()}.json", "w").write(json.dumps(chat(cid, title, updated, msgs)))
 PY
-for f in $seeded/*.json; do vm $machine put $f $rt/chats >/dev/null; done
+for f in $seeded/*.json; do cp $f $rt/chats; done
 rm -rf $seeded
 # «Filler chat 1…N» (AMBO_FILLER=N; 8 for the main class, none for the others: their pictures and counts show the list
 # as seeded). Dated a day ahead, so they head the list for the whole run and every row a test needs starts below the
@@ -280,7 +253,7 @@ for n in range(1, int(sys.argv[2]) + 1):
          "created": when, "updated": when, "messages": msgs}
     open(f"{sys.argv[1]}/{cid.lower()}.json", "w").write(json.dumps(c))
 PY
-  for f in $fd/*.json; do vm $machine put $f $rt/chats >/dev/null; done
+  for f in $fd/*.json; do cp $f $rt/chats; done
   rm -rf $fd
 fi
 amb start >/dev/null
@@ -312,10 +285,10 @@ xcrun simctl boot $device 2>/dev/null || true
 xcrun simctl install $device build/dd/Build/Products/Debug-iphonesimulator/Ambo.app
 docs="$(xcrun simctl get_app_container $device com.geragaraza.ambo data)/Documents"
 mkdir -p $docs
-# A copy just started may not listen yet (in a machine the seeding above took that long).
+# A copy just started may not listen yet.
 for i in {1..30}; do amb devices pair > $docs/pairing.json 2>/dev/null && grep -q secret $docs/pairing.json && break; sleep 1; done
 # This Mac's own copy: loopback first (the payload leaves it out, as a phone never reaches it).
-[ $machine = local ] && python3 -I -c "import json,sys; p=json.load(open(sys.argv[1])); p['hosts']=['127.0.0.1']+p['hosts']; json.dump(p,open(sys.argv[1],'w'))" $docs/pairing.json
+python3 -I -c "import json,sys; p=json.load(open(sys.argv[1])); p['hosts']=['127.0.0.1']+p['hosts']; json.dump(p,open(sys.argv[1],'w'))" $docs/pairing.json
 # A file for testFileUpload in Files ▸ On My iPhone, and a photo for the photo tests.
 lp=$(xcrun simctl get_app_container $device com.apple.DocumentsApp groups | awk '/FileProvider.LocalStorage/ {print $2}')
 if [ -n "$lp" ]; then
@@ -364,66 +337,22 @@ fi
       case ${r:t:r} in
         restart) amb stop --force >/dev/null 2>&1 || true; sleep 2; amb start >/dev/null ;;
         # The Mac there but silent, as when the Wi-Fi has just gone: the phone's link still looks alive (OutboxTests).
-        freeze) pkill -STOP -f "^${bin//\'/}" || true ;;
-        thaw) pkill -CONT -f "^${bin//\'/}" || true ;;
-        # An agent's debugging command on the phone (DebugTests): the file holds what (tree, tree-full, tree-json, shot)
-        # and the device's name; the command's output back in NAME.out (the picture in NAME.png), its exit code in NAME.rc.
-        debug*) what=$(sed -n 1p $r) dev=$(sed -n 2p $r)
-                # The copy has one phone, the simulator under test: asked by its id. Its name is not the same on both sides:
-                # iOS tells an app the model («iPhone 15 Pro») and the test runner the simulator's own name (2026-12-16).
-                id=$(amb devices --json | python3 -I -c "import json,sys; d=json.load(sys.stdin); c=[x for x in d if x.get('connected')]; pick=c if len(c)==1 else d; print(pick[0]['id'] if len(pick)==1 else '')" || true)
-                [ -n "$id" ] && dev=$id
-                # The exit code caught, not left to set -e: a refusal (exit 1, what a phone in the background gets) ended
-                # the whole watcher, and every later request waited for nothing (2026-12-16).
-                # amb joins its words into one shell line: the device's name stays quoted for it.
-                cmd="tree --device ${(qq)dev}"
-                case $what in
-                  shot) cmd="shot --device ${(qq)dev} ${r:r}.png" ;;
-                  tree-full) cmd+=" --full" ;;
-                  tree-json) cmd+=" --json" ;;
-                esac
-                if amb $cmd > ${r:r}.out 2>&1; then rc=0; else rc=$?; fi
-                print $rc > ${r:r}.rc ;;
+        freeze) pkill -STOP -f "^$bin" || true ;;
+        thaw) pkill -CONT -f "^$bin" || true ;;
         # The copy stopped until `up`: the Mac away for as long as a test needs (PictureTests).
         down) amb stop --force >/dev/null 2>&1 || true ;;
         up) amb start >/dev/null ;;
-        # A chat of his at work with helpers (the stand-in's HELPERS turn writes them of Claude Code's own shape under
-        # AMBO_CLAUDE_DIR and runs until stopped), named «Helpers chat»; its id goes back in NAME.id.
-        helpers*) id=$(amb new "''" | tail -1); amb send $id "'HELPERS: build the helpers view'" >/dev/null
-                  amb rename $id "'Helpers chat'" >/dev/null; print $id > ${r:r}.id ;;
-        # The file holds a chat's title, then a model or an empty line: the chat set to that model, and `ambo-cli model`'s
-        # answer (the chat's model now) back in NAME.out (AmboUITests.testOpenChatModelMenu).
-        # (Lines by sed: a `read` at the file's end fails, and under set -e that ended the watcher.)
-        model*) t=$(sed -n 1p $r) m=$(sed -n 2p $r)
-                if [ -n "$m" ]; then amb model ${(qq)t} ${(qq)m} >/dev/null 2>&1 || true; fi
-                amb model ${(qq)t} > ${r:r}.out 2>&1 || true ;;
-        # The file holds a pid of a stand-in this bridge started: stopped.
-        kill*) kill $(<$r) 2>/dev/null || true ;;
-        # The file holds the session's id: its turn is stopped (Chat ▸ Stop).
-        interrupt*) amb interrupt $(<$r) >/dev/null 2>&1 || true ;;
-        # A screen recording of the simulator (the file holds where it goes), for what screenshots are too slow to catch
-        # (a flash on a press); `stoprec` ends it.
-        record*) xcrun simctl io $udid recordVideo --codec h264 --force "$(<$r)" >/dev/null 2>&1 & print $! > $bridge/rec.pid; sleep 1.5 ;;
-        # SIGINT to simctl itself (xcrun, whose pid $! is, does not pass it on, and the file is never finished).
-        stoprec*) pkill -INT -f "simctl io $udid recordVideo"; sleep 3 ;;
         # The app's copies of the Mac's files gone, as iOS purges Caches while the app lives (Review2Tests).
         purge-files) rm -rf "$(xcrun simctl get_app_container $udid com.geragaraza.ambo data)/Library/Caches/Mac Files" ;;
         # Simulator ▸ Debug ▸ Simulate Memory Warning, from the host (memwarn below).
         memwarn) $memwarn $udid ;;
-        # The copy with no chats of his, and back (Review2Tests: the Agents list with none of his).
-        chats-away) amb stop --force >/dev/null 2>&1 || true; vm $machine sh "rm -rf $rt/chats-away; mkdir -p $rt/chats-away; mv $rt/chats/*.json $rt/chats-away/ 2>/dev/null || true" </dev/null
-                    amb start >/dev/null ;;
-        chats-back) amb stop --force >/dev/null 2>&1 || true; vm $machine sh "mv $rt/chats-away/*.json $rt/chats/ 2>/dev/null || true; rm -rf $rt/chats-away" </dev/null
-                    amb start >/dev/null ;;
       esac
       mv $r ${r:r}.done
     done
     sleep 0.3
   done ) &
 watcher=$!
-trap "rm -rf $bridge; kill $watcher 2>/dev/null" EXIT
-# This Mac's copy is stopped after the run; a machine's copy is left for `serve stop`.
-[ $machine = local ] && trap "rm -rf $bridge; kill $watcher 2>/dev/null; amb stop --force >/dev/null 2>&1" EXIT
+trap "rm -rf $bridge; kill $watcher 2>/dev/null; amb stop --force >/dev/null 2>&1" EXIT
 
 for kv in "$@"; do export "TEST_RUNNER_$kv"; done
 TEST_RUNNER_AMBO_BRIDGE=$bridge xcodebuild -project Ambo.xcodeproj -scheme Ambo -destination "id=$udid" \

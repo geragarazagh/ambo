@@ -1319,9 +1319,6 @@ struct RemoteDevice: Codable, Sendable {
     /// The chat's work, run by run, as the Mac's transcript draws it (TranscriptView.renderRun, WorkText.summary): each
     /// run of consecutive thinking and tool steps, after the shown message it follows.
     static func runs(_ c: Chat, closed: [Message], live: Bool) -> [RemoteRun]? {
-        #if STUB_TRANSCRIPT
-        return nil   // the stand-in transcript has no work summaries (WorkText)
-        #else
         var out: [RemoteRun] = []
         var after: UUID?
         var i = 0
@@ -1364,7 +1361,6 @@ struct RemoteDevice: Codable, Sendable {
             i = j
         }
         return out.isEmpty ? nil : out
-        #endif
     }
 
     /// A step began or changed: the chat goes again a moment later, once for a burst of steps.

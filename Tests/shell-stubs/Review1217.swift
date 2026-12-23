@@ -5,9 +5,6 @@
 // what a chat waits for; an unreadable chat file is told and kept. Run offscreen on a scratch AMBO_DATA_DIR.
 import AppKit
 
-#if STUB_TRANSCRIPT
-@MainActor enum Review1217 { static func run() async { SelfTest.log("review1217 needs the real transcript") } }
-#else
 @MainActor enum Review1217 {
     private static func check(_ ok: Bool, _ what: String, _ got: @autoclosure () -> String = "") {
         SelfTest.log((ok ? "ok   " : "FAIL ") + what + (ok ? "" : "  got: " + got()))
@@ -151,4 +148,3 @@ import AppKit
         check(mode == 0o700, "the data folder is the person's alone", String(mode ?? 0, radix: 8))
     }
 }
-#endif

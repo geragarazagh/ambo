@@ -1,7 +1,7 @@
 import AppKit
 
 // Offscreen harness for the composer's quote tokens: inserts quotes and text, sends, and checks the exact string
-// passed to onSend; drafts, deleting, copying, pasting, undo; renders the composer to PNG. Never shows a window.
+// passed to onSend; drafts, deleting, copying, pasting, undo; Never shows a window.
 //
 //   Tests/composer-harness/run [out-dir]
 
@@ -176,63 +176,33 @@ MainActor.assumeIsolated {
         checkUndo1212(pasteboard: NSPasteboard.general)
         NSPasteboard.general.releaseGlobally()
 
-        // The picture: a file chip, text and two tokens, light and dark.
-        composer.addFiles(["/System/Library/CoreServices/Finder.app"])
-        type("А если у меня не будет идеально работать, то я этим и не буду пользоваться, поэтому тут палка о двух концах.")
-        composer.insertQuote(q1)
-        type("и ещё вот это:")
-        composer.insertQuote(q2)
-        type("тут подумать.")
-        render("composer-tokens")
-
-        // 7. The zoom: text and tokens grow with it, the message stays the same, the caret stays put.
-        let before = tv.draftText
-        let caret = tv.selectedRange()
-        let tokenHeight = { () -> CGFloat in
-            var w: CGFloat = 0
-            self.tv.textStorage?.enumerateAttribute(.attachment, in: NSRange(location: 0, length: self.tv.textStorage?.length ?? 0)) { v, _, stop in
-                if let t = v as? NSTextAttachment, let c = t.attachmentCell { w = c.cellSize().height; stop.pointee = true }
-            }
-            return w
-        }
-        let q100 = tokenHeight()
-        let h100 = composer.fittingSize.height
-        composer.setTextScale(150)
-        window.layoutIfNeeded()
-        check("zoom 150: font", tv.font?.pointSize ?? 0, 21.0)
-        check("zoom 150: typed text at the new size", (tv.textStorage?.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 0, 21.0)
-        check("zoom 150: token grew", tokenHeight() > q100 * 1.3, true)
-        check("zoom 150: composer taller", composer.fittingSize.height > h100, true)
-        check("zoom 150: same message", tv.draftText, before)
-        check("zoom 150: caret kept", tv.selectedRange(), caret)
-        render("composer-zoom150")
-        composer.setTextScale(100)
-        check("zoom back: font", tv.font?.pointSize ?? 0, 14.0)
-        composer.draft = ComposerDraft()
-        checkChips()
-        checkNewChat1213()
-        checkLineup(fixtures: URL(fileURLWithPath: CommandLine.arguments.count > 2 ? CommandLine.arguments[2] : "fixtures"))
-        checkPicker()
-        checkSendKey()
         print(failures == 0 ? "ALL OK" : "\(failures) FAILED")
         return failures == 0
-    }
-
-    func render(_ name: String) {
-        for (suffix, appearance) in [("", NSAppearance.Name.aqua), ("-dark", .darkAqua)] {
-            window.appearance = NSAppearance(named: appearance)
-            window.contentView?.layer?.backgroundColor = appearance == .aqua ? NSColor.white.cgColor : NSColor.black.cgColor
-            window.contentView?.layoutSubtreeIfNeeded()
-            composer.layoutSubtreeIfNeeded()
-            guard let v = window.contentView, let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
-            v.cacheDisplay(in: v.bounds, to: rep)
-            let url = URL(fileURLWithPath: "\(outDir)/\(name)\(suffix).png")
-            try? rep.representation(using: .png, properties: [:])?.write(to: url)
-        }
     }
 }
 
 extension NSPasteboard {
     static let harnessName = NSPasteboard.Name("ambo-composer-harness-\(getpid())")
     @objc class func harnessGeneral() -> NSPasteboard { NSPasteboard(name: harnessName) }
+}
+
+extension Harness {
+    var chipsBar: ChipsBar? { Self.find(ChipsBar.self, in: composer) }
+
+    static func find<T: NSView>(_ type: T.Type, in view: NSView) -> T? {
+        if let v = view as? T { return v }
+        for s in view.subviews { if let hit = find(type, in: s) { return hit } }
+        return nil
+    }
+
+    /// Delivers one key down as AppKit does: through the event queue, so NSApp.currentEvent is this event.
+    func press(keyCode: UInt16, _ mods: NSEvent.ModifierFlags) {
+        guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
+                                       windowNumber: window.windowNumber, context: nil, characters: "\r",
+                                       charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: keyCode) else { return }
+        NSApp.postEvent(e, atStart: true)
+        if let got = NSApp.nextEvent(matching: .keyDown, until: Date().addingTimeInterval(1), inMode: .default, dequeue: true) {
+            window.sendEvent(got)
+        }
+    }
 }

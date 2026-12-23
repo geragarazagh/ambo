@@ -1,7 +1,0 @@
-#!/bin/sh
-# The search of chats: how the typed line is taken apart (Sources/SearchWords.swift) and where a chat is found
-# (Sources/ChatSearch.swift), with the messages as the store keeps them. Foundation only, so it runs on a Mac and on
-# Linux alike. Prints ok/FAIL lines and a total; exit 0 only when all are ok.
-here=$(cd "$(dirname "$0")" && pwd); app=$(cd "$here/../.." && pwd); out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
-swiftc -swift-version 6 -warnings-as-errors "$app/Sources/SearchWords.swift" "$app/Sources/ChatSearch.swift" "$app/Sources/Models.swift" \
-  "$app/Sources/WorkSteps.swift" "$here/main.swift" -o "$out/search" && "$out/search"

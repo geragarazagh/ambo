@@ -13,9 +13,6 @@
 // Run offscreen on a scratch AMBO_DATA_DIR with AMBO_STUB_PROCESS=1 and AMBO_RESUME_DELAY=1.
 import AppKit
 
-#if STUB_TRANSCRIPT
-@MainActor enum Restart1214 { static func run() async { SelfTest.log("restart1214 needs the real transcript") } }
-#else
 @MainActor enum Restart1214 {
     private static var pass = 0, fail = 0
     private static func check(_ ok: Bool, _ what: String, _ got: @autoclosure () -> String = "") {
@@ -427,4 +424,3 @@ import AppKit
         check(!third.isRunning, "the copy quits")
     }
 }
-#endif

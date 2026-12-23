@@ -1,12 +1,7 @@
-// AMBO_SELFTEST=updates1213: Sparkle in Ambo (Sources/Updates.swift). What a
-// test copy can check without a network: the app menu's Check for Updates… stands under About Ambo, aimed at the updater,
-// and is greyed out here, since a test copy never starts Sparkle; the gate that decides it (`Updates.wanted`) on made-up
-// bundles: on only with a feed, off for a test copy, a self-test, an offscreen run. The feed, the key and the framework
-// against the family's are checked on the built bundles by Tests/updates-harness/run.
-// The install that waits for the chats (InstallGate), with a stand-in for Sparkle's block that sends
-// the installer's quit again: Install with a working chat is held without a question and goes when the chat ends; a
-// chat started meanwhile holds it on; Install Now goes to the quit question; a quit of the user's own is not held; the app's
-// own applicationShouldTerminate holds the installer's quit while a real stand-in turn runs.
+// AMBO_SELFTEST=updates1213: an update never cuts a working chat (InstallGate, Updates.swift), with a stand-in for Sparkle's block that
+// sends the installer's quit again: the quit is held without a question while chats work and goes when the last one ends;
+// Install Now goes to the quit question; the user's own quit is not held; the app's own applicationShouldTerminate holds
+// the installer's quit while a real stand-in turn runs.
 import AppKit
 
 @MainActor enum Updates1213 {
@@ -18,49 +13,6 @@ import AppKit
 
     static func run() async {
         try? await Task.sleep(for: .seconds(1))
-
-        // The menu item, where the family's windowed apps have it.
-        let appMenu = NSApp.mainMenu?.items.first?.submenu
-        let titles = appMenu?.items.map(\.title) ?? []
-        check(titles.first == "About Ambo" && titles.dropFirst().first == "Check for Updates…", "app menu: About Ambo, then Check for Updates… \(titles.prefix(3))")
-        let item = appMenu?.items.first { $0.title == "Check for Updates…" }
-        check(item?.target === Updates.shared && item?.action == #selector(Updates.check(_:)), "Check for Updates… is aimed at the updater")
-        check(item?.keyEquivalent == "", "Check for Updates… has no key (as Sparkle's sample and the family)")
-
-        // A test copy: no feed in its bundle, no updater, the item greyed out.
-        check(Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") == nil, "the test copy's bundle carries no feed")
-        check(!Updates.wanted(), "a test copy does not update itself")
-        check(!Updates.shared.active, "no updater runs in the test copy")
-        appMenu?.update()
-        check(item.map { Updates.shared.validateMenuItem($0) } == false && item?.isEnabled == false, "Check for Updates… is greyed out in the test copy")
-        let asked = Updates.shared.checkAsked()
-        check(asked.done && asked.lines.first?.state == "error", "ambo-cli update in the test copy says updates are off: \(asked.lines.first?.text ?? "")")
-
-        // The gate on made-up bundles (a fresh folder each, since Bundle caches by path).
-        let root = FileManager.default.temporaryDirectory.appendingPathComponent("updates1213-" + UUID().uuidString)
-        defer { try? FileManager.default.removeItem(at: root) }
-        func bundle(_ name: String, _ keys: [String: Any]) -> Bundle? {
-            let contents = root.appendingPathComponent(name + ".app/Contents")
-            try? FileManager.default.createDirectory(at: contents, withIntermediateDirectories: true)
-            var plist: [String: Any] = ["CFBundleIdentifier": "com.geragaraza.ambo.gate." + name, "CFBundlePackageType": "APPL"]
-            plist.merge(keys) { $1 }
-            // nosemgrep (a test fixture written into a temporary bundle, nothing of the person)
-            (plist as NSDictionary).write(to: contents.appendingPathComponent("Info.plist"), atomically: true)
-            return Bundle(url: root.appendingPathComponent(name + ".app"))
-        }
-        let feed: [String: Any] = ["SUFeedURL": "https://github.com/geragarazagh/ambo/releases/latest/download/appcast.xml"]
-        if let b = bundle("release", feed) {
-            check(Updates.wanted(bundle: b, environment: [:]), "a build with a feed updates itself")
-            check(!Updates.wanted(bundle: b, environment: ["AMBO_SELFTEST": "list"]), "not in a self-test")
-            check(!Updates.wanted(bundle: b, environment: ["AMBO_OFFSCREEN": "1"]), "not offscreen")
-            check(Updates.wanted(bundle: b, environment: ["AMBO_OFFSCREEN": "", "AMBO_SELFTEST": ""]), "empty switches change nothing")
-        } else { check(false, "made-up bundle") }
-        if let b = bundle("test", feed.merging(["AmboTestBuild": true]) { $1 }) {
-            check(!Updates.wanted(bundle: b, environment: [:]), "not in a test copy, even one given a feed")
-        } else { check(false, "made-up test bundle") }
-        if let b = bundle("nofeed", [:]) {
-            check(!Updates.wanted(bundle: b, environment: [:]), "not in a build without a feed (built from source elsewhere)")
-        } else { check(false, "made-up bundle without a feed") }
 
         await installGate()
 

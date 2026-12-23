@@ -97,25 +97,11 @@ enum RemoteFiles {
     @MainActor private static func pointSize(_ path: String, _ stamp: FileStamp) -> CGSize? {
         let key = "\(stamp)|\(path)"
         if let s = sizes[key] { return s }
-        #if STUB_TRANSCRIPT
-        guard let s = pixelSize(path) else { return nil }
-        #else
         guard let s = ImageInfo.pointSize(ofImageAt: path) else { return nil }   // the transcript's own measure
-        #endif
         if sizes.count > 2000 { sizes = [:] }
         sizes[key] = s
         return s
     }
-
-    #if STUB_TRANSCRIPT
-    /// The stand-in transcript's build has no ImageInfo: the pixel size, turned as the picture is shown.
-    private static func pixelSize(_ path: String) -> CGSize? {
-        guard let src = CGImageSourceCreateWithURL(URL(fileURLWithPath: path) as CFURL, nil),
-              let p = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any],
-              let w = p[kCGImagePropertyPixelWidth] as? CGFloat, let h = p[kCGImagePropertyPixelHeight] as? CGFloat else { return nil }
-        return (p[kCGImagePropertyOrientation] as? Int ?? 1) >= 5 ? CGSize(width: h, height: w) : CGSize(width: w, height: h)
-    }
-    #endif
 
     static func isPicture(_ path: String) -> Bool {
         guard let t = UTType(filenameExtension: (path as NSString).pathExtension) else { return false }

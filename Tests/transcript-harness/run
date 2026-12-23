@@ -6,8 +6,7 @@ app=${here:h:h}
 out=${1:-${TMPDIR:-/tmp}/ambo-transcript-harness}
 mkdir -p "$out"
 : ${CHIPS_FILES:=$("$app"/Tests/make-chip-files "$out/chip-files")}; export CHIPS_FILES
-: ${SAMPLES:=$("$app"/Tests/make-file-samples "$out/file-samples")}; export SAMPLES
 swiftc -O -swift-version 6 -strict-concurrency=complete -target arm64-apple-macos27.0 \
-  "$app"/Sources/Transcript*.swift "$app"/Sources/Markdown*.swift "$app"/Sources/{EngineEnvironment,ShownFile,QuickLook,FileThumbnails,SaveFolder,FinderPictures,FileWatch,Diag,Models,SearchWords,AnswerStart,WorkSteps,WorkingFolder,ChatMarkdown,Compaction,ClaudeFiles}.swift "$here"/Chips.swift "$here"/Items1210.swift "$here"/Shots1210.swift "$here"/StreamSplit1210.swift "$here"/FileChange1212.swift "$here"/Files1216.swift "$here"/Night1222.swift "$here"/main.swift \
+  "$app"/Sources/Transcript*.swift "$app"/Sources/Markdown*.swift "$app"/Sources/{EngineEnvironment,ShownFile,QuickLook,FileThumbnails,SaveFolder,FinderPictures,FileWatch,Diag,Models,SearchWords,AnswerStart,WorkSteps,WorkingFolder,ChatMarkdown,Compaction,ClaudeFiles}.swift "$here"/Chips.swift "$here"/Items1210.swift "$here"/StreamSplit1210.swift "$here"/FileChange1212.swift "$here"/Night1222.swift "$here"/main.swift \
   -o "$out/transcript-harness"
 "$out/transcript-harness" "$out"

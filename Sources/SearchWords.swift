@@ -2,7 +2,7 @@
 // port» did not find the chat that says «the port on the router», and the person had to remember the exact phrase. Now
 // every word has to be there, in any order, as in Mail, Notes and Finder; words in quotes ("…", “…”, «…») are one piece
 // again. The Mac's sidebar, `ambo-cli search` and the phone's list draw on it. Foundation only; the phone's app compiles
-// this file too, for the words in bold (ios/project.yml). Tests/search-harness checks it, on Linux as well.
+// this file too, for the words in bold (ios/project.yml).
 import Foundation
 
 struct SearchWords: Equatable, Sendable {

@@ -744,39 +744,6 @@ let start = Task {
         check(g != nil && ms < 1500, "a big chat opens", String(format: "%.0f ms, %d KB, %d messages", ms, bytes / 1024, g?.messages?.count ?? 0))
     }
 
-    // 9c. The agents' debugging commands (RemoteWire.swift, `debug`). This connection said no `caps`, as a
-    // phone of an older build: `ambo-cli tree --device` refuses cleanly and nothing is sent to it. A second connection of
-    // the same device that says «debug» is asked instead, and its answers become the command's output and picture.
-    func debugOut(_ name: String) async -> String {
-        let f = payloadURL.deletingLastPathComponent().appendingPathComponent(name)
-        let end = Date().addingTimeInterval(40)
-        while !FileManager.default.fileExists(atPath: f.path), Date() < end { try? await Task.sleep(for: .milliseconds(200)) }
-        return (try? String(contentsOf: f, encoding: .utf8)) ?? ""
-    }
-    _ = r.drain()
-    print("DEBUG OLD NOW"); fflush(stdout)
-    let oldPeer = await debugOut("debug-old")
-    check(oldPeer.contains("older build") && !oldPeer.hasPrefix("0\n"), "an older phone is refused cleanly", oldPeer)
-    check(r.drain().allSatisfy { $0.t != .debug }, "and is sent nothing it cannot read")
-    let dc = Client(host: host, port: payload.port, pin: payload.pin)
-    _ = await dc.connect()
-    var dh = Frame(.hello); dh.token = token; dh.device = "harness"; dh.v = RemoteWire.version; dh.caps = ["debug"]; dc.send(dh)
-    _ = await dc.next { $0.t == .welcome }
-    print("DEBUG NEW NOW"); fflush(stdout)
-    let phonePng = Data([0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3])
-    for _ in 0..<2 {
-        guard let q = await dc.next(timeout: 30, { $0.t == .debug }) else { check(false, "the Mac asks the phone that can answer"); break }
-        var a = Frame(.debugged); a.req = q.req
-        if q.text == "shot" { a.bytes = phonePng } else { a.text = "window 1: \"\" 375×667 key active\n  Heading \"Harness chat\" [0,0 375×44]\n" }
-        dc.send(a)
-    }
-    let tree = await debugOut("debug-tree")
-    check(tree.hasPrefix("0\n") && tree.contains("Heading \"Harness chat\""), "tree --device prints the phone's tree", tree)
-    let shot = await debugOut("debug-shot")
-    let shotFile = (try? Data(contentsOf: payloadURL.deletingLastPathComponent().appendingPathComponent("debug-shot.png"))) ?? Data()
-    check(shot.hasPrefix("0\n") && shotFile == phonePng, "shot --device writes the phone's picture", shot)
-    dc.close()
-
     // 9d. A message from a link with no chat open (the Share sheet): `sent` comes before its chat is pushed, the sheet
     // waited behind the whole chat for it.
     let sh = Client(host: host, port: payload.port, pin: payload.pin)

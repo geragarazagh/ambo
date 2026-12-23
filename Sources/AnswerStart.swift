@@ -3,7 +3,7 @@
 // at that answer's beginning when the answer does not fit the window; one that fits, and every chat already read, opens as
 // before (WindowPane.swift, TranscriptView.showAnswerStart). The beginning is the turn's final answer's, not the first
 // word the model wrote on the way («Let me look at the build…»): Copy Chat draws that line already
-// (ChatMarkdown.interimNarration). Foundation only: Tests/answer-harness.
+// (ChatMarkdown.interimNarration). Foundation only.
 import Foundation
 
 enum AnswerStart {

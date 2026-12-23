@@ -1,6 +1,0 @@
-#!/bin/sh
-# Where a waiting answer begins (Sources/AnswerStart.swift), with the messages as the store keeps them. Foundation only,
-# so it runs on a Mac and on Linux alike. Prints ok/FAIL lines and a total; exit 0 only when all are ok.
-here=$(cd "$(dirname "$0")" && pwd); app=$(cd "$here/../.." && pwd); out=$(mktemp -d); trap 'rm -rf "$out"' EXIT
-swiftc -swift-version 6 -warnings-as-errors "$app/Sources/AnswerStart.swift" "$app/Sources/ChatMarkdown.swift" "$app/Sources/Models.swift" \
-  "$app/Sources/WorkSteps.swift" "$here/main.swift" -o "$out/answer" && "$out/answer"

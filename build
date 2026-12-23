@@ -1,11 +1,8 @@
 #!/bin/zsh
 # Builds Ambo.app here with plain swiftc (no Xcode project): Swift 6, complete concurrency checking, -O, macOS 27 on
 # Apple silicon, warnings shown and counted as failures, signed with the Developer ID below when this Mac has it, else ad hoc.
-# The engines and the transcript are other helpers' files (PLAN.md, «File ownership»): while Sources/Engine.swift or
-# Sources/TranscriptView.swift is missing, its stand-in from Tests/shell-stubs/ is built instead; STUBS=1 builds with
-# both stand-ins even when the real files are there (the shell alone, end to end, with a fake streaming engine);
-# STUBS=engine only the engine's (the real transcript fed by the fake engine). A build with any stand-in also carries
-# Tests/shell-stubs/SelfTest.swift and Stress.swift, scripted runs started only by AMBO_SELFTEST in the environment.
+# TEST=1 (or STUBS=1) builds the stand-in engine, Tests/shell-stubs/Engine.swift, in place of the real ones; such a build also
+# carries the self-tests beside it, started only by AMBO_SELFTEST in the environment.
 set -e
 cd "${0:A:h}"
 # The version changes per release, not per build (dev/apps.md, «Version numbers»). VERSION and FEED override the version
@@ -20,24 +17,15 @@ feed=${FEED:-https://github.com/geragarazagh/${(L)name}/releases/latest/download
 tmp=$(mktemp -d) making=; trap '[ -n "$making" ] && rm -rf "$app"; rm -rf $tmp' EXIT
 
 sources=(Sources/*.swift) flags=()
-stub_engine=; stub_transcript=
+stub_engine=
 # A TEST build never talks to the real CLIs unless LIVE=1 (2026-12-09: a test window was taken for the real app, typed
 # into it, and a real Claude turn ran): it gets the stand-in engine by default.
-[ -n "${TEST:-}" ] && [ -z "${LIVE:-}" ] && [ -z "${STUBS:-}" ] && STUBS=engine
-case "${STUBS:-}" in
-  "") [ -f Sources/Engine.swift ] || stub_engine=1; [ -f Sources/TranscriptView.swift ] || stub_transcript=1 ;;
-  engine) stub_engine=1 ;;
-  *) stub_engine=1; stub_transcript=1 ;;
-esac
+[ -n "${TEST:-}" ] && [ -z "${LIVE:-}" ] && [ -z "${STUBS:-}" ] && STUBS=1
+[ -n "${STUBS:-}" ] && stub_engine=1
 if [ -n "$stub_engine" ]; then
-  sources=(${sources:#Sources/(Engine|ClaudeEngine|GeminiEngine|CodexEngine).swift}); sources+=(Tests/shell-stubs/Engine.swift)
+  sources=(${sources:#Sources/(Engine|ClaudeEngine|GeminiEngine|CodexEngine).swift}); sources+=(Tests/shell-stubs/*.swift)
   echo "Note: stand-in engine (Tests/shell-stubs/Engine.swift)."
 fi
-if [ -n "$stub_transcript" ]; then
-  sources=(${sources:#Sources/(Transcript[^T]*|Markdown*).swift}); sources+=(Tests/shell-stubs/TranscriptView.swift); flags+=(-D STUB_TRANSCRIPT)
-  echo "Note: stand-in transcript (Tests/shell-stubs/TranscriptView.swift)."
-fi
-[ -n "$stub_engine$stub_transcript" ] && sources+=(Tests/shell-stubs/SelfTest.swift Tests/shell-stubs/Stress.swift Tests/shell-stubs/Perf.swift Tests/shell-stubs/Basics1212.swift Tests/shell-stubs/Night1212.swift Tests/shell-stubs/Night1213.swift Tests/shell-stubs/Feat1212.swift Tests/shell-stubs/Filter1213.swift Tests/shell-stubs/Times1213.swift Tests/shell-stubs/Dock1213.swift Tests/shell-stubs/Review1213.swift Tests/shell-stubs/Review2.swift Tests/shell-stubs/Updates1213.swift Tests/shell-stubs/Helpers1213.swift Tests/shell-stubs/Compact1213.swift Tests/shell-stubs/Slash1213.swift Tests/shell-stubs/Restart1214.swift Tests/shell-stubs/Jump1215.swift Tests/shell-stubs/Debug1213.swift Tests/shell-stubs/CLIUpdates1216.swift Tests/shell-stubs/Caret1216.swift Tests/shell-stubs/Review1217.swift Tests/shell-stubs/Roast1220.swift Tests/shell-stubs/Answers1223.swift)
 # TEST=1: a copy beside the real one, with its own name and id (its own settings), for scripted checks while
 # the installed /Applications/Ambo.app runs.
 [ -n "${TEST:-}" ] && { id=$id.test; app="Ambo Test.app"; }

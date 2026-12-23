@@ -8,9 +8,6 @@
 // AMBO_STUB_PROCESS=1 (the stand-in engine has a process, as a living session).
 import AppKit
 
-#if STUB_TRANSCRIPT
-@MainActor enum Roast1220 { static func run() async { SelfTest.log("roast1220 needs the real transcript") } }
-#else
 @MainActor enum Roast1220 {
     private static func check(_ ok: Bool, _ what: String, _ got: @autoclosure () -> String = "") {
         SelfTest.log((ok ? "ok   " : "FAIL ") + what + (ok ? "" : "  got: " + got()))
@@ -228,4 +225,3 @@ import AppKit
         }
     }
 }
-#endif

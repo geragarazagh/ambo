@@ -54,10 +54,10 @@ home folder.
   iPhone app logs the same way and its lines arrive here over the wire as «phone.» events with a `device` field
   (Diag.swift, top).
 - skills/ambo/SKILL.md: how a language model drives the installed app (`./build` copies it into the app's Resources).
-  A command or setting changed in CLI.swift is changed there too when it is named there.
-- Tests/: `*-harness/run` scripts (transcript, composer, usage, geometry, diag, engine, remote, helpers), each
-  printing ok/FAIL lines and a total; Tests/shell-stubs/ holds the stand-in engine and the scripted self-tests a TEST
-  build runs with `AMBO_SELFTEST=<name>` (results in `$AMBO_SELFTEST_LOG`).
+  A command or setting changed in CLI.swift is changed there too when it is named there.- Tests/: a check stays here only while it pins a fault that really happened, or guards the person's chats, their paid turns or the
+  link to the phone. `*-harness/run` (transcript, composer, usage, unit, remote, updates), `engine-harness/build` then
+  `engine-harness SCRATCH codex|claude|gemini` (the last two spend limits), `quit-orphan/run`, and `Tests/selftest NAME` for
+  the scripted runs of a TEST copy; each prints ok/FAIL lines. Tests/shell-stubs/ holds those and the stand-in engine.
 
 ## Driving it
 
@@ -85,15 +85,14 @@ for a shot. `AMBO_ACCOUNTS=claude:none,gemini:out` fakes the account states a fr
 
 - Apple's own behaviour is the reference, measured, not imitated: names, keys, menus and layouts as Messages, Mail,
   Notes and the system's apps have them on the same OS. No custom control where the system has one.
-- Fix causes, not symptoms. A bug gets a check that failed before the fix and passes after it, in the harness or
-  self-test nearest to it.
+- Fix causes, not symptoms. A bug that reached a person gets a check that failed before the fix and passes after it, in the
+  harness or self-test nearest to it. A new feature gets none: a model testing its own idea of its code proves the idea.
 - Every non-obvious line carries its reason in a comment (a magic number, a delay, a workaround of a system bug),
   dated when the reason is a finding. Rewrite an outdated comment instead of adding a second one.
-- Before calling a change done: `./build` and `TEST=1 ./build` with zero warnings, the harnesses that cover the files
-  you touched, and a look at the real result (a shot of a test copy, not an impression). Before a merge into main and
-  before a release: `Tests/check-all` (every build, harness, self-test and the phone link, about an hour; `IOS_UI=1`
-  adds the iPhone UI suite) ends «ALL GREEN». A harness that stops compiling because a source it lists now needs
-  another file gets that file in its list (or a stub in its Stubs.swift) in the same change.
+- Before calling a change done: `./build` with zero warnings, your own reading of the diff and a look at the real result (a shot of a
+  test copy, not an impression); the one check in Tests/ whose part you changed, when it takes under two minutes. There is
+  no whole suite to run. A harness that stops compiling because a source it lists now needs another file gets that file
+  in its list (or a stub in its Stubs.swift).
 - Never write the chat files of a running app, never quit or signal a copy you did not start, and keep tests off the
   person's screen.
 

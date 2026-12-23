@@ -1,0 +1,45 @@
+#!/bin/zsh
+# Runs self-tests (Tests/shell-stubs/*.swift) one after another on the TEST copy built here (TEST=1 ./build), offscreen, each on a
+# scratch data folder. No gate: the one whose part was changed is run, and a new one is written only for a fault that really
+# happened or to guard the person's chats.
+#   Tests/selftest NAME...     e.g. Tests/selftest restart1214 filter1213; with no name, lists them
+#   Tests/selftest stress      messages sent fast into streaming chats, the copy killed (-9) mid-stream, then every chat file compared
+app=${0:A:h:h} bin="${0:A:h:h}/Ambo Test.app/Contents/MacOS/Ambo"
+typeset -A env_of
+env_of=(
+  answers1223 "" caret1216 "" updates1213 ""
+  filter1213 "AMBO_STUB_DELAY=3"
+  restart1214 "AMBO_STUB_PROCESS=1 AMBO_RESUME_DELAY=1"
+  review1213 "AMBO_IDLE_SHUTDOWN=1"
+  review1217 "AMBO_STUB_PROCESS=1"
+  review2 "AMBO_CLI_GUARD=1 AMBO_STUB_DELAY=3"
+  roast1220 "AMBO_STUB_PROCESS=1"
+)
+[ $# -gt 0 ] || { print -l ${(ko)env_of} stress; exit 0; }
+# A half-built copy takes itself for the installed Ambo (2026-12-15).
+[ "$(/usr/libexec/PlistBuddy -c 'Print :AmboTestBuild' "$app/Ambo Test.app/Contents/Info.plist" 2>/dev/null)" = true ] || { echo "FAIL build first: TEST=1 ./build"; exit 1; }
+# What an earlier run left in the test copy's settings (a chosen folder, a day's used up limits) beat the tests' own (2026-12-20).
+defaults delete com.geragaraza.ambo.test workingFolder 2>/dev/null
+for p in claude gemini codex; do defaults delete com.geragaraza.ambo.test lastLimits.$p 2>/dev/null; done
+D=$(mktemp -d ${TMPDIR:-/tmp}/ambo-selftest.XXXX); trap 'rm -rf "$D"' EXIT
+start() { # name, data folder, log, variables
+  env ${=4} AMBO_SELFTEST=$1 AMBO_SELFTEST_LOG=$3 AMBO_OFFSCREEN=1 AMBO_DATA_DIR=$2 AMBO_CLAUDE_DIR=$2/claude /usr/bin/timeout 300 "$bin" > /dev/null 2>&1
+}
+r=0
+for t in $@; do
+  d=$D/$t log=$D/$t.log; mkdir -p $d
+  if [ $t = stress ]; then
+    start stress-kill $d $log "" & 
+    for i in {1..600}; do grep -q 'KILL' $log 2>/dev/null && break; sleep 0.2; done
+    pkill -9 -f "^$bin\$"; wait
+    cp $log.ledger.json $D/verify.log.ledger.json; log=$D/verify.log
+    start verify $d $log ""
+    grep '^verify:' $log; grep -q '^VERIFY OK' $log || { echo "FAIL $t: a chat lost or changed"; r=1; }
+  elif [ -n "${env_of[$t]+x}" ]; then
+    start $t $d $log "${env_of[$t]}"
+  else echo "FAIL no self-test «$t»"; r=1; continue; fi
+  grep '^FAIL' $log && r=1
+  grep -q '^DONE' $log || { echo "FAIL $t did not finish"; r=1; }
+  echo "$t: $(grep -c '^ok' $log) ok, $(grep -c '^FAIL' $log) FAIL"
+done
+exit $r
