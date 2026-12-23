@@ -48,6 +48,8 @@ import Security
     private let fields = NSHashTable<AnyObject>.weakObjects()
     /// The composer that would take a dictation now: the front window's, while the keyboard is in no other text.
     var front: () -> DictationField? = { nil }
+    /// The keyboard is in another text of Ambo's (the search field, a chat's name).
+    var typingElsewhere: () -> Bool = { false }
 
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
@@ -183,7 +185,8 @@ import Security
     private func tellTakes() {
         follow()
         guard fd >= 0 else { return }
-        let takes = front() != nil
+        // Quick Look, a menu or the Open panel over the chat while a recording runs: it is still this chat's.
+        let takes = front() != nil || (stopped == nil && since != nil && field != nil && NSApp.isActive && !typingElsewhere())
         guard takes != told else { return }
         told = takes
         say(["do": "takes", "on": takes])

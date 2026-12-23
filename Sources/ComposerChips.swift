@@ -220,6 +220,46 @@ private final class ChipsScrollView: NSScrollView {
     }
 }
 
+/// A quote of the message as a tile of the chips' row, while a dictation stands in the text's place: the block of the text
+/// (QuoteTokenCell) in little, two lines at most, the whole in its tooltip.
+final class QuoteChip: NSView {
+    let quote: String
+    init(_ quote: String) {
+        self.quote = quote
+        super.init(frame: .zero)
+        translatesAutoresizingMaskIntoConstraints = false
+        let w = words.boundingRect(with: NSSize(width: 230, height: CGFloat.greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).width
+        NSLayoutConstraint.activate([heightAnchor.constraint(equalToConstant: FileChip.height), widthAnchor.constraint(equalToConstant: w.rounded(.up) + 36)])
+        toolTip = quote
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel("\(Text.quote): \(quote)")
+    }
+    required init?(coder: NSCoder) { fatalError("not used") }
+    private var words: NSAttributedString {
+        NSAttributedString(string: quote.components(separatedBy: .newlines).filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }.joined(separator: "\n"),
+                           attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor])
+    }
+    override var isFlipped: Bool { true }
+    override func draw(_ dirtyRect: NSRect) {
+        NSGraphicsContext.saveGraphicsState()
+        NSBezierPath(roundedRect: bounds, xRadius: 8, yRadius: 8).addClip()
+        TranscriptColors.quoteTint.setFill()
+        bounds.fill(using: .sourceOver)
+        TranscriptColors.quoteAccent.setFill()
+        NSRect(x: 0, y: 0, width: TranscriptMetrics.quoteBarWidth, height: bounds.height).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        if let mark = NSImage(systemSymbolName: "quote.closing", accessibilityDescription: nil)?
+            .withSymbolConfiguration(.init(pointSize: 9, weight: .bold).applying(.init(paletteColors: [TranscriptColors.quoteAccent]))) {
+            mark.draw(in: NSRect(x: bounds.maxX - mark.size.width - 6, y: 6, width: mark.size.width, height: mark.size.height),
+                      from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+        }
+        let room = NSSize(width: bounds.width - 32, height: 32)
+        let h = min(room.height, words.boundingRect(with: NSSize(width: room.width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height.rounded(.up))
+        words.draw(with: NSRect(x: 12, y: ((bounds.height - h) / 2).rounded(), width: room.width, height: h), options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine])
+    }
+}
+
 /// The row of file chips; hidden when empty. One row at any count: it scrolls sideways, and its overlay scroller
 /// runs in a band of its own under the chips, never across them.
 final class ChipsBar: NSView {
@@ -228,6 +268,20 @@ final class ChipsBar: NSView {
     static let scrollerBand: CGFloat = max(NSScroller.scrollerWidth(for: .small, scrollerStyle: .overlay),
                                            NSScroller.scrollerWidth(for: .small, scrollerStyle: .legacy))
     private(set) var paths: [String] = []
+    /// The message's quotes, before the files, while the text they stand in is out of sight (Composer.dictate).
+    var quotes: [String] = [] {
+        didSet {
+            guard quotes != oldValue else { return }
+            for v in stack.arrangedSubviews where v is QuoteChip { v.removeFromSuperview() }
+            for (i, q) in quotes.enumerated() { stack.insertArrangedSubview(QuoteChip(q), at: i) }
+            isHidden = isEmpty
+            guard quotes.count > oldValue.count else { return }
+            layoutSubtreeIfNeeded()
+            // The one just added is in sight.
+            if let last = stack.arrangedSubviews.last(where: { $0 is QuoteChip }) { last.scrollToVisible(last.bounds) }
+        }
+    }
+    private var isEmpty: Bool { paths.isEmpty && quotes.isEmpty }
     var onChange: (() -> Void)?
     /// A chip's own × clicked: the composer removes it as an undoable step. Unset, the chip is removed here.
     var onUserRemove: ((String) -> Void)?
@@ -289,14 +343,14 @@ final class ChipsBar: NSView {
     func keep(only some: [String]) {
         for c in chips where !some.contains(c.path) { c.removeFromSuperview() }
         paths = some
-        isHidden = some.isEmpty
+        isHidden = isEmpty
         onChange?()
     }
 
     func set(_ all: [String]) {
         paths = []
-        stack.arrangedSubviews.forEach { $0.removeFromSuperview() }
-        isHidden = true
+        chips.forEach { $0.removeFromSuperview() }
+        isHidden = isEmpty
         add(all)
         if all.isEmpty { onChange?() }
     }
@@ -314,7 +368,7 @@ final class ChipsBar: NSView {
             if let remove = self.onUserRemove { remove(c.path); return }
             self.paths.removeAll { $0 == c.path }
             c.removeFromSuperview()
-            self.isHidden = self.paths.isEmpty
+            self.isHidden = self.isEmpty
             self.onChange?()
         }
         return c

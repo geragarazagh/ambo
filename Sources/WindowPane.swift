@@ -180,6 +180,11 @@ import AppKit
         return p.composer
     }
 
+    static var typingElsewhere: Bool {
+        guard let t = NSApp.keyWindow?.firstResponder as? NSTextView, t.isEditable else { return false }
+        return !(t is ComposerTextView)
+    }
+
     /// The composer's width constraints that hold it to the reading column.
     private var columnWidths: [NSLayoutConstraint] = []
     private var zoomToken: NSObjectProtocol?

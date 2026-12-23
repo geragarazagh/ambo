@@ -7,7 +7,7 @@ extension Harness {
         let d = Dictation.shared
         check("no STT, no button", buttons(), ["Attach Files", "Send"])
         d.take(["is": "ready", "model": true])
-        check("the microphone in Send's place", buttons(), ["Attach Files", "Dictate"])
+        check("the microphone beside Send, always", buttons(), ["Attach Files", "Dictate", "Send"])
         shoot("ready")
         type("Смотри")
         check("beside Send with something to send", buttons(), ["Attach Files", "Dictate", "Send"])
@@ -19,15 +19,22 @@ extension Harness {
         type("Смотри")
 
         d.front = { [composer] in composer }
-        d.take(["is": "recording"])
-        for i in 0..<150 { d.take(["is": "level", "level": abs(sin(Double(i) * 0.37) * sin(Double(i) * 0.06)) * 0.9]) }
-        check("while speaking", buttons(), ["Cancel", "Done", "Send"])
+        d.take(["is": "recording", "seconds": 15.2])
+        let tall = composer.frame.height
+        d.take(["is": "level", "level": 0, "at": 0, "levels": (0..<300).map { abs(sin(Double($0) * 0.37) * sin(Double($0) * 0.06)) * 0.9 }])
+        d.take(["is": "level", "level": 0, "at": 298, "levels": [0.1, 0.2, 0.3]])
+        check("a level said twice counts once", d.levels.count, 301)
+        check("while speaking", buttons(), ["Attach Files", "Stop Dictation", "Send"])
+        press(keyCode: 0, [])
+        check("no typing while speaking", tv.string, "Смотри")
+        check("the composer keeps its size", composer.frame.height, tall)
         d.take(["is": "failed", "why": "busy"])
-        check("a refused second start ends nothing", buttons(), ["Cancel", "Done", "Send"])
+        check("a refused second start ends nothing", buttons(), ["Attach Files", "Stop Dictation", "Send"])
         shoot("recording")
         d.take(["is": "reading"])
         shoot("reading")
         RunLoop.current.run(until: Date().addingTimeInterval(0.05))   // undo groups by event: the typing was an earlier one
+        tv.setSelectedRange(NSRange(location: 2, length: 0))   // left in the middle of a word
         sent = nil
         d.take(["is": "text", "text": "всё чёртко, стильно.", "marked": "всё чёртко, {чётко} стильно."])
         check("the words after what was typed", tv.string, "Смотри всё чёртко, стильно.")
@@ -55,7 +62,50 @@ extension Harness {
         d.take(["is": "text", "text": "так.", "marked": "так."])
         check("and goes with them", sent?.text ?? "", "Вот так.")
         d.take(["is": "recording"]); d.take(["is": "cancelled"])
-        check("cancelled, nothing changes", tv.string + "\(buttons())", "[\"Attach Files\", \"Dictate\"]")
+        check("cancelled, nothing changes", tv.string + "\(buttons())", "[\"Attach Files\", \"Dictate\", \"Send\"]")
+        // Begun over one chat and ended over another: the words are the second one's.
+        var two = UUID(); composer.chatID = { two }
+        d.take(["is": "recording", "seconds": 40.0])
+        check("begun elsewhere, counted from there", Int(Date().timeIntervalSince(d.since ?? Date())), 40)
+        two = UUID(); composer.draft = ComposerDraft(text: "Второй:", attachments: [])
+        composer.dictationChanged()
+        check("goes on over the other chat", buttons(), ["Attach Files", "Stop Dictation", "Send"])
+        d.take(["is": "reading"]); d.take(["is": "text", "text": "сюда.", "marked": "сюда."])
+        check("the words are where it ended", composer.draft.text, "Второй: сюда.")
+        composer.draft = ComposerDraft()
+        // A long draft: its height is given up; files and quotes stay, can be added, and the wave stands under them.
+        type("Строка\nещё\nещё\nещё\nещё\nещё\nещё"); window.contentView?.layoutSubtreeIfNeeded(); let full = composer.frame.height
+        composer.insertQuote("Первая проверка, когда iPhone готов: выбери два снимка и отправь их на Мак")
+        d.take(["is": "recording", "seconds": 15.2])
+        d.take(["is": "level", "level": 0, "at": 0, "levels": (0..<300).map { abs(sin(Double($0) * 0.37) * sin(Double($0) * 0.06)) * 0.9 }])
+        window.contentView?.layoutSubtreeIfNeeded()
+        check("a long text gives up its height (\(full), \(composer.frame.height))", composer.frame.height < full && composer.frame.height < 150, true)
+        composer.addFiles([NSTemporaryDirectory(), "/System/Applications/Calendar.app"])
+        composer.insertQuote("Вторая цитата")
+        window.contentView?.layoutSubtreeIfNeeded()
+        check("quotes and files while speaking", composer.draft.attachments.count == 2 && tv.quotes.count == 2, true)
+        check("one row, however many", composer.frame.height < 150, true)
+        check("+ is there", buttons().filter { $0 != "Remove" }, ["Attach Files", "Stop Dictation", "Send"])
+        check("still no typing", { press(keyCode: 0, []); return tv.string.hasSuffix("\n") }(), true)
+        shoot("files")
+        // The clipboard is the person's own: only on a test machine (CLIPBOARD=1).
+        if ProcessInfo.processInfo.environment["CLIPBOARD"] != nil {
+            let pb = NSPasteboard.general, paste = NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+            func press() { if tv.validateUserInterfaceItem(paste), tv.validateMenuItem(paste) { tv.paste(nil) } }
+            pb.clearContents(); pb.writeObjects([NSURL(fileURLWithPath: "/System/Applications/Clock.app")]); press()
+            check("a file pasted while speaking", composer.draft.attachments.last ?? "", "/System/Applications/Clock.app")
+            let before = tv.string
+            pb.clearContents(); pb.setString("слова", forType: .string); press()
+            check("words are not", tv.string == before && composer.draft.attachments.count == 3, true)
+            let r = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 4, pixelsHigh: 4, bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)
+            pb.clearContents(); pb.setData(r?.representation(using: .png, properties: [:]), forType: .png); press()
+            check("a picture pasted while speaking", composer.draft.attachments.count, 4)
+        }
+        d.take(["is": "reading"]); d.take(["is": "text", "text": "Про вторую.", "marked": "Про вторую."])
+        check("the words follow the last quote", tv.string.hasSuffix("\u{FFFC}\nПро вторую."), true)
+        window.contentView?.layoutSubtreeIfNeeded()
+        check("the text has its height again", composer.frame.height > full, true)
+        composer.draft = ComposerDraft()
         // Another chat comes into the composer while the first one's words are read: they go to the first, its Send too.
         var here = UUID(), went: (chat: UUID, text: String, send: Bool)?
         let first = here
@@ -67,7 +117,7 @@ extension Harness {
         check("the other chat's Return sends its own", sent?.text ?? "", "Другому")
         sent = nil
         d.take(["is": "text", "text": "Первому.", "marked": "Первому."])
-        check("the words go to the chat they were said in", went?.chat == first && went?.text == "Первому." && went?.send == true && sent == nil, true)
+        check("the words go to the chat they were ended in", went?.chat == first && went?.text == "Первому." && went?.send == true && sent == nil, true)
         // Esc while the words are read: they still come into the field, unsent, however often it is pressed.
         composer.draft = ComposerDraft()
         d.take(["is": "recording"]); press(keyCode: 36, []); d.take(["is": "reading"])
@@ -84,9 +134,10 @@ extension Harness {
     }
 
     /// The buttons shown, left to right, by their names.
+    /// Those that can be pressed or seen: a control given up to a dictation is transparent.
     private func buttons() -> [String] {
         window.contentView?.layoutSubtreeIfNeeded()
-        func all(_ v: NSView) -> [NSButton] { v.isHidden ? [] : v.subviews.flatMap { [$0 as? NSButton].compactMap { $0 }.filter { !$0.isHidden && !($0 is NSPopUpButton) } + all($0) } }
+        func all(_ v: NSView) -> [NSButton] { v.isHidden ? [] : v.subviews.flatMap { [$0 as? NSButton].compactMap { $0 }.filter { !$0.isHidden && $0.alphaValue > 0 && !($0 is NSPopUpButton) } + all($0) } }
         return all(composer).sorted { $0.convert($0.bounds, to: nil).minX < $1.convert($1.bounds, to: nil).minX }.compactMap { $0.toolTip }.filter { $0 != "Remove Attachment" }
     }
 

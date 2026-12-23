@@ -1,6 +1,6 @@
-// The composer while the person speaks: it keeps its size and becomes the recording alone. The wave takes the text's
-// place, the microphone's own place becomes «stop», beside it the time and Send; everything else is out of sight and out
-// of reach. While the last words are read the wave stands still, grey, a light going over it. The look and its numbers
+// The composer while the person speaks: only the text is taken away. The wave stands in its place, one line high however
+// long the text is, the microphone's own place becomes «stop», beside it the time and Send. Files are added, looked at and
+// taken off as always, and quotes stand as tiles in the files' row, since the text that holds them is out of sight. While the last words are read the wave stands still, grey, a light going over it. The look and its numbers
 // were chosen on a film drawn first (dev/ambo.md, «Voice»: look/voice/redo).
 import AppKit
 

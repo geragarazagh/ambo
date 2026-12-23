@@ -154,7 +154,15 @@ final class ComposerTextView: NSTextView {
 
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(NSTextView.performFindPanelAction(_:)) { return true }
-        return super.validateMenuItem(item)
+        return takesFiles(item.action) ?? super.validateMenuItem(item)
+    }
+    override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool { takesFiles(item.action) ?? super.validateUserInterfaceItem(item) }
+
+    /// Paste while a dictation has the text: a locked text view refuses it, but files and pictures are still taken. nil: not asked here.
+    private func takesFiles(_ a: Selector?) -> Bool? {
+        guard onDictationKey != nil, let a, [#selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:))].contains(a) else { return nil }
+        let pb = NSPasteboard.general
+        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.availableType(from: [.png, .tiff]) != nil
     }
 
     // MARK: quotes
@@ -188,6 +196,10 @@ final class ComposerTextView: NSTextView {
         let q = QuoteText.clean(quote)
         guard !q.isEmpty else { return }
         if hasMarkedText() { unmarkText() }
+        // Locked for a dictation: the quote goes after what is there, where the words said about it will follow.
+        let locked = !isEditable
+        if locked { isEditable = true; setSelectedRange(NSRange(location: (string as NSString).length, length: 0)) }
+        defer { if locked { isEditable = false } }
         breakUndoCoalescing()
         defer { breakUndoCoalescing() }
         let r = selectedRange()
@@ -242,6 +254,8 @@ final class ComposerTextView: NSTextView {
         }
         return out
     }
+
+    var quotes: [String] { pieces().compactMap { if case .quote(let q) = $0 { q } else { nil } } }
 
     /// What is sent: every token expanded in place into a block quote, the whole trimmed.
     var expandedText: String {
@@ -310,7 +324,8 @@ final class ComposerTextView: NSTextView {
     /// (Inserted as typing, by insertText, it joined the typing around it, and one ⌘Z took the whole text.)
     /// Files, an image and long text become chips (one «Paste» step of the composer's).
     private func take(_ pb: NSPasteboard) {
-        switch Intake.read(pb) {
+        // While a dictation has the text, files and pictures still come in; words do not.
+        switch Intake.read(pb, textAllowed: onDictationKey == nil) {
         case .files(let paths): onFiles?(paths)
         case .text: super.pasteAsPlainText(nil)
         case .unsaved: Intake.tellUnsaved(in: window)

@@ -1,8 +1,8 @@
 // The composer: one Liquid Glass pill as wide as the transcript's column. Top to bottom: file chips, the text with its inline quote tokens (grows to a limit, then scrolls), and one row
 // of controls: + (a menu, as Messages' Apps button: Attach Files…, Folder; it used to be the Open panel at once),
 // the model and its effort, the microphone (Dictation.swift; only with STT on the Mac) and Send (Stop while the model works
-// and the field is empty). Each stands in its own place whatever happens; while the person dictates only the last two are
-// left (ComposerDictation.swift). No folder, no toggles. A sent message carries its quotes inside the text as Markdown block quotes, where the user placed them.
+// and the field is empty). Each stands in its own place whatever happens; while the person dictates the wave stands in
+// the text's place (ComposerDictation.swift). No folder, no toggles. A sent message carries its quotes inside the text as Markdown block quotes, where the user placed them.
 import AppKit
 
 private enum Text {
@@ -58,6 +58,10 @@ private enum Text {
     /// A dictation has the composer (it is being said, or its last words are read).
     private var dictating = false
     private var turn = 0
+    /// The text's row is one line high, whatever the text (it is out of sight).
+    private var compact = false
+    /// The text's height is on its way to another; the layout's own passes leave it alone.
+    private var resizing = false
     private let spacer = NSView()
     private let controls = NSStackView()
     private var textHeight: NSLayoutConstraint!
@@ -191,7 +195,8 @@ private enum Text {
         for v in [wave, spoken, stopMark] as [NSView] { v.alphaValue = 0; v.isHidden = true; content.addSubview(v) }
 
         textHeight = textScroll.heightAnchor.constraint(equalToConstant: 24)
-        let p = Self.padding
+        let p = Self.padding, rows = NSLayoutGuide()
+        content.addLayoutGuide(rows)
         NSLayoutConstraint.activate([
             glass.leadingAnchor.constraint(equalTo: leadingAnchor), glass.trailingAnchor.constraint(equalTo: trailingAnchor),
             glass.topAnchor.constraint(equalTo: topAnchor), glass.bottomAnchor.constraint(equalTo: bottomAnchor),
@@ -211,8 +216,10 @@ private enum Text {
             stopMark.widthAnchor.constraint(equalToConstant: 26), stopMark.heightAnchor.constraint(equalToConstant: 26),
             spoken.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -10), spoken.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
             // The time's widest ordinary form is left room for, so the wave's edge does not move at ten minutes.
-            wave.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20), wave.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -62),
-            wave.centerYAnchor.constraint(equalTo: content.centerYAnchor), wave.heightAnchor.constraint(equalToConstant: DictationWave.height),
+            wave.leadingAnchor.constraint(equalTo: plus.trailingAnchor, constant: 8), wave.trailingAnchor.constraint(equalTo: mic.leadingAnchor, constant: -62),
+            // The middle of the text's row and the controls', under the files.
+            rows.topAnchor.constraint(equalTo: textScroll.topAnchor), rows.bottomAnchor.constraint(equalTo: controls.bottomAnchor),
+            wave.centerYAnchor.constraint(equalTo: rows.centerYAnchor), wave.heightAnchor.constraint(equalToConstant: DictationWave.height),
         ])
         Dictation.shared.add(self)
         refreshSend()
@@ -311,6 +318,7 @@ private enum Text {
             // Another chat's draft: the old text's steps go, the window's chat steps stay (ChatUndo.swift).
             textView.forgetTextUndo(alsoFor: self)
             chips.set(newValue.attachments)
+            showQuotes()
             fitText()
             refreshSend()
             slashDismissed = nil
@@ -341,6 +349,7 @@ private enum Text {
     /// A quote from the transcript: a token at the caret, and the caret ready after it.
     func insertQuote(_ q: String) {
         textView.insertQuote(q)
+        showQuotes()
         focus()
     }
 
@@ -470,8 +479,7 @@ private enum Text {
         sendButton.toolTip = title
     }
 
-    /// Gives the composer to a dictation and back. One thing goes, then the other comes: never two over each other. Nothing
-    /// leaves the layout, so the composer keeps its size.
+    /// Gives the text's place to a dictation and back. One thing goes, then the other comes: never two over each other.
     private func dictate(_ on: Bool) {
         guard on != dictating else {
             if on, stopMark.alphaValue > 0 { stopMark.animator().alphaValue = reading ? 0.35 : 1 }   // ended: nothing to stop any more
@@ -479,23 +487,29 @@ private enum Text {
         }
         dictating = on
         turn += 1
-        let own = [chips, textScroll, plus, modelPopup, effortPopup] as [NSView], its = [wave, spoken, stopMark] as [NSView], now = turn
+        let own = [textScroll, modelPopup, effortPopup] as [NSView], its = [wave, spoken, stopMark] as [NSView], now = turn
         textView.isEditable = !on
         textView.onDictationKey = on ? { [weak self] in self?.dictationKey($0) } : nil
-        for p in [plus, modelPopup, effortPopup] { p.isEnabled = !on }
+        for p in [modelPopup, effortPopup] { p.isEnabled = !on }
         for v in own { v.setAccessibilityHidden(on) }
         if on { slash.hide(); for v in its { v.isHidden = false } }
         let leave = on ? own : its, come = on ? its : own
-        func enter() {
-            for v in come { v.animator().alphaValue = v === stopMark && reading ? 0.35 : 1 }
-            // The picture under «stop»; the button itself stays.
-            mic.image = on ? nil : Self.micImage
+        let done: @MainActor @Sendable () -> Void = { [weak self] in
+            guard let self else { return }
+            let its = [self.wave, self.spoken, self.stopMark] as [NSView]
+            self.resizing = false
+            self.fitText()
+            guard !on else { return }
+            for v in its { v.isHidden = true }
+            self.wave.show(since: nil, stopped: nil, levels: [])
         }
         guard animates else {
             for v in leave { v.alphaValue = 0 }
             for v in come { v.alphaValue = v === stopMark && reading ? 0.35 : 1 }
             mic.image = on ? nil : Self.micImage
-            if !on { for v in its { v.isHidden = true }; wave.show(since: nil, stopped: nil, levels: []) }
+            compact = on
+            showQuotes()
+            done()
             return
         }
         NSAnimationContext.runAnimationGroup { c in
@@ -504,15 +518,25 @@ private enum Text {
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
             guard let self, self.turn == now else { return }
-            NSAnimationContext.runAnimationGroup { c in c.duration = 0.2; enter() } completionHandler: {
-                MainActor.assumeIsolated {
-                    guard self.turn == now, !on else { return }
-                    for v in its { v.isHidden = true }
-                    self.wave.show(since: nil, stopped: nil, levels: [])
-                }
+            self.resizing = true
+            self.compact = on
+            // The quotes' row comes or goes in one step: the text's row gives or takes its height, so the pill does not jump, and
+            // then goes evenly to its own.
+            let row = self.chips.isHidden
+            self.showQuotes()
+            if self.chips.isHidden != row { self.textHeight.constant += (row ? -1 : 1) * (FileChip.height + ChipsBar.scrollerBand + 6) }
+            NSAnimationContext.runAnimationGroup { c in
+                c.duration = 0.2
+                for v in come { v.animator().alphaValue = v === self.stopMark && self.reading ? 0.35 : 1 }
+                // The picture under «stop»; the button itself stays.
+                self.mic.image = on ? nil : Self.micImage
+                self.textHeight.animator().constant = self.fitting
+            } completionHandler: {
+                MainActor.assumeIsolated { if self.turn == now { done() } }
             }
         }
     }
+    private func showQuotes() { chips.quotes = compact ? textView.quotes : [] }
     private var animates: Bool { window?.isVisible == true }
 
     /// Return is Send, Esc cancels (the sound stays in STT's Recently Deleted) or, once the words are read, takes the Send
@@ -523,11 +547,11 @@ private enum Text {
         else if e.keyCode == 53 { if speaking { Dictation.shared.cancel() } else { Dictation.shared.unsend() } }
     }
 
-    /// While dictating only the microphone's place and Send can be pressed.
+    /// While dictating what lies under the wave cannot be pressed.
     override func hitTest(_ point: NSPoint) -> NSView? {
         let v = super.hitTest(point)
         guard dictating, let v else { return v }
-        return v === mic || v === sendButton ? v : self
+        return [mic, sendButton, plus, chips].contains { v.isDescendant(of: $0) } ? v : self
     }
 
     @objc private func sendClicked() { sendOrStop(fromReturn: false) }
@@ -593,17 +617,25 @@ private enum Text {
 
     // MARK: height
 
-    private func fitText() {
-        guard let lm = textView.layoutManager, let tc = textView.textContainer else { return }
+    /// The height the text's row should have.
+    private var fitting: CGFloat {
+        let line = (textView.font.map { textView.layoutManager?.defaultLineHeight(for: $0) ?? 17 } ?? 17) + 2 * textView.textContainerInset.height
+        return min(max(compact ? 0 : used, line), maxTextHeight).rounded(.up)
+    }
+    private var used: CGFloat {
+        guard let lm = textView.layoutManager, let tc = textView.textContainer else { return 0 }
         lm.ensureLayout(for: tc)
-        let used = lm.usedRect(for: tc).height + 2 * textView.textContainerInset.height
-        let line = (textView.font.map { lm.defaultLineHeight(for: $0) } ?? 17) + 2 * textView.textContainerInset.height
-        let h = min(max(used, line), maxTextHeight).rounded(.up)
+        return lm.usedRect(for: tc).height + 2 * textView.textContainerInset.height
+    }
+
+    private func fitText() {
+        guard !resizing else { return }
+        let h = fitting
         if textHeight.constant != h {
             textHeight.constant = h
             onResize?()
         }
-        textScroll.hasVerticalScroller = used > maxTextHeight
+        textScroll.hasVerticalScroller = !compact && used > maxTextHeight
     }
 
     override func layout() {

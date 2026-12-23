@@ -64,6 +64,7 @@ import AppKit
         // Sparkle's daily check (Updates.swift; nothing in a test copy or a build without a feed).
         Updates.shared.start()
         Dictation.shared.front = { ChatPane.dictationField }
+        Dictation.shared.typingElsewhere = { ChatPane.typingElsewhere }
         Dictation.shared.deliver = { ChatPane.dictated(in: $0, $1, send: $2) }
         Dictation.shared.begin()
         // Scripted checks only (screenshots of the test build in both looks): AMBO_APPEARANCE=dark or light sets this
