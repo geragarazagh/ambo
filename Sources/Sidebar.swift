@@ -321,6 +321,9 @@ enum ChatFilter: String, CaseIterable {
         }
     }
 
+    /// The reload under way takes a row swiped to Delete.
+    private var swipedAway = false
+
     /// The table's own row animations from the old rows to the new: rows gone fade and close up, new ones open in
     /// place, a chat that changed place slides there («Drafts» should come and go the way a pinned
     /// chat moves). Each operation is given against the rows as the ones before it left them, as NSTableView applies
@@ -338,7 +341,8 @@ enum ChatFilter: String, CaseIterable {
         table.beginUpdates()
         let gone = IndexSet(cur.indices.filter { !keep.contains(cur[$0]) })
         if !gone.isEmpty {
-            table.removeRows(at: gone, withAnimation: [.effectFade, .slideUp])
+            // A row swiped away fades where it lies, the red over it, as Notes': slid up as well, the red ran under its neighbour.
+            table.removeRows(at: gone, withAnimation: swipedAway ? .effectFade : [.effectFade, .slideUp])
             for i in gone.reversed() { cur.remove(at: i) }
         }
         for (i, k) in target.enumerated() where i >= cur.count || cur[i] != k {
@@ -599,36 +603,21 @@ enum ChatFilter: String, CaseIterable {
     /// edge pins or unpins, in Recently Deleted recovers. A draft (no messages yet) there and a heading have none.
     func tableView(_ tableView: NSTableView, rowActionsForRow row: Int, edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
         guard row >= 0, row < rows.count, case .chat(let id) = rows[row], let c = Store.shared.chat(id), !c.messages.isEmpty || c.isDeleted else { return [] }
-        switch edge {
-        case .trailing:
-            // Icon only, as Mail and Notes swipe (no text label); the title is the icon's spoken name.
-            let a = NSTableViewRowAction(style: .regular, title: "") { [weak self] _, _ in
-                self?.table.rowActionsVisible = false
-                if let w = self?.view.window { ChatOps.delete(id, in: w) }
-            }
-            a.image = NSImage(systemSymbolName: "trash.fill", accessibilityDescription: CopyWords.delete)
-            a.backgroundColor = .systemRed
-            return [a]
-        case .leading where c.isDeleted:
-            let a = NSTableViewRowAction(style: .regular, title: "") { [weak self] _, _ in
-                self?.table.rowActionsVisible = false
-                ChatUndo.recover([id], in: self?.view.window)
-            }
-            a.image = NSImage(systemSymbolName: "arrow.uturn.backward", accessibilityDescription: Text.recover)
-            a.backgroundColor = .systemBlue
-            return [a]
-        case .leading:
-            let title = c.pinned ? Text.unpin : Text.pin
-            let a = NSTableViewRowAction(style: .regular, title: "") { [weak self] _, _ in
-                ChatOps.togglePin(id, in: self?.view.window)
-                self?.table.rowActionsVisible = false
-            }
-            a.image = NSImage(systemSymbolName: c.pinned ? "pin.slash.fill" : "pin.fill", accessibilityDescription: title)
-            a.backgroundColor = .systemOrange
-            return [a]
-        @unknown default:
-            return []
+        if edge == .trailing {
+            return [.delete(CopyWords.delete, in: table) { [weak self] in
+                guard let self, let w = self.view.window, ChatOps.delete(id, in: w) else { return false }
+                self.swipedAway = true
+                self.reload()   // at once: AppKit holds the row until it is removed
+                self.swipedAway = false
+                return true
+            }]
         }
+        if c.isDeleted {
+            return [.act("arrow.uturn.backward", Text.recover, .systemBlue, in: table) { [weak self] in ChatUndo.recover([id], in: self?.view.window) }]
+        }
+        return [.act(c.pinned ? "pin.slash.fill" : "pin.fill", c.pinned ? Text.unpin : Text.pin, NSTableViewRowAction.pinColor, in: table) { [weak self] in
+            ChatOps.togglePin(id, in: self?.view.window)
+        }]
     }
 
     // MARK: rename in place
@@ -909,4 +898,34 @@ final class UnreadDot: NSView {
         (selected ? NSColor.alternateSelectedControlTextColor : NSColor.controlAccentColor).setFill()
         NSBezierPath(ovalIn: bounds).fill()
     }
+}
+
+/// A swipe's buttons, built as Apple Notes builds its own (read in its code and filmed 2026-12-23): the icon alone, its name
+/// for VoiceOver.
+extension NSTableViewRowAction {
+    private static func icon(_ style: Style, _ symbol: String, _ name: String, _ handler: @escaping @MainActor () -> Void) -> NSTableViewRowAction {
+        let a = NSTableViewRowAction(style: style, title: "") { _, _ in MainActor.assumeIsolated(handler) }
+        a.image = NSImage(systemSymbolName: symbol, accessibilityDescription: name)
+        return a
+    }
+
+    /// Destructive: AppKit's own red and its own way out for the row: it holds the row where the fingers left it until the app
+    /// removes it, or closes it (`act` false: nothing was deleted, or a question comes first). Closed before the removal, the
+    /// row sprang back and then faded.
+    static func delete(_ name: String, in table: NSTableView, _ act: @escaping @MainActor () -> Bool) -> NSTableViewRowAction {
+        icon(.destructive, "trash.fill", name) { [weak table] in if !act() { table?.rowActionsVisible = false } }
+    }
+
+    /// Any other: the row closes, and the list changes after it (`scheduleReload`, 0.1 s; Notes' own takes 67 ms): at the same
+    /// moment the button would ride along with the row that moves away.
+    static func act(_ symbol: String, _ name: String, _ color: NSColor, in table: NSTableView,
+                    _ act: @escaping @MainActor () -> Void) -> NSTableViewRowAction {
+        let a = icon(.regular, symbol, name) { [weak table] in table?.rowActionsVisible = false; act() }
+        a.backgroundColor = color
+        return a
+    }
+
+    /// Notes' pin, the same in light and dark. Not systemOrange: a sidebar draws its content vibrant, and there the system's
+    /// orange turns yellow (243, 173, 65 on a dark one against 240, 151, 72).
+    static let pinColor = NSColor(red: 1, green: 0.58, blue: 0, alpha: 1)
 }

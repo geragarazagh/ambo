@@ -421,9 +421,10 @@ extension NSToolbarItem.Identifier {
 
     /// Delete, for one chat or several. Into Recently Deleted at once, since it can be taken back; only work that would be cut
     /// is asked about. In Recently Deleted: for good, after a question.
-    static func delete(_ ids: [UUID], in window: NSWindow) {
+    /// True when they went at once; false when a question stands first or there was nothing to delete.
+    @discardableResult static func delete(_ ids: [UUID], in window: NSWindow) -> Bool {
         let chats = ids.compactMap { Store.shared.chat($0) }, ids = chats.map(\.id)
-        guard let one = chats.first else { return }
+        guard let one = chats.first else { return false }
         let name = one.listTitle.isEmpty ? Text.newChat : one.listTitle
         let shown = name.count > 60 ? name.prefix(60).trimmingCharacters(in: .whitespaces) + "…" : name
         if one.isDeleted {
@@ -432,15 +433,16 @@ extension NSToolbarItem.Identifier {
                     // Brought back meanwhile (the phone, ambo-cli), a chat is not what was asked about.
                     ids.filter { Store.shared.deleted[$0] != nil }.forEach(Chats.shared.erase)
                 }
-            return
+            return false
         }
         let working = ids.filter(Chats.shared.isWorking).count
-        guard working > 0 else { ChatUndo.delete(ids, in: window); return }
+        guard working > 0 else { ChatUndo.delete(ids, in: window); return true }
         ask(chats.count == 1 ? String(format: Text.workingTitle, shown) : working == 1 ? Text.workingOneOfMany : String(format: Text.workingMany, working),
             Text.workingNote, in: window) { [weak window] in ChatUndo.delete(ids, in: window) }
+        return false
     }
 
-    static func delete(_ id: UUID, in window: NSWindow) { delete([id], in: window) }
+    @discardableResult static func delete(_ id: UUID, in window: NSWindow) -> Bool { delete([id], in: window) }
 
     static func ask(_ title: String, _ note: String, in window: NSWindow, _ yes: @escaping @MainActor () -> Void) {
         let a = NSAlert()
