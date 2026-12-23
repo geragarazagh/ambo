@@ -913,6 +913,12 @@ struct ComposerDraft {
     /// Another provider's model may be chosen: only in a chat with nothing sent yet. A session belongs to the provider it began
     /// with (his word 2026-12-19; until then a chat moved between them, the conversation handed over).
     var canSwitchProvider: Bool { chat.map(\.messages.isEmpty) ?? false }
+    /// Send Now on a queued message: into the running turn, or a turn of its own.
+    func sendQueuedNow(_ qid: UUID) {
+        guard let q = unqueue(qid) else { return }
+        send(text: q.text, attachments: q.attachments, quote: q.quote, fromQueue: true)
+    }
+
 
     /// Another model: within the provider the engine switches in place; another provider's only in an empty chat. False when the
     /// model was not taken.
