@@ -150,12 +150,7 @@ struct Chat: Codable, Identifiable, Sendable {
     /// The last message as one line for the sidebar's two-line preview: the text a reader sees, not its Markdown. An
     /// answer that ends with a question shows the question.
     var preview: String {
-        if messages.isEmpty, let d = draft, !d.isEmpty {
-            if d.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                return d.attachments.count == 1 ? Text.attachment : String(format: Text.attachments, d.attachments.count)
-            }
-            return PlainText.from(markdown: String(d.text.prefix(3000)), limit: 300)
-        }
+        if messages.isEmpty, let line = unsent { return line }
         guard let m = previewMessage else { return "" }
         if m.text.isEmpty {
             return m.attachments.count == 1 ? Text.attachment : String(format: Text.attachments, m.attachments.count)
@@ -164,6 +159,15 @@ struct Chat: Codable, Identifiable, Sendable {
         // An answer that fits the row shows whole, its question with it; of a longer one the question it waits on.
         // The text itself long, though what is left of its beginning without the code fits.
         return whole.count > AskedQuestion.fits || m.text.utf8.count > 600 ? question ?? whole : whole
+    }
+
+    /// What stands unsent in its composer, on one line.
+    var unsent: String? {
+        guard let d = draft, !d.isEmpty else { return nil }
+        if d.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            return d.attachments.count == 1 ? Text.attachment : String(format: Text.attachments, d.attachments.count)
+        }
+        return PlainText.from(markdown: String(d.text.prefix(3000)), limit: 300)
     }
 
     /// The question the last answer ends with (AskedQuestion.swift), for the row and `ambo-cli list --json`; nil once the
