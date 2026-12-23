@@ -23,6 +23,8 @@ struct ChatScreen: View {
     /// The open chat in Recently Deleted, asked to go for good.
     @State private var erasing = false
     @State private var showHelpers = false
+    /// The screen's height without the bars and the keyboard: how far the composer may grow.
+    @State private var room: CGFloat = 0
     /// The jump button's state, an object of its own: as plain state of this screen, each coming and going of the button
     /// re-made the whole screen and with it the feed.
     @State private var feedJump = FeedJump()
@@ -41,10 +43,11 @@ struct ChatScreen: View {
                 // larger than the press's swell. Spacing 0: they share the container's sampling but never melt.
                 GlassEffectContainer(spacing: 0) {
                     VStack(spacing: 8) {
-                        Composer(route: route, newModel: newModel, newEffort: newEffort, newFolder: newFolder)
+                        Composer(route: route, newModel: newModel, newEffort: newEffort, newFolder: newFolder, room: room)
                     }
                 }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { room = $0 }
             .modifier(Drops(route: route))
             .modifier(TitleModifier(route: route, title: title))
             .navigationBarTitleDisplayMode(.inline)

@@ -200,6 +200,7 @@ final class AmboModel {
     private(set) var hits: [RemoteHit] = []
 
     @ObservationIgnored private let session = MacSession()
+    let dictation = PhoneDictation()
     @ObservationIgnored private var retry: Task<Void, Never>?
     @ObservationIgnored private var retryDelay: Double = 1
     @ObservationIgnored private var active = false
@@ -235,9 +236,13 @@ final class AmboModel {
         session.onPhase = { [weak self] p in self?.phaseChanged(p) }
         session.onFrame = { [weak self] f in self?.handle(f) }
         // The agents' debugging commands (DebugTree.swift) are answered by this app.
+        session.caps = ["dictation"]
         #if DEBUG || PHONE_DEBUG
-        session.caps = ["debug"]
+        session.caps = ["dictation", "debug"]
         #endif
+        dictation.model = self
+        dictation.send = { [weak self] in self?.session.send($0) }
+        dictation.confirm = { [weak self] in self?.session.confirm($0) }
         path.pathUpdateHandler = { [weak self] p in
             let satisfied = p.status == .satisfied
             Task { @MainActor in self?.networkChanged(satisfied: satisfied) }
@@ -449,6 +454,7 @@ final class AmboModel {
         if phase == .connecting, p == .idle { unreached = true }
         if p == .live { unreached = false }
         phase = p
+        dictation.linkChanged(live: p == .live)
         if p == .live { refusal = nil; otherVersion = false; Vault.settle() }
         Diag.log("mac.phase", ["phase": "\(p)"])
         switch p {
@@ -515,6 +521,7 @@ final class AmboModel {
     // MARK: - Frames
 
     private func handle(_ f: Frame) {
+        if dictation.take(f) { return }
         switch f.t {
         case .welcome:
             if let m = f.mac { macName = m }
@@ -600,6 +607,7 @@ final class AmboModel {
             // Only a user still on that New Chat is taken there, with the words in its field: one who went on to another chat stays.
             guard selection == .new, asked == newAsked else { return }
             if let d = drafts.removeValue(forKey: .new) { drafts[.chat(id)] = d }
+            dictation.created(id)
             for l in loads where l.route == .new { l.route = .chat(id) }
             if let n = loadingFiles.removeValue(forKey: .new) { loadingFiles[.chat(id), default: 0] += n }
             newAsked = nil
@@ -670,6 +678,7 @@ final class AmboModel {
     // MARK: - Commands
 
     private func selectionChanged() {
+        dictation.moved(to: selection)
         // A Quick Action's ask belongs to the New Chat it opened: once the user leaves it untaken (the Mac's models not in
         // yet), it must not take over a New Chat the user opens later by hand.
         if selection != .new, newChatAsk.pending { newChatAskTaken() }
@@ -1073,6 +1082,19 @@ final class AmboModel {
         now.quotes = d.quotes + now.quotes
         now.attachments = d.attachments + now.attachments
         drafts[route] = now
+    }
+
+    /// A dictation's words: after all that is in the field of the chat it was ended in, and with Send pressed, sent.
+    func dictated(_ text: String, _ s: Spoken) {
+        var route = s.route
+        // Its chat went meanwhile: the words are not left where nobody comes.
+        if case .chat(let id) = route, phase == .live, id != current?.id, chat(id) == nil { route = .new }
+        if !text.isEmpty {
+            var d = drafts[route] ?? Draft()
+            d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text
+            drafts[route] = d
+        }
+        if s.send { send(route, model: s.model, effort: s.effort, folder: s.folder) }
     }
 
     func takeBack(_ o: Outgoing) {

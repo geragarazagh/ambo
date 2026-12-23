@@ -50,6 +50,13 @@ extension Harness {
         check("not inside a word", d.heard("Дата", in: nil), nil as String?)
         check("the last of two places", d.heard("Да, Да", in: nil) ?? "", "Да, {Да}\n\n" + Dictation.legend)
 
+        // A phone's dictation: its marks wait under the phone and go with its own message alone.
+        let phone = UUID(), chat = UUID()
+        d.keep(text: "и Мавин паспорт", marked: "и Мавин {мамин} паспорт", chat: phone)
+        check("another message of the phone's takes none", d.moved(from: phone, to: chat, in: "Да."), false)
+        check("its own takes them", d.moved(from: phone, to: chat, in: "Смотри, и Мавин паспорт."), true)
+        check("into the chat it went to", d.heard("Смотри, и Мавин паспорт.", in: chat) ?? "", "Смотри, и Мавин {мамин} паспорт.\n\n" + Dictation.legend)
+
         composer.draft = ComposerDraft()
         d.take(["is": "recording"])
         press(keyCode: 36, [])   // Return: the end, and sent when the words come

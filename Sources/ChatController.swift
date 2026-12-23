@@ -675,8 +675,9 @@ struct ComposerDraft {
     /// turn runs, the user's message steers it or, with Follow-up behavior at Queue, waits for its end (FollowUp.swift); the
     /// app's own continue never waits. `fromQueue`: a queued message going now; what the user has typed since stays.
     /// `elsewhere`: from the phone or the command line: what is typed and unsent on the Mac stays.
+    /// `dictated`: words of it were dictated there (Dictation.moved): their marks go with it.
     func send(text: String, attachments: [String], quote: String?, auto: Bool = false, fromQueue: Bool = false,
-              elsewhere: Bool = false) {
+              elsewhere: Bool = false, dictated: Bool = false) {
         guard let c = chat else { return }
         // Written to, a chat in Recently Deleted is back in the list (his word 2026-12-19: nothing goes on out of sight).
         Chats.shared.recover(id)
@@ -700,7 +701,7 @@ struct ComposerDraft {
         endAssistantIfOpen()
         openThinking = nil
         var m = Message(id: UUID(), role: .user, text: text, attachments: attachments, quote: quote, date: Date())
-        if auto { m.auto = true } else if !elsewhere { m.heard = Dictation.shared.heard(text, in: id) }
+        if auto { m.auto = true } else if !elsewhere || dictated { m.heard = Dictation.shared.heard(text, in: id) }
         // A message that starts a turn records the model it went to (ModelLine); a steer joins the running turn's.
         if !busy { m.model = Catalog.canonical(c.model); m.provider = c.provider }
         let first = c.messages.isEmpty && c.title.isEmpty

@@ -1,0 +1,52 @@
+// What stands in the text's place while a dictation runs: the wave (Sources/WaveDrawing.swift, the Mac's own) and the time.
+import SwiftUI
+
+struct DictationRow: View {
+    let since: Date?, stopped: Date?
+    let levels: [Float]
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Wave(since: since, stopped: stopped, levels: levels)
+                .frame(height: WaveDrawing.height)
+                .accessibilityElement()
+                .accessibilityLabel(stopped == nil ? "Recording" : "Recognizing")
+                .accessibilityIdentifier("wave")
+            TimelineView(.periodic(from: since ?? .now, by: 1)) { t in
+                let s = Int(max(0, (stopped ?? t.date).timeIntervalSince(since ?? t.date)) + 0.05)
+                SwiftUI.Text("\(s / 60):" + String(format: "%02d", s % 60))
+                    .font(.footnote.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .frame(minHeight: 34)
+    }
+}
+
+private struct Wave: UIViewRepresentable {
+    let since: Date?, stopped: Date?
+    let levels: [Float]
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    final class View: UIView {
+        let wave = WaveDrawing()
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            layer.addSublayer(wave.layer)
+            paint()
+            registerForTraitChanges([UITraitUserInterfaceStyle.self, UITraitAccessibilityContrast.self]) { (v: View, _: UITraitCollection) in v.paint() }
+        }
+        required init?(coder: NSCoder) { fatalError("not used") }
+        private func paint() {
+            func c(_ u: UIColor) -> CGColor { u.resolvedColor(with: traitCollection).cgColor }
+            wave.colors = (c(.systemRed), c(.tertiaryLabel), c(.label))
+        }
+        override func layoutSubviews() { super.layoutSubviews(); wave.layout(bounds.size) }
+    }
+    func makeUIView(context: Context) -> View { View() }
+    func updateUIView(_ v: View, context: Context) {
+        v.wave.still = still
+        v.wave.show(since: since, stopped: stopped, levels: levels)
+    }
+}

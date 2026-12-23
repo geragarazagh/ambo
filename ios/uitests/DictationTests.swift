@@ -1,0 +1,134 @@
+// Dictation on the phone (app/Dictation.swift) against the real Mac side and the real STT: its test copy runs on this Mac
+// (stt-cli's «STT Test.app», started by hand; without it the tests are skipped), and a recording stands in the microphone's place.
+//   ./test-real local DEVICE AmboUITests/DictationTests AMBO_SOUND=FILE.pcm AMBO_WORDS=WORD [AMBO_SHOTS=DIR]
+//   FILE.pcm: 16 kHz mono 16-bit speech; WORD: a word that is heard in it.
+import XCTest
+
+@MainActor
+final class DictationTests: XCTestCase {
+    private var app: XCUIApplication!
+    private var env: [String: String] { ProcessInfo.processInfo.environment }
+    private var field: XCUIElement { app.textFields["composer"].firstMatch }
+    private var mic: XCUIElement { app.buttons["dictate"].firstMatch }
+    private var wave: XCUIElement { app.descendants(matching: .any)["wave"].firstMatch }
+    private var pending: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "pending") }
+    private var word: String { env["AMBO_WORDS"] ?? "" }
+    private var words: String { field.exists ? field.value as? String ?? "" : "" }
+
+    override func setUp() async throws {
+        continueAfterFailure = false
+        guard let sound = env["AMBO_SOUND"] else { throw XCTSkip("no AMBO_SOUND") }
+        app = XCUIApplication()
+        app.launchEnvironment["AMBO_SOUND"] = sound
+        app.launch()
+        XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 60), "connected, chats listed")
+    }
+    override func tearDown() async throws { if env["AMBO_SOUND"] != nil { try ask("thaw") } }
+
+    private func ask(_ what: String) throws {
+        let dir = try XCTUnwrap(env["AMBO_BRIDGE"], "run through test-real")
+        let done = URL(fileURLWithPath: dir).appendingPathComponent(what + ".done")
+        try? FileManager.default.removeItem(at: done)
+        try? Data().write(to: URL(fileURLWithPath: dir).appendingPathComponent(what + ".req"))
+        wait(30, what) { FileManager.default.fileExists(atPath: done.path) }
+    }
+    private func wait(_ timeout: TimeInterval, _ what: String, _ check: () -> Bool) {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end { if check() { return }; pause(0.2) }
+        XCTFail("timed out: \(what); field: \(words)")
+    }
+    private func pause(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
+    private func shot(_ name: String) {
+        guard let dir = env["AMBO_SHOTS"] else { return }
+        try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(env["AMBO_SHOT_TAG"] ?? "dictation")-\(name).png"))
+    }
+
+    /// Begun in one chat, ended in another: the words go after what is there; typed text is out of sight meanwhile.
+    func testFollows() throws {
+        app.showChatRow("List chat").tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap(); field.typeText("Before.")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.showChatRow("Long chat").tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 20), "the Mac has STT")
+        shot("1-rest")
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5), "the wave")
+        XCTAssertFalse(field.exists, "no typing")
+        XCTAssertTrue(app.buttons["attach"].isEnabled && app.buttons["send"].isEnabled, "+ and Send stay")
+        pause(3); shot("2-recording")
+        app.navigationBars.buttons.firstMatch.tap()
+        pause(1)
+        app.showChatRow("List chat").tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5), "it goes on in the other chat")
+        pause(2)
+        mic.tap()
+        pause(0.4); shot("3-reading")
+        wait(40, "the words") { self.words.contains(self.word) }
+        XCTAssertTrue(words.hasPrefix("Before. "), "after what was there: \(words)")
+        shot("4-words")
+        app.navigationBars.buttons.firstMatch.tap()
+        app.showChatRow("Long chat").tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertFalse(words.contains(word), "nothing in the first")
+    }
+
+    /// Quotes and a long text together: the field stops at half of what is in sight, and the chat stays seen.
+    func testFieldHasAnEnd() throws {
+        app.showChatRow("Long chat").tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        let prose = app.textViews.matching(NSPredicate(format: "value CONTAINS 'Answer 40'")).firstMatch
+        for _ in 0..<4 {
+            prose.coordinate(withNormalizedOffset: CGVector(dx: 0.2, dy: 0.3)).doubleTap()
+            let quote = app.buttons["Quote"].firstMatch.exists ? app.buttons["Quote"].firstMatch : app.menuItems["Quote"].firstMatch
+            guard quote.waitForExistence(timeout: 4) else { break }
+            quote.tap()
+            pause(0.6)
+        }
+        shot("6-quotes")
+        field.tap()
+        field.typeText((1...14).map { "Line \($0) of a long text that wraps." }.joined(separator: " "))
+        pause(0.5)
+        shot("7-quotes-and-text")
+        let bar = app.navigationBars.firstMatch.frame.maxY, keys = app.keyboards.firstMatch.exists ? app.keyboards.firstMatch.frame.minY : app.frame.maxY
+        let top = min(field.frame.minY, app.descendants(matching: .any)["composerQuote"].firstMatch.exists ? app.descendants(matching: .any).matching(identifier: "composerQuote").allElementsBoundByIndex.filter(\.isHittable).map(\.frame.minY).min() ?? .infinity : .infinity)
+        XCTAssertGreaterThan(top - bar, (keys - bar) * 0.35, "the chat is seen over it")
+    }
+
+    /// Send while speaking: the message goes with the words, once they are read.
+    func testSend() throws {
+        app.buttons["newChat"].tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        pause(1)
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        pause(5)
+        app.buttons["send"].tap()
+        wait(40, "sent with its words") {
+            self.app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", self.word)).count > 0 && self.field.exists && !self.words.contains(self.word)
+        }
+    }
+
+    /// The Mac stops answering while one speaks, and iOS ends the app: the sound is kept, and the words come when both are back.
+    func testNothingLost() throws {
+        app.showChatRow("Long chat").tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        pause(1)
+        try ask("freeze")
+        pause(4)
+        mic.tap()
+        wait(5, "it has ended") { !self.mic.isEnabled }
+        pause(1)
+        app.terminate()
+        app.launch()
+        app.showChatRow("Long chat").tap()
+        wait(10, "it waits in a line") { self.pending.count > 0 }
+        XCTAssertTrue(field.exists, "and the field is free")
+        shot("5-waits")
+        try ask("thaw")
+        wait(60, "the words") { self.words.contains(self.word) }
+        XCTAssertEqual(pending.count, 0)
+    }
+}

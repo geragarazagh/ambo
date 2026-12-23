@@ -579,7 +579,8 @@ struct RemoteDevice: Codable, Sendable {
             guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !files.isEmpty else { send(.error(Text.nothingToSend, req: f.req)); return }
             used(f.uploads)
             let at = beforeTaking()
-            Chats.shared.controller(id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote, elsewhere: true)
+            let dictated = device.map { Dictation.shared.moved(from: $0, to: id, in: text) } ?? false
+            Chats.shared.controller(id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote, elsewhere: true, dictated: dictated)
             took(f, chat: id, at: at)
             // Only when nothing is open: a message that waited goes out while the user reads another chat, and showing its chat
             // here stopped that one's live frames.
@@ -598,6 +599,7 @@ struct RemoteDevice: Codable, Sendable {
             if let p = f.folder, p != WorkingFolder.current { Chats.shared.controller(c.id).moveTo(folder: p) }
             used(f.uploads)
             Catalog.remember(model: m.id, effort: effort)
+            if let device { _ = Dictation.shared.moved(from: device, to: c.id, in: text) }
             Chats.shared.controller(c.id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote)
             // Before `sent`: the phone sends what was written after this message into the chat named here.
             var r = Frame(.created)
@@ -717,6 +719,14 @@ struct RemoteDevice: Codable, Sendable {
         case .debugged, .error:
             // The phone's answer to an agent's request (`debug`); a phone sends no other error.
             if let r = f.req, let w = debugWaiters.removeValue(forKey: r) { w(f) }
+        case .sound:
+            guard let id = f.upload, let from = f.index, let d = f.bytes, let device else { return }
+            Dictation.shared.farSound(id, from: from, d, scope: device) { [weak self] in self?.heard(id, $0) }
+        case .soundEnd:
+            guard let id = f.upload, let count = f.size, let device else { return }
+            Dictation.shared.farEnd(id, count: count, scope: device) { [weak self] in self?.heard(id, $0) }
+        case .soundDrop:
+            if let id = f.upload { Dictation.shared.farDrop(id) }
         case .diag:
             // The phone's own log, kept here where agents read (Diag.swift, top); answered only once it is buffered for
             // the file, so a line is never forgotten by the phone before the Mac has it. At most `maxDiagLines` a frame:
@@ -974,6 +984,23 @@ struct RemoteDevice: Codable, Sendable {
         })
     }
 
+    private func heard(_ id: UUID, _ r: Dictation.FarReply) {
+        var f = Frame(.heard)
+        f.upload = id
+        switch r {
+        case .text(let t): f.text = t; f.on = true
+        case .failed: f.text = ""; f.on = false
+        case .more(let from): f = Frame(.soundMore); f.upload = id; f.index = from
+        }
+        send(f)
+    }
+    private func sendDictates() {
+        guard caps.contains("dictation") else { return }
+        var f = Frame(.dictates)
+        f.on = Dictation.shared.isThere
+        send(f)
+    }
+
     private func welcome() {
         var w = Frame(.welcome)
         w.v = RemoteWire.version
@@ -986,7 +1013,11 @@ struct RemoteDevice: Codable, Sendable {
         w.effort = last.effort
         send(w)
         sendList()
+        sendDictates()
         let nc = NotificationCenter.default
+        tokens.append(nc.addObserver(forName: Dictation.changed, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.sendDictates() }
+        })
         tokens.append(nc.addObserver(forName: Helpers.changed, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.sendHelpers() }
         })

@@ -58,6 +58,11 @@
 // only its paired Mac over this pinned link, only while the app is in front, and keeps nothing. The picture shows the user's
 // chats; it goes from the user's phone to the user's Mac on the user's local network and nowhere else, which is where the chats come from
 // anyway. A phone without `caps` is an older build: the Mac does not ask it, and the command says so.
+// Still version 2 (kinds only a side that knows them gets): dictation on the phone. A phone that has it says «dictation» in
+// `caps`; the Mac answers it with `dictates` (whether STT is there to recognise), at once and on every change. The phone records,
+// sends the sound as it is said (`sound`: `upload` the dictation's id, `index` its first sample, `bytes` 16 kHz mono 16-bit little
+// endian) and keeps the whole of it until the Mac answers `heard`; `soundEnd` says how many samples there are (`size`). The Mac asks
+// for what it lacks with `soundMore` (`index`: from which sample). Everything may be said twice: the Mac recognises an id once.
 import Foundation
 
 enum RemoteWire {
@@ -324,6 +329,9 @@ struct Frame: Codable, Sendable, Equatable {
         case fetch       // chat, path, req, px (a picture's preview of at most px pixels; none: the file itself)
                          // → file, then its bytes in binary frames | error (req)
         case diag        // lines, req: the phone's own diagnostics, JSON Lines as its Diag wrote them → diagged (req)
+        case sound       // upload, index, bytes: a piece of a dictation
+        case soundEnd    // upload, size: all of it was said → heard | soundMore
+        case soundDrop   // upload: thrown away
         case debugged    // req, text or bytes: the answer to the Mac's `debug`
         // Mac → phone
         case sent        // req: the Mac has the message (send, new) and it is in its chat's file; a request already taken
@@ -345,6 +353,9 @@ struct Frame: Codable, Sendable, Equatable {
         case diagged     // req: the `diag` frame's lines are in the Mac's log; the phone may forget them
         case debug       // req, text: «tree», «tree-full», «tree-json» (the interface as text) or «shot» (the window
                          // as PNG) → debugged (req) | error (req); only to a phone whose hello had «debug» in `caps`
+        case dictates    // on: STT is on the Mac and has a model; only to a phone whose hello had «dictation» in `caps`
+        case soundMore   // upload, index: the sound from that sample on is wanted
+        case heard       // upload, text: what was said; on = false: not recognised, `text` is empty
         case error       // text; upload, chat or req when it is about one; v when the two versions do not match
     }
 

@@ -54,6 +54,7 @@ import Security
     private var fd: Int32 = -1
     private var source: DispatchSourceRead?
     private var buffer = Data()
+    private let out = DispatchQueue(label: "ambo.stt.out")
     /// Send was pressed: the message goes with the words.
     private(set) var sendAfter = false
     private var askedAt = Date.distantPast
@@ -159,8 +160,8 @@ import Security
         : #"anchor apple generic and certificate leaf[subject.OU] = "4PWXU4KC48" and identifier "com.geragaraza.stt""#
 
     /// Once, at launch. STT may be started, updated or installed at any time, and macOS tells nobody of a background app's
-    /// start: while there is no connection it is tried when Ambo comes to the front and every 5 s while it stays there (a
-    /// connect to a socket that is not there costs microseconds).
+    /// start: while there is no connection it is tried when Ambo comes to the front and every 5 s (a connect to a socket that
+    /// is not there costs microseconds).
     func begin() {
         let nc = NotificationCenter.default
         tokens = [
@@ -176,7 +177,7 @@ import Security
             },
         ]
         retry = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { _ in
-            MainActor.assumeIsolated { if NSApp.isActive { Dictation.shared.connect() } }
+            MainActor.assumeIsolated { Dictation.shared.connect() }   // behind other apps too: a phone may be dictating
         }
         retry?.tolerance = 2
         connect()
@@ -207,13 +208,16 @@ import Security
         guard ok, Self.trusted(s) else { Darwin.close(s); return }
         var on: Int32 = 1
         setsockopt(s, SOL_SOCKET, SO_NOSIGPIPE, &on, socklen_t(MemoryLayout<Int32>.size))
+        var most = timeval(tv_sec: 10, tv_usec: 0)   // an STT that hangs is gone, and connected to again
+        setsockopt(s, SOL_SOCKET, SO_SNDTIMEO, &most, socklen_t(MemoryLayout<timeval>.size))
         _ = fcntl(s, F_SETFD, FD_CLOEXEC)   // not handed to the CLIs Ambo starts
         fd = s
         buffer = Data()
         told = false
         let r = DispatchSource.makeReadSource(fileDescriptor: s, queue: .main)
         r.setEventHandler { MainActor.assumeIsolated { Dictation.shared.readable() } }
-        r.setCancelHandler { Darwin.close(s) }
+        let o = out
+        r.setCancelHandler { o.async { Darwin.close(s) } }   // after what is still being written
         r.resume()
         source = r
         tellTakes()
@@ -241,14 +245,77 @@ import Security
         field = nil
         chat = nil
         since = nil; stopped = nil; levels = []
+        for id in far.keys { far[id]?.ended = false }   // STT forgot them: the phone is asked for them again
+    }
+
+    // MARK: a phone's dictation (RemoteWire.swift, `sound`)
+
+    enum FarReply { case text(String), more(Int), failed }
+    /// `scope`: the phone, for the marks until its message comes. `ended`: STT has all of it and is reading.
+    private struct Far { var scope: UUID, ended = false, reply: (FarReply) -> Void }
+    private var far: [UUID: Far] = [:]
+    /// Read already: the phone may ask again on a new link, and nothing is recognised twice.
+    private var farRead: [(id: UUID, text: String)] = []
+    static let changed = Notification.Name("AmboDictationChanged")
+    var isThere: Bool { state != .off }
+
+    func farSound(_ id: UUID, from: Int, _ data: Data, scope: UUID, reply: @escaping (FarReply) -> Void) {
+        guard fd >= 0, isThere, from >= 0, data.count.isMultiple(of: 2), !farRead.contains(where: { $0.id == id }), far[id]?.ended != true else { return }
+        far[id] = Far(scope: scope, reply: reply)
+        say(["do": "sound", "id": id.uuidString, "from": from, "data": data.base64EncodedString()])
+    }
+    func farEnd(_ id: UUID, count: Int, scope: UUID, reply: @escaping (FarReply) -> Void) {
+        if let r = farRead.last(where: { $0.id == id }) { reply(.text(r.text)); return }
+        guard fd >= 0, isThere else { return }   // asked again when STT is back (`dictates`)
+        let reading = far[id]?.ended == true
+        far[id] = Far(scope: scope, ended: true, reply: reply)
+        if !reading { say(["do": "end", "id": id.uuidString, "count": count]) }
+    }
+    func farDrop(_ id: UUID) {
+        guard far.removeValue(forKey: id) != nil else { return }
+        say(["do": "drop", "id": id.uuidString])
+    }
+    private func takeFar(_ id: UUID, _ d: [String: Any]) {
+        guard let f = far[id] else { return }
+        switch d["is"] as? String {
+        case "more":
+            far[id]?.ended = false
+            f.reply(.more(d["from"] as? Int ?? 0))
+        case "text":
+            let text = d["text"] as? String ?? ""
+            far[id] = nil
+            farRead = farRead.suffix(20) + [(id, text)]
+            keep(text: text, marked: d["marked"] as? String ?? text, chat: f.scope)
+            f.reply(.text(text))
+        case "failed":
+            far[id] = nil
+            Diag.log("dictation.failed", ["why": d["why"] as? String ?? "", "from": "phone"])
+            f.reply(.failed)
+        default: break
+        }
+    }
+    /// A phone's message is on its way into `chat`: the marks of what was dictated for it go with it. False: nothing of it was.
+    func moved(from scope: UUID, to chat: UUID, in text: String) -> Bool {
+        let mine = said.indices.filter { said[$0].chat == scope && text.contains(said[$0].text) }
+        for i in mine { said[i] = Said(text: said[i].text, marked: said[i].marked, chat: chat) }
+        return !mine.isEmpty
     }
 
     private func say(_ d: [String: Any]) {
         guard fd >= 0, var line = try? JSONSerialization.data(withJSONObject: d) else { return }
         line.append(10)
-        // A command is a hundred bytes: it goes whole or the other end is gone.
-        let n = line.withUnsafeBytes { write(fd, $0.baseAddress!, line.count) }
-        if n != line.count { lost() }
+        // In order and off the main thread: a phone's sound is tens of kilobytes at a time, more than the socket holds while STT is busy.
+        let s = fd, bytes = line
+        out.async { [weak self] in
+            var at = 0
+            while at < bytes.count {
+                let n = bytes.withUnsafeBytes { write(s, $0.baseAddress! + at, bytes.count - at) }
+                if n > 0 { at += n; continue }
+                if n < 0, errno == EINTR { continue }
+                DispatchQueue.main.async { MainActor.assumeIsolated { if let self, self.fd == s { self.lost() } } }
+                return
+            }
+        }
     }
 
     private func readable() {
@@ -265,7 +332,7 @@ import Security
     }
 
     func take(_ d: [String: Any]) {
-        guard d["id"] == nil else { return }   // a phone's (RemoteServer)
+        if let id = (d["id"] as? String).flatMap(UUID.init(uuidString:)) { takeFar(id, d); return }
         switch d["is"] as? String {
         case "ready":
             let model = d["model"] as? Bool ?? false
@@ -327,8 +394,10 @@ import Security
 
     private func show(_ s: State) {
         guard s != state else { return }
+        let there = isThere
         state = s
         tell()
+        if there != isThere { NotificationCenter.default.post(name: Self.changed, object: nil) }
     }
     private func tell() {
         for f in fields.allObjects { (f as? DictationField)?.dictationChanged() }

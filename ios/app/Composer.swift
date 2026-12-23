@@ -1,7 +1,8 @@
 // The composer, as Messages has it on iOS 26: + on the left (Camera, Photos, Files), the field in a glass capsule with
 // the quote and the attached files above the text, Send on the right; while the model works and the field is empty
 // the button is Stop (the Mac's composer, Composer.swift). Sending while it works steers the turn, as on the Mac.
-// Dictation is the keyboard's own.
+// The microphone beside Send (only while the Mac has STT) records and the Mac recognises (Dictation.swift): the wave stands in
+// the text's place and the microphone becomes «stop»; +, the files, the quotes and Send stay and work, as on the Mac.
 // The «/» list (Slash.swift, the Mac's SlashMenu.swift): a «/» that begins the field
 // shows, over it, the chat's provider's skills and commands as the Mac lists them, narrowed as the user types, in sections as
 // the Mac's; a tap puts «/name » into the field, nothing is sent. Nothing of Ambo's own is added.
@@ -24,12 +25,22 @@ struct Composer: View {
         static let connecting = "Connecting…"
         static let takeBack = "Edit"
         static let unreadable = "Some items could not be read."
+        static let dictate = "Dictate"
+        static let stopDictation = "Stop Dictation"
+        static let dictation = "Dictation"
+        static let delete = "Delete"
     }
 
     let route: Route
     var newModel = ""
     var newEffort = ""
     var newFolder: String?
+    /// The height between the title and the keyboard (or the screen's foot).
+    var room: CGFloat = 0
+    /// What the quotes and files take when all of them are shown, and what the text takes.
+    @State private var aboveHeight: CGFloat = 0
+    @State private var textHeight: CGFloat = 36
+    @ScaledMetric(relativeTo: .body) private var line: CGFloat = 22
     @Environment(AmboModel.self) private var model
     @State private var showCamera = false
     @State private var showPhotos = false
@@ -49,6 +60,11 @@ struct Composer: View {
         let queued: [String] = { if case .chat(let id) = route, model.current?.id == id { return model.current?.queued ?? [] }; return [] }()
         let busy: Bool = { if case .chat(let id) = route { return model.current?.id == id && model.current?.busy == true }; return false }()
         let live = model.phase == .live
+        let dictating = model.dictation.has(route)
+        let above = !draft.quotes.isEmpty || !draft.attachments.isEmpty
+        // As Messages' field: it grows to a point, half of what is in sight, and then its parts scroll. Until 2026-12-23 the quotes, the
+        // files and the text had each a limit of its own, and together they covered the chat.
+        let most = room > 0 ? max(130, min(room / 2, 340)) : 300
         VStack(spacing: 6) {
             if let n = model.notice {
                 SwiftUI.Text(n).font(.footnote).foregroundStyle(.secondary).lineLimit(4).modifier(OnGlass())
@@ -67,8 +83,12 @@ struct Composer: View {
                            note: !here ? "For Another Mac" : !live ? "Waits for the Mac" : model.uploaded?.id == o.id ? "\(model.uploaded?.done ?? 0) of \(files)" : "Sending…",
                            action: model.canTakeBack(o) ? Text.takeBack : nil) { model.takeBack(o) }
             }
+            ForEach(model.dictation.away(route)) { s in
+                PendingRow(symbol: "waveform", text: Text.dictation + " " + Self.length(s.count ?? 0), note: live ? "Recognizing…" : "Waits for the Mac",
+                           action: Text.delete) { model.dictation.drop(s) }
+            }
             let rows = slashRows(draft)
-            if !rows.isEmpty {
+            if !rows.isEmpty, !dictating {
                 SlashList(rows: rows) { put($0) }
             }
             HStack(alignment: .bottom, spacing: 8) {
@@ -90,29 +110,46 @@ struct Composer: View {
                 .glassEffect(.regular.interactive(), in: Circle())
 
                 VStack(alignment: .leading, spacing: 8) {
-                    if !draft.quotes.isEmpty { QuotedAnswers(route: route) }
-                    if !draft.attachments.isEmpty {
-                        ScrollView(.horizontal) {
-                            HStack(spacing: 8) {
-                                ForEach(draft.attachments) { a in
-                                    AttachmentChip(attachment: a) { model.remove(a, from: route) }
+                    if above {
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 8) {
+                                if !draft.quotes.isEmpty { QuotedAnswers(route: route).disabled(dictating) }
+                                if !draft.attachments.isEmpty {
+                                    ScrollView(.horizontal) {
+                                        HStack(spacing: 8) {
+                                            ForEach(draft.attachments) { a in
+                                                AttachmentChip(attachment: a) { model.remove(a, from: route) }
+                                            }
+                                        }
+                                    }
+                                    .scrollIndicators(.hidden)
                                 }
                             }
+                            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { aboveHeight = $0 }
                         }
-                        .scrollIndicators(.hidden)
+                        .defaultScrollAnchor(.bottom)
+                        .scrollBounceBehavior(.basedOnSize)
+                        .frame(height: min(aboveHeight, max(Self.leastAbove, most - textHeight - 18)))
                     }
                     HStack(alignment: .bottom, spacing: 6) {
+                        if dictating {
+                            DictationRow(since: model.dictation.since, stopped: model.dictation.stopped, levels: model.dictation.levels)
+                                .transition(Self.turn)
+                        } else {
                         TextField(Text.placeholder, text: Binding(
                             get: { model.drafts[route]?.text ?? "" },
                             set: { model.setText($0, in: route) }
                         ), axis: .vertical)
-                        .lineLimit(1...8)
+                        .lineLimit(1...max(1, min(8, Int((most - (above ? min(aboveHeight, Self.leastAbove) + 8 : 0) - 24) / line))))
                         .writingToolsBehavior(.disabled)
                         .padding(.vertical, 7)
                         .focused($typing)
                         .accessibilityIdentifier("composer")
-                        trailing(draft: draft, busy: busy, reading: reading, live: live)
+                        .transition(Self.turn)
+                        }
+                        trailing(draft: draft, busy: busy, reading: reading, live: live, dictating: dictating)
                     }
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
                 }
                 .padding(.leading, 14)
                 .padding(.trailing, 5)
@@ -157,10 +194,30 @@ struct Composer: View {
     }
 
     @ViewBuilder
-    private func trailing(draft: Draft, busy: Bool, reading: Bool, live: Bool) -> some View {
+    private func trailing(draft: Draft, busy: Bool, reading: Bool, live: Bool, dictating: Bool) -> some View {
+        let voice = model.dictation
         if reading {
             ProgressView()
                 .frame(width: 34, height: 34)
+        }
+        if voice.there || dictating {
+            Button {
+                if voice.recording { Haptic.tap(); voice.end(send: false) } else { typing = false; voice.start(route) }
+            } label: {
+                // The pictures fade, never the button: one with no opacity takes no taps.
+                ZStack {
+                    Image(systemName: "microphone").font(.system(size: glyph * 0.6)).foregroundStyle(.secondary)
+                        .animation(.easeOut(duration: 0.15)) { $0.opacity(dictating ? 0 : 1) }
+                    StopMark().frame(width: glyph, height: glyph)
+                        .animation(.easeOut(duration: 0.15)) { $0.opacity(dictating ? voice.recording ? 1 : 0.35 : 0) }   // the look alone, not the place
+                }
+                .frame(width: glyph + 4, height: glyph + 4)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(voice.recording ? Text.stopDictation : Text.dictate)
+            .modifier(SmallTap())
+            .disabled(!(voice.recording || voice.canStart))
+            .accessibilityIdentifier("dictate")
         }
         if busy {
             // Beside Send while something is typed: a turn gone wrong could not be stopped until the text was erased.
@@ -174,10 +231,11 @@ struct Composer: View {
                 .keyboardShortcut(".", modifiers: .command)
                 .accessibilityIdentifier("stop")
         }
-        if !busy || !draft.isEmpty {
-            let canSend = !draft.isEmpty && live && !reading && !(route == .new && newModel.isEmpty)
+        if !busy || !draft.isEmpty || dictating {
+            let canSend = (dictating ? voice.reading(route)?.send != true : !draft.isEmpty && live) && !reading && !(route == .new && newModel.isEmpty)
             Button(Text.send, systemImage: "arrow.up.circle.fill") {
                 Haptic.tap()
+                if dictating { voice.end(send: true, model: newModel, effort: newEffort, folder: newFolder); return }
                 model.send(route, model: newModel, effort: newEffort, folder: newFolder)
                 justSent = true
                 Task { try? await Task.sleep(for: .seconds(1)); justSent = false }
@@ -190,6 +248,19 @@ struct Composer: View {
             .keyboardShortcut(.return, modifiers: .command)
             .accessibilityIdentifier("send")
         }
+    }
+
+    /// One goes at once, then the other comes, and the field takes its new height in one step, as it does for a pasted text:
+    /// the bar over the feed is laid out from its top, so an animated height threw the field up and let it grow down.
+    /// the words and the wave are never seen over each other.
+    private static let turn = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.1)), removal: .identity)
+
+    /// A quote's two lines stay in sight however long the text.
+    private static let leastAbove: CGFloat = 60
+
+    private static func length(_ samples: Int) -> String {
+        let s = samples / 16000
+        return "\(s / 60):" + String(format: "%02d", s % 60)
     }
 
     /// The «/» list's rows for the field as it is: the open chat's provider's own (a new chat has none until its first
@@ -212,18 +283,27 @@ struct Composer: View {
     }
 }
 
+/// «Stop» in the microphone's place, as the Mac draws it.
+private struct StopMark: View {
+    var body: some View {
+        GeometryReader { g in
+            Circle().fill(.red)
+            RoundedRectangle(cornerRadius: g.size.width * 0.08, style: .continuous).fill(.white)
+                .frame(width: g.size.width * 0.35, height: g.size.width * 0.35)
+                .position(x: g.size.width / 2, y: g.size.height / 2)
+        }
+        .accessibilityHidden(true)
+    }
+}
+
 /// The quotes in the composer, each with the field over it for what the user says before it; the main field answers the last.
-/// More than fits scrolls, its end in sight.
 private struct QuotedAnswers: View {
     let route: Route
     @Environment(AmboModel.self) private var model
-    @State private var height: CGFloat = 0
     /// The field being written in stays while it is empty.
     @FocusState private var writing: UUID?
-    private static let most: CGFloat = 220   // about a third of an iPhone's screen over the keyboard
 
     var body: some View {
-        ScrollView {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(model.drafts[route]?.quotes ?? []) { q in
                     if !q.above.isEmpty || writing == q.id {
@@ -241,11 +321,6 @@ private struct QuotedAnswers: View {
                 }
             }
             .padding(.top, 6)
-            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
-        }
-        .defaultScrollAnchor(.bottom)
-        .scrollBounceBehavior(.basedOnSize)
-        .frame(height: min(height, Self.most))
     }
 }
 
