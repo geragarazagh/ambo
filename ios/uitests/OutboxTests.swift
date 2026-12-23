@@ -6,7 +6,7 @@ import XCTest
 @MainActor
 final class OutboxTests: XCTestCase {
     private var app: XCUIApplication!
-    private var field: XCUIElement { app.textFields["composer"].firstMatch }
+    private var field: XCUIElement { app.textViews["composer"].firstMatch }
     private var pending: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "pending") }
 
     override func setUp() async throws {

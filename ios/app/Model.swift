@@ -111,6 +111,7 @@ final class AmboModel {
         static let changeLost = "A change did not reach the Mac."
         static let lostFile = "A file is gone. Attach it again."
         static let pastedText = "Pasted Text"
+        static let pasteLost = "The text could not be saved on this device."
         static let rename = "Rename"
         // nosemgrep (interface text, not a secret)
         static let pin = "Pin"
@@ -1102,11 +1103,29 @@ final class AmboModel {
         refused(o.id, nil)
     }
 
-    /// What the user types. A paste longer than the Mac's limit (9 876 characters, ComposerText.longText) becomes a
-    /// «Pasted Text <date>.txt» file, as on the Mac: megabytes in a text field stall the phone for minutes (measured
-    /// by monkey-ios: a 1.5 MB paste, the main thread at 100 % for 3 minutes, 2.7 GB).
+    /// What the user types. A long text is a file before it comes here (ComposerField.swift, attachText).
     func setText(_ new: String, in route: Route) {
         drafts[route, default: Draft()].text = filed(new, over: drafts[route]?.text ?? "", in: route)
+    }
+
+    /// A text too long for the field, as a file beside the others: «Pasted Text <date>.txt», as on the Mac.
+    func attachText(_ d: Data, to route: Route) {
+        let load = beginLoading(route)
+        Task {
+            let url = await Task.detached(priority: .userInitiated) { () -> URL? in
+                let url = Self.outboxSlot().appendingPathComponent(Self.pastedName())
+                return (try? d.write(to: url, options: .atomic)) != nil ? url : nil
+            }.value
+            endLoading(load)
+            if let url { attach([url], to: load.route) } else { say(Text.pasteLost) }
+        }
+    }
+
+    private nonisolated static func pastedName() -> String {
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
+        return "\(Text.pastedText) \(f.string(from: Date())).txt"
     }
 
     /// The text before a quote already placed.
@@ -1117,24 +1136,16 @@ final class AmboModel {
         drafts[route]?.quotes[i].above = kept
     }
 
-    /// `new` as it stays in the field: a long paste in it goes to a file instead.
+    /// `new` as it stays in the field. What reaches it long all the same (a keyboard's own clipboard, a share) goes to a file.
     private func filed(_ new: String, over old: String, in route: Route) -> String {
-        guard new.count > old.count + Self.longText else { return new }
+        guard new.utf8.count > old.utf8.count + LongText.limit, new.count > old.count + LongText.limit else { return new }
         let prefix = zip(old, new).prefix { $0 == $1 }.count
         let suffix = zip(old.dropFirst(prefix).reversed(), new.dropFirst(prefix).reversed()).prefix { $0 == $1 }.count
         let start = new.index(new.startIndex, offsetBy: prefix)
         let end = new.index(new.endIndex, offsetBy: -suffix)
-        let pasted = String(new[start..<end])
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
-        let url = Self.outboxSlot().appendingPathComponent("\(Text.pastedText) \(f.string(from: Date())).txt")
-        guard (try? Data(pasted.utf8).write(to: url, options: .atomic)) != nil else { return new }   // a full disk: the words stay
-        attach([url], to: route)
+        attachText(Data(new[start..<end].utf8), to: route)
         return String(new[..<start]) + String(new[end...])
     }
-
-    private static let longText = 9_876
 
     /// A quote after what is typed so far; the field is then empty for the answer to it.
     func quote(_ text: String, in route: Route) {
@@ -1157,6 +1168,11 @@ final class AmboModel {
 
     func attach(_ urls: [URL], to route: Route) {
         for u in urls {
+            // The same file again (a second press of Paste, a photo chosen twice) adds nothing, as on the Mac.
+            if drafts[route]?.attachments.contains(where: { SameFile.are($0.url, u) }) == true {
+                try? FileManager.default.removeItem(at: u.deletingLastPathComponent())
+                continue
+            }
             drafts[route, default: Draft()].attachments.append(Attachment(url: u))
         }
     }

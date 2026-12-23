@@ -24,12 +24,12 @@ extension Harness {
         d.take(["is": "level", "level": 0, "at": 0, "levels": (0..<300).map { abs(sin(Double($0) * 0.37) * sin(Double($0) * 0.06)) * 0.9 }])
         d.take(["is": "level", "level": 0, "at": 298, "levels": [0.1, 0.2, 0.3]])
         check("a level said twice counts once", d.levels.count, 301)
-        check("while speaking", buttons(), ["Attach Files", "Stop Dictation", "Send"])
+        check("while speaking", buttons(), ["Attach Files", "Cancel Dictation", "Stop Dictation", "Send"])
         press(keyCode: 0, [])
         check("no typing while speaking", tv.string, "Смотри")
         check("the composer keeps its size", composer.frame.height, tall)
         d.take(["is": "failed", "why": "busy"])
-        check("a refused second start ends nothing", buttons(), ["Attach Files", "Stop Dictation", "Send"])
+        check("a refused second start ends nothing", buttons(), ["Attach Files", "Cancel Dictation", "Stop Dictation", "Send"])
         shoot("recording")
         d.take(["is": "reading"])
         shoot("reading")
@@ -68,6 +68,18 @@ extension Harness {
         check("Send waits for the words being read", sent == nil, true)
         d.take(["is": "text", "text": "так.", "marked": "так."])
         check("and goes with them", sent?.text ?? "", "Вот так.")
+        // The same words pasted twice are written twice, and are one file; other words are another.
+        try? FileManager.default.createDirectory(at: Intake.dir, withIntermediateDirectories: true)
+        let pasted = ["а", "а", "б"].enumerated().map { i, t in
+            let u = Intake.dir.appendingPathComponent("Pasted Text \(i).txt")
+            try? Data(t.utf8).write(to: u)
+            return u.path
+        }
+        for p in pasted { composer.addFiles([p], pasted: true) }
+        check("the same text pasted again adds nothing", composer.draft.attachments, [pasted[0], pasted[2]])
+        check("and no file is deleted for it", pasted.allSatisfy(FileManager.default.fileExists), true)
+        for p in pasted { try? FileManager.default.removeItem(atPath: p) }
+        composer.draft = ComposerDraft()
         d.take(["is": "recording"]); d.take(["is": "cancelled"])
         check("cancelled, nothing changes", tv.string + "\(buttons())", "[\"Attach Files\", \"Dictate\", \"Send\"]")
         // Begun over one chat and ended over another: the words are the second one's.
@@ -76,7 +88,7 @@ extension Harness {
         check("begun elsewhere, counted from there", Int(Date().timeIntervalSince(d.since ?? Date())), 40)
         two = UUID(); composer.draft = ComposerDraft(text: "Второй:", attachments: [])
         composer.dictationChanged()
-        check("goes on over the other chat", buttons(), ["Attach Files", "Stop Dictation", "Send"])
+        check("goes on over the other chat", buttons(), ["Attach Files", "Cancel Dictation", "Stop Dictation", "Send"])
         d.take(["is": "reading"]); d.take(["is": "text", "text": "сюда.", "marked": "сюда."])
         check("the words are where it ended", composer.draft.text, "Второй: сюда.")
         composer.draft = ComposerDraft()
@@ -92,7 +104,7 @@ extension Harness {
         window.contentView?.layoutSubtreeIfNeeded()
         check("quotes and files while speaking", composer.draft.attachments.count == 2 && tv.quotes.count == 2, true)
         check("one row, however many", composer.frame.height < 150, true)
-        check("+ is there", buttons().filter { $0 != "Remove" }, ["Attach Files", "Stop Dictation", "Send"])
+        check("+ is there", buttons().filter { $0 != "Remove" }, ["Attach Files", "Cancel Dictation", "Stop Dictation", "Send"])
         check("still no typing", { press(keyCode: 0, []); return tv.string.hasSuffix("\n") }(), true)
         shoot("files")
         func all(_ v: NSView) -> [NSView] { [v] + v.subviews.flatMap(all) }

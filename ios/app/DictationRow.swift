@@ -1,14 +1,27 @@
-// What stands in the text's place while a dictation runs: the wave (Sources/WaveDrawing.swift, the Mac's own) and the time.
+// What stands in the text's place while a dictation runs: the × that throws it away, the wave (Sources/WaveDrawing.swift, the
+// Mac's own) and the time. The × is at the far end from «stop» and Send: a thumb that means one of them does not reach it.
 import SwiftUI
 
 struct DictationRow: View {
     /// Read here alone: its levels change ten times a second, and read by the composer they made all of it anew each time, an
     /// open + menu with it.
     let voice: PhoneDictation
+    let cancel: () -> Void
+    @ScaledMetric private var glyph: CGFloat = 15
 
     var body: some View {
         let since = voice.since, stopped = voice.stopped, levels = voice.levels
         HStack(spacing: 10) {
+            // Its place stays while the last words are read, so the wave does not move.
+            Button("Cancel Dictation", systemImage: "xmark", action: cancel)
+                .labelStyle(.iconOnly)
+                .font(.system(size: glyph, weight: .medium))
+                .foregroundStyle(.secondary)
+                .buttonStyle(.plain)
+                .modifier(SmallTap())
+                .opacity(voice.recording ? 1 : 0)
+                .disabled(!voice.recording)
+                .accessibilityIdentifier("cancelDictation")
             Wave(since: since, stopped: stopped, levels: levels)
                 .frame(height: WaveDrawing.height)
                 .accessibilityElement()

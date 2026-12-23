@@ -160,6 +160,17 @@ final class PhoneDictation {
         }
     }
 
+    /// The × beside the wave: what was said is thrown away, here and on the Mac, and the field is as it was.
+    func cancel() {
+        guard let s = now, let r = recorder else { return }
+        now = nil
+        recorder = nil
+        UIApplication.shared.isIdleTimerDisabled = false
+        var f = Frame(.soundDrop); f.upload = s.id; send(f)
+        sentTo[s.id] = nil
+        Task { await r.stop(late: false); s.delete() }
+    }
+
     /// Thrown away from its line over the field.
     func drop(_ s: Spoken) {
         var f = Frame(.soundDrop); f.upload = s.id; send(f)
@@ -292,8 +303,9 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
         await withCheckedContinuation { c in queue.async { c.resume(returning: self.open()) } }
     }
 
-    @discardableResult func stop() async -> Int {
-        try? await Task.sleep(for: .milliseconds(300))
+    /// `late`: the sound of the last word is waited for.
+    @discardableResult func stop(late: Bool = true) async -> Int {
+        if late { try? await Task.sleep(for: .milliseconds(300)) }
         return await withCheckedContinuation { c in queue.async { self.close(); c.resume(returning: self.written) } }
     }
 

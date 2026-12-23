@@ -130,7 +130,7 @@ final class ReviewTests: XCTestCase {
     /// the field must stay as bright as before the touch (they went dark under the finger).
     func testComposerPressRecorded() throws {
         openChat("Long chat")
-        let field = app.textFields["composer"].firstMatch
+        let field = app.textViews["composer"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 20), "the composer")
         field.tap()
         field.typeText("One\nTwo\nThree\nFour")   // tall, so lines of the feed stand beside it
@@ -230,7 +230,7 @@ final class ReviewTests: XCTestCase {
     /// look on, neither missing (a feed scrolled past its end draws nothing) nor with a blank band under it.
     private func opensAtEnd(_ title: String, last text: String) {
         openChat(title)
-        XCTAssertTrue(app.textFields["composer"].firstMatch.waitForExistence(timeout: 10), "the chat's screen")
+        XCTAssertTrue(app.textViews["composer"].firstMatch.waitForExistence(timeout: 10), "the chat's screen")
         pause(1)   // the push and the chat's frame (the copy is on this Mac)
         atEnd(title, last: text, "after it opened")
     }
@@ -238,7 +238,7 @@ final class ReviewTests: XCTestCase {
     /// Watches three seconds: the chat's last answer is on screen just over the composer at every look.
     private func atEnd(_ title: String, last text: String, _ when: String) {
         let last = app.textViews.matching(NSPredicate(format: "value CONTAINS %@", text))
-        let composer = app.textFields["composer"].firstMatch
+        let composer = app.textViews["composer"].firstMatch
         var bad: [String] = []
         for i in 0..<15 {
             if let t = last.allElementsBoundByIndex.last, t.exists {
@@ -266,7 +266,7 @@ final class ReviewTests: XCTestCase {
     /// without): pictures of each open, and where the feed's text stands against the composer.
     func testExploreSequence() throws {
         guard let seq = ProcessInfo.processInfo.environment["AMBO_SEQ"] else { throw XCTSkip("no AMBO_SEQ") }
-        let composer = app.textFields["composer"].firstMatch
+        let composer = app.textViews["composer"].firstMatch
         for (n, title) in seq.components(separatedBy: "|").enumerated() {
             openChat(title)
             for t in [0.15, 0.5, 1.5, 3] {

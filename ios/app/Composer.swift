@@ -50,7 +50,7 @@ struct Composer: View {
     /// the turn the message had just steered.
     @State private var justSent = false
     @ScaledMetric private var glyph: CGFloat = 30
-    @FocusState private var typing: Bool
+    @State private var focus = FieldFocus()
 
     var body: some View {
         @Bindable var model = model
@@ -134,18 +134,16 @@ struct Composer: View {
                     }
                     HStack(alignment: .bottom, spacing: 6) {
                         if dictating {
-                            DictationRow(voice: model.dictation)
+                            DictationRow(voice: model.dictation) { Haptic.tap(); model.dictation.cancel() }
                                 .transition(Self.turn)
                         } else {
-                        TextField(Text.placeholder, text: Binding(
+                        ComposerField(text: Binding(
                             get: { model.drafts[route]?.text ?? "" },
                             set: { model.setText($0, in: route) }
-                        ), axis: .vertical)
-                        .lineLimit(1...max(1, min(8, Int((most - (above ? min(aboveHeight, Self.leastAbove) + 8 : 0) - 24) / line))))
-                        .writingToolsBehavior(.disabled)
-                        .padding(.vertical, 7)
-                        .focused($typing)
-                        .accessibilityIdentifier("composer")
+                        ), placeholder: Text.placeholder,
+                                      lines: max(1, min(8, Int((most - (above ? min(aboveHeight, Self.leastAbove) + 8 : 0) - 24) / line))),
+                                      identifier: "composer", focus: focus,
+                                      onLongText: { model.attachText($0, to: route) }, onItems: { model.take($0, into: route) })
                         .transition(Self.turn)
                         }
                         trailing(draft: draft, busy: busy, reading: reading, live: live, dictating: dictating)
@@ -165,8 +163,8 @@ struct Composer: View {
         .frame(maxWidth: 760)
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 20,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
-        .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old, !model.dictation.has(route) { typing = true } }
-        .onAppear { if route == .new, model.drafts[.new]?.isEmpty ?? true { typing = true } }
+        .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old, !model.dictation.has(route) { focus.take() } }
+        .onAppear { if route == .new, model.drafts[.new]?.isEmpty ?? true { focus.take() } }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
             photoItems = []
@@ -205,7 +203,7 @@ struct Composer: View {
         }
         if voice.there || dictating {
             Button {
-                if voice.recording { Haptic.tap(); voice.end(send: false) } else { typing = false; voice.start(route) }
+                if voice.recording { Haptic.tap(); voice.end(send: false) } else { focus.leave(); voice.start(route) }
             } label: {
                 // The pictures fade, never the button: one with no opacity takes no taps.
                 ZStack {
@@ -305,18 +303,18 @@ private struct QuotedAnswers: View {
     let route: Route
     @Environment(AmboModel.self) private var model
     /// The field being written in stays while it is empty.
-    @FocusState private var writing: UUID?
+    @State private var writing: UUID?
 
     var body: some View {
             VStack(alignment: .leading, spacing: 6) {
                 ForEach(model.drafts[route]?.quotes ?? []) { q in
                     if !q.above.isEmpty || writing == q.id {
-                        TextField("", text: Binding(
+                        ComposerField(text: Binding(
                             get: { model.drafts[route]?.quotes.first { $0.id == q.id }?.above ?? "" },
-                            set: { model.setAbove($0, quote: q.id, in: route) }), axis: .vertical)
-                        .writingToolsBehavior(.disabled)
-                        .accessibilityLabel("Message")
-                        .focused($writing, equals: q.id)
+                            set: { model.setAbove($0, quote: q.id, in: route) }),
+                                      lines: 200, label: "Message",   // the row it stands in scrolls
+                                      onEditing: { on in if on { writing = q.id } else if writing == q.id { writing = nil } },
+                                      onLongText: { model.attachText($0, to: route) }, onItems: { model.take($0, into: route) })
                     }
                     QuoteBar(text: q.quote) { model.drafts[route]?.remove(quote: q.id) }
                     .padding(.trailing, 10)

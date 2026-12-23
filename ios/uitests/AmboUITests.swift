@@ -44,7 +44,7 @@ final class AmboUITests: XCTestCase {
         app.showChatRow(title, timeout: timeout, file: file, line: line)
     }
 
-    private var field: XCUIElement { app.textFields["composer"].firstMatch }
+    private var field: XCUIElement { app.textViews["composer"].firstMatch }
 
     private func type(_ text: String) {
         XCTAssertTrue(field.waitForExistence(timeout: 10))

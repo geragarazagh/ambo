@@ -8,7 +8,7 @@ import XCTest
 final class DictationTests: XCTestCase {
     private var app: XCUIApplication!
     private var env: [String: String] { ProcessInfo.processInfo.environment }
-    private var field: XCUIElement { app.textFields["composer"].firstMatch }
+    private var field: XCUIElement { app.textViews["composer"].firstMatch }
     private var mic: XCUIElement { app.buttons["dictate"].firstMatch }
     private var wave: XCUIElement { app.descendants(matching: .any)["wave"].firstMatch }
     private var pending: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "pending") }
@@ -72,6 +72,26 @@ final class DictationTests: XCTestCase {
         app.showChatRow("Long chat").tap()
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         XCTAssertFalse(words.contains(word), "nothing in the first")
+    }
+
+    /// The × beside the wave: the field is as it was, nothing comes later, and the microphone is ready again.
+    func testCancel() throws {
+        app.showChatRow("Varied chat").tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        XCTAssertTrue(mic.waitForExistence(timeout: 20), "the Mac has STT")
+        field.tap(); field.typeText("Kept.")
+        let before = words   // with what an earlier run left
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        pause(4); shot("cancel-recording")
+        app.buttons["cancelDictation"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 5), "the field is back")
+        XCTAssertEqual(words, before)
+        pause(8)
+        XCTAssertEqual(words, before, "no words come later")
+        XCTAssertFalse(pending.firstMatch.exists)
+        XCTAssertTrue(mic.isEnabled)
+        shot("cancel-after")
     }
 
     /// Quotes and a long text together: the field stops at half of what is in sight, and the chat stays seen.

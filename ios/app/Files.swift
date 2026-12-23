@@ -2,7 +2,7 @@
 // in the chat, full screen, copy, save to Photos or Files, share, reply; full quality, video plays). A picture stands
 // in the column at its own proportions from the first frame (the Mac sends its size), its preview fetched first; a tap
 // fetches the file itself and opens it in Quick Look, Apple's own viewer, which plays video and audio and carries the
-// system share sheet (Save Image, Save to Files, Copy). A long press: Copy, Save to Photos, Share, Reply. Any other file
+// system share sheet (Save Image, Save to Files, Copy); a text file opens in Ambo's own view (TextFileView.swift). A long press: Copy, Save to Photos, Share, Reply. Any other file
 // is a chip (icon, name, size) that opens the same way. A file changed on the Mac comes with a new version and is
 // fetched again (RemoteFile.stamp).
 //
@@ -12,7 +12,6 @@
 // Mac was not reached (pictures vanished and reappeared late as the user read; UI test
 // PictureTests). Each load leaves a line in the diagnostics log (picture.cached / loaded / failed / gone, Diag.swift).
 import Photos
-import QuickLook
 import SwiftUI
 import UniformTypeIdentifiers
 
@@ -58,13 +57,13 @@ struct FileActions: ViewModifier {
     @Environment(AmboModel.self) private var model
     @Environment(\.macChat) private var chat
     @Environment(\.replyRoute) private var replyRoute
-    @State private var quickLook: URL?
+    @State private var opened: URL?
     @State private var share: SharedFile?
 
     func body(content: Content) -> some View {
         content
             .contentShape(Rectangle())
-            .onTapGesture { if opens { Task { if let u = await original() { quickLook = u } } } }
+            .onTapGesture { if opens { Task { if let u = await original() { opened = u } } } }
             .contextMenu {
                 Button(FileText.copy, systemImage: "doc.on.doc") { Task { await copy() } }
                 if file.isPicture || (file.isMovie && file.kind != "audio") {
@@ -77,7 +76,7 @@ struct FileActions: ViewModifier {
                     Button(FileText.reply, systemImage: "arrowshape.turn.up.left") { model.quote(file.replyText, in: replyRoute) }
                 }
             }
-            .quickLookPreview($quickLook)
+            .modifier(FileOpener(url: $opened))
             .sheet(item: $share) { ActivitySheet(items: [$0.url]).presentationDetents([.medium, .large]) }
     }
 
@@ -123,7 +122,7 @@ struct FileActions: ViewModifier {
 struct MacFileLinks: ViewModifier {
     @Environment(AmboModel.self) private var model
     let chat: UUID?
-    @State private var quickLook: URL?
+    @State private var opened: URL?
     @State private var coming: Set<String> = []
 
     func body(content: Content) -> some View {
@@ -134,10 +133,10 @@ struct MacFileLinks: ViewModifier {
                 guard coming.insert(path).inserted else { return }
                 Task {
                     defer { coming.remove(path) }
-                    do { quickLook = try await model.file(file, chat: chat, preview: false) } catch { model.say(error.localizedDescription) }
+                    do { opened = try await model.file(file, chat: chat, preview: false) } catch { model.say(error.localizedDescription) }
                 }
             } })
-            .quickLookPreview($quickLook)
+            .modifier(FileOpener(url: $opened))
     }
 }
 

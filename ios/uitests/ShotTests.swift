@@ -24,7 +24,7 @@ final class ShotTests: XCTestCase {
         pause(2)
         shot(ipad ? "1-split" : "2-chat")
         // Streaming: shot while the live line runs, then again as text comes in.
-        let field = app.textFields["composer"].firstMatch
+        let field = app.textViews["composer"].firstMatch
         _ = field.waitForExistence(timeout: 5)
         field.tap()
         field.typeText("Check it again")
@@ -381,7 +381,7 @@ final class ShotTests: XCTestCase {
         open("Long chat")
         pause(2)
         shot("02-long-chat")
-        let field = app.textFields["composer"].firstMatch
+        let field = app.textViews["composer"].firstMatch
         _ = field.waitForExistence(timeout: 5)
         field.tap()
         pause(1)

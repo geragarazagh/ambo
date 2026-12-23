@@ -29,6 +29,7 @@ targets:
       - shared
       - path: ../Sources/RemoteWire.swift
       - path: ../Sources/WaveDrawing.swift
+      - path: ../Sources/SameFile.swift
       - path: ../Sources/Slash.swift
       - path: ../Sources/MarkdownBlocks.swift
       - path: ../Sources/QuoteText.swift

@@ -18,6 +18,7 @@ private enum Text {
     static let dictate = "Dictate"
     static let stopDictation = "Stop Dictation"
     static let sttBusy = "STT is busy with another dictation."
+    static let cancelDictation = "Cancel Dictation"
     static let notHeard = "The dictation was not recognised."
     // Undo step names, as Mail names its own (Edit ▸ Undo Paste, File ▸ Attach Files…, Remove Attachments).
     static let pasteStep = "Paste"
@@ -54,6 +55,8 @@ private enum Text {
     private let mic = NSButton()
     private let wave = DictationWave()
     private let stopMark = StopMark()
+    /// Throws the dictation away, as Esc does; at the far end from «stop» and Send.
+    private let cancelButton = NSButton()
     private let spoken = NSTextField(labelWithString: "0:00")
     /// A dictation has the composer (it is being said, or its last words are read).
     private var dictating = false
@@ -171,6 +174,15 @@ private enum Text {
         mic.imageScaling = .scaleNone
         mic.target = self
         mic.action = #selector(micClicked)
+        cancelButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: Text.cancelDictation)
+        cancelButton.symbolConfiguration = .init(pointSize: 12, weight: .medium)
+        cancelButton.isBordered = false
+        cancelButton.contentTintColor = .secondaryLabelColor
+        cancelButton.toolTip = Text.cancelDictation
+        cancelButton.imageScaling = .scaleNone
+        cancelButton.target = self
+        cancelButton.action = #selector(cancelClicked)
+        cancelButton.translatesAutoresizingMaskIntoConstraints = false
         spoken.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
         spoken.textColor = .secondaryLabelColor
         spoken.translatesAutoresizingMaskIntoConstraints = false
@@ -192,7 +204,7 @@ private enum Text {
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
-        for v in [wave, spoken, stopMark] as [NSView] { v.alphaValue = 0; v.isHidden = true; content.addSubview(v) }
+        for v in [wave, spoken, stopMark, cancelButton] as [NSView] { v.alphaValue = 0; v.isHidden = true; content.addSubview(v) }
 
         textHeight = textScroll.heightAnchor.constraint(equalToConstant: 24)
         let p = Self.padding
@@ -216,7 +228,9 @@ private enum Text {
             // In the text's row and nowhere else: the row of controls stays as it is.
             spoken.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16), spoken.centerYAnchor.constraint(equalTo: textScroll.centerYAnchor),
             // The time's widest ordinary form is left room for, so the wave's edge does not move at ten minutes.
-            wave.leadingAnchor.constraint(equalTo: textScroll.leadingAnchor), wave.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -62),
+            cancelButton.centerXAnchor.constraint(equalTo: plus.centerXAnchor), cancelButton.centerYAnchor.constraint(equalTo: textScroll.centerYAnchor),
+            cancelButton.widthAnchor.constraint(equalToConstant: 24), cancelButton.heightAnchor.constraint(equalToConstant: 24),
+            wave.leadingAnchor.constraint(equalTo: cancelButton.trailingAnchor, constant: 4), wave.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -62),
             wave.centerYAnchor.constraint(equalTo: textScroll.centerYAnchor), wave.heightAnchor.constraint(equalToConstant: DictationWave.height),
         ])
         Dictation.shared.add(self)
@@ -327,7 +341,13 @@ private enum Text {
     /// Files from a paste, a drop or the Open panel: one undo step that takes them off again, named for how they came.
     func addFiles(_ paths: [String], pasted: Bool = false) {
         let have = chips.paths
-        let fresh = paths.filter { !have.contains($0) }
+        var fresh: [String] = []
+        for p in paths where !have.contains(p) {
+            // A text or a picture pasted again is written anew each time, under a name of its own: the same bytes are the same file.
+            // The spare copy goes with the weekly sweep, not here: a file dragged from a chat lies in the same folder and is that chat's.
+            let own = p.hasPrefix(Intake.dir.path + "/")
+            if !own || !(have + fresh).contains(where: { SameFile.are(URL(fileURLWithPath: $0), URL(fileURLWithPath: p)) }) { fresh.append(p) }
+        }
         if !fresh.isEmpty { setChips(have + fresh, action: pasted ? Text.pasteStep : Text.attachStep) }
         window?.makeFirstResponder(textView)
     }
@@ -480,12 +500,17 @@ private enum Text {
     /// Gives the text's place to a dictation and back. One thing goes, then the other comes: never two over each other.
     private func dictate(_ on: Bool) {
         guard on != dictating else {
-            if on, stopMark.alphaValue > 0 { stopMark.animator().alphaValue = reading ? 0.35 : 1 }   // ended: nothing to stop any more
+            if on, stopMark.alphaValue > 0 {   // ended: nothing to stop or throw away any more
+                stopMark.animator().alphaValue = reading ? 0.35 : 1
+                cancelButton.animator().alphaValue = reading ? 0 : 1
+            }
+            cancelButton.isEnabled = speaking
             return
         }
         dictating = on
+        cancelButton.isEnabled = speaking
         turn += 1
-        let own = [textScroll] as [NSView], its = [wave, spoken, stopMark] as [NSView], now = turn
+        let own = [textScroll] as [NSView], its = [wave, spoken, stopMark, cancelButton] as [NSView], now = turn
         textView.isEditable = !on
         textView.onDictationKey = on ? { [weak self] in self?.dictationKey($0) } : nil
         for v in own { v.setAccessibilityHidden(on) }
@@ -493,7 +518,7 @@ private enum Text {
         let leave = on ? own : its, come = on ? its : own
         let done: @MainActor @Sendable () -> Void = { [weak self] in
             guard let self else { return }
-            let its = [self.wave, self.spoken, self.stopMark] as [NSView]
+            let its = [self.wave, self.spoken, self.stopMark, self.cancelButton] as [NSView]
             self.resizing = false
             self.fitText()
             guard !on else { return }
@@ -502,7 +527,7 @@ private enum Text {
         }
         guard animates else {
             for v in leave { v.alphaValue = 0 }
-            for v in come { v.alphaValue = v === stopMark && reading ? 0.35 : 1 }
+            for v in come { v.alphaValue = shown(v) }
             mic.image = on ? nil : Self.micImage
             compact = on
             showQuotes()
@@ -524,7 +549,7 @@ private enum Text {
             if self.chips.isHidden != row { self.textHeight.constant += (row ? -1 : 1) * (FileChip.height + ChipsBar.scrollerBand + 6) }
             NSAnimationContext.runAnimationGroup { c in
                 c.duration = 0.2
-                for v in come { v.animator().alphaValue = v === self.stopMark && self.reading ? 0.35 : 1 }
+                for v in come { v.animator().alphaValue = self.shown(v) }
                 // The picture under «stop»; the button itself stays.
                 self.mic.image = on ? nil : Self.micImage
                 self.textHeight.animator().constant = self.fitting
@@ -533,6 +558,8 @@ private enum Text {
             }
         }
     }
+    /// How much of a view of the dictation's is seen: while the last words are read there is nothing to stop or to throw away.
+    private func shown(_ v: NSView) -> CGFloat { !reading ? 1 : v === stopMark ? 0.35 : v === cancelButton ? 0 : 1 }
     private func showQuotes() { chips.quotes = compact ? textView.quotes : [] }
     private var animates: Bool { window?.isVisible == true }
 
@@ -551,6 +578,10 @@ private enum Text {
         return v.isDescendant(of: textScroll) ? self : v
     }
 
+    @objc private func cancelClicked() {
+        window?.makeFirstResponder(textView)
+        Dictation.shared.cancel()
+    }
     @objc private func sendClicked() { sendOrStop(fromReturn: false) }
     @objc private func micClicked() {
         // Return and Esc end a dictation from the field.

@@ -23,7 +23,7 @@ final class CompactTests: XCTestCase {
         XCTAssertTrue(compose.waitForExistence(timeout: 10))
         wait(20, "compose on") { compose.isEnabled }
         compose.tap()
-        let field = app.textFields["composer"].firstMatch
+        let field = app.textViews["composer"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 10))
         field.tap()
         field.typeText("Compact test FULL-CONTEXT")

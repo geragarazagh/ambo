@@ -225,7 +225,7 @@ final class Review2Tests: XCTestCase {
 
     // MARK: helpers
 
-    private var field: XCUIElement { app.textFields["composer"].firstMatch }
+    private var field: XCUIElement { app.textViews["composer"].firstMatch }
 
     private func pause(_ s: Double) { RunLoop.current.run(until: Date().addingTimeInterval(s)) }
 

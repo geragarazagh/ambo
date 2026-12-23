@@ -95,19 +95,28 @@ extension View {
     /// Anything dropped on the view attaches to the route's draft at once.
     func takesDrops(into route: Route, model: AmboModel) -> some View {
         onDrop(of: [.item], isTargeted: nil) { providers in
-            let load = model.beginLoading(route)
-            Task { @MainActor in
-                let r = await DropIntake.load(providers)
-                let route = load.route
-                model.endLoading(load)
-                model.attach(r.files, to: route)
-                if r.files.count + r.text.count < providers.count { model.say("Some items could not be read.") }
-                for t in r.text {
-                    let old = model.drafts[route]?.text ?? ""
-                    model.setText(old.isEmpty ? t : old + "\n" + t, in: route)
-                }
-            }
+            model.take(providers, into: route)
             return true
+        }
+    }
+}
+
+extension AmboModel {
+    /// What was dropped on the chat or pasted into its field.
+    func take(_ providers: [NSItemProvider], into route: Route) {
+        let load = beginLoading(route)
+        Task { @MainActor in
+            let r = await DropIntake.load(providers)
+            let route = load.route
+            endLoading(load)
+            attach(r.files, to: route)
+            if r.files.count + r.text.count < providers.count { say("Some items could not be read.") }
+            for t in r.text {
+                let d = Data(t.utf8)
+                if LongText.isLong(d) { attachText(d, to: route); continue }
+                let old = drafts[route]?.text ?? ""
+                setText(old.isEmpty ? t : old + "\n" + t, in: route)
+            }
         }
     }
 }
