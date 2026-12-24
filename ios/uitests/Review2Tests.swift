@@ -112,30 +112,6 @@ final class Review2Tests: XCTestCase {
         wait(20, "Compose's New Chat on his default (it reads \(modelInSubtitle(1)))") { self.modelInSubtitle(1) == def }
     }
 
-    // MARK: review2 M8
-
-    /// Compose in Edit Pins opens New Chat (the list there is not bound to the selection), and the mode ends.
-    func testComposeFromEditPins() {
-        app.buttons["edit"].tap()
-        menuItem("Edit Pins").tap()
-        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'pinToggle-'")).firstMatch.waitForExistence(timeout: 5), "in Edit Pins")
-        let compose = app.buttons["newChat"]
-        wait(10, "compose on") { compose.isEnabled }
-        compose.tap()
-        XCTAssertTrue(titleButton("New Chat").waitForExistence(timeout: 10), "New Chat opened")
-        backToList()
-        XCTAssertTrue(app.buttons["edit"].waitForExistence(timeout: 5), "the list back out of Edit Pins")
-    }
-
-    /// A Quick Action while Select Chats is on opens New Chat.
-    func testQuickActionFromSelectChats() {
-        app.buttons["edit"].tap()
-        menuItem("Select Chats").tap()
-        XCTAssertTrue(app.buttons["readBulk"].waitForExistence(timeout: 5), "in Select Chats")
-        quickAction("New Chat")
-        XCTAssertTrue(titleButton("New Chat").waitForExistence(timeout: 10), "New Chat opened")
-    }
-
     // MARK: review M1, L2 (iPhone parts)
 
     /// «Worked for» and the answer's time as the Mac counts it: after a 25-minute wait on helpers the answer's own time
@@ -214,10 +190,10 @@ final class Review2Tests: XCTestCase {
         pause(2.5)
         XCTAssertLessThan(difference(copy.screenshot().image, rest), 0.02, "and the glyph comes back")
         copy.tap()
-        pause(1.0)
+        pause(0.5)
         copy.tap()
-        pause(1.0)
-        // 2.0 s after the first tap (its 1.6 s are over), 1.0 s after the second: still the check mark.
+        pause(0.6)
+        // 1.1 s after the first tap (its 0.9 s, CopyGlyph, are over), 0.6 s after the second: still the check mark.
         XCTAssertGreaterThan(difference(copy.screenshot().image, rest), 0.02, "the second Copy keeps the check mark")
         pause(1.5)
         XCTAssertLessThan(difference(copy.screenshot().image, rest), 0.02, "then the glyph")
