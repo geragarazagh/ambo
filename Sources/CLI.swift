@@ -1181,8 +1181,8 @@ enum CommandSocket {
     private static func run(_ app: AppDelegate, _ call: CLICall, _ input: Data, looked: Bool = false) -> Outcome {
         let s = CLIState.live
         let w = call.words
-        // Perhaps a session begun since the last look, or named before the first one (the launch, `open` starting the app).
-        if !looked, ["cat", "copy", "open"].contains(call.cmd), case .failure = s.findToRead(w[0]) {
+        // A session goes on without Ambo, and one may be new since the last look, or named before the first (`open` starting the app).
+        if !looked, ["cat", "copy", "open"].contains(call.cmd), (try? s.findToRead(w[0]).get()).map({ s.number($0.id) == 0 }) ?? true {
             answerLater { send in Task { @MainActor in await Store.shared.freshSessions(); send(run(app, call, input, looked: true)) } }
             return .none
         }

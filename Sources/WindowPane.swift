@@ -109,6 +109,7 @@ import AppKit
             MainActor.assumeIsolated {
                 self?.updateTitleView()
                 self?.unreadChanged()
+                self?.sessionChanged()
             }
         }
 
@@ -239,8 +240,18 @@ import AppKit
 
     private var pendingLoad = false
 
+    /// A session read here went on in its terminal: shown as it is now, the reader where they were.
+    private func sessionChanged() {
+        guard reads, !pendingLoad, let now = controller?.chat?.messages.count, now != sessionCount else { return }
+        let place = transcript.place()
+        loadTranscript()
+        if let place { transcript.restore(place) }
+    }
+    private var sessionCount = 0
+
     private func loadTranscript() {
         guard let c = controller else { transcript.load([], notDelivered: []); return }
+        sessionCount = c.chat?.messages.count ?? 0
         let snap = c.snapshot()
         transcript.load(snap.closed, notDelivered: c.notDelivered)
         if let s = snap.streaming {

@@ -740,6 +740,8 @@ final class AmboModel {
         c.modelName = row?.modelName ?? ""
         c.provider = row?.provider ?? ""
         c.pinned = row?.pinned ?? false
+        // Known from the search before the Mac's own word: no field that then goes with what was typed in it.
+        c.reads = row == nil && hits.contains { $0.id == id && $0.place == "session" }
         current = c
         open(id, why: "select")
     }

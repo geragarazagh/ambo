@@ -590,7 +590,12 @@ struct RemoteDevice: Codable, Sendable {
         case .open:
             guard let id = f.chat else { send(.error(Text.noChat)); return }
             // Named, so the phone leaves the screen that waits for it.
-            guard Store.shared.chat(id) != nil else { send(.error(Text.noChat, chat: id)); return }
+            guard Store.shared.chat(id) != nil else {
+                // A session open there while Ambo was started anew here: known again after the first look.
+                guard !Store.shared.lookedAtSessions else { send(.error(Text.noChat, chat: id)); return }
+                Task { @MainActor [weak self] in await Store.shared.freshSessions(); self?.handle(f) }
+                return
+            }
             show(id)
         case .helpers:
             wantsHelpers = true
@@ -1149,22 +1154,25 @@ struct RemoteDevice: Codable, Sendable {
     /// draft, every message's text, the model's thinking included, so both find the same chats); run off the main
     /// thread. The snippet comes from what the phone shows (the user's messages and the answers) when the words are there,
     /// else from the thinking.
-    private func search(_ query: String) {
+    private func search(_ query: String, again: Bool = true) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         // Every past chat, from either list, as the Mac's own search (ChatPool).
-        // A phone is answered once: the first look at the sessions is waited for, a later one goes on beside.
-        if !Store.shared.lookedAtSessions, !q.isEmpty {
-            Task { @MainActor [weak self] in await Store.shared.freshSessions(); self?.search(query) }
-            return
+        // What is known goes at once, and once more when the look at the sessions brought others. Before the first look an empty
+        // answer waits for it: they may hold the words.
+        let looked = Store.shared.lookedAtSessions, read = Store.shared.sessionsRead
+        if again, !q.isEmpty {
+            Task { @MainActor [weak self] in
+                await Store.shared.freshSessions()
+                if !looked || Store.shared.sessionsRead != read { self?.search(query, again: false) }
+            }
         }
-        Store.shared.lookAtSessions(after: 10)
         let pool = Store.shared.pool
         // One serial queue, so answers leave in the order the queries came (two detached tasks raced: a phone typing
         // «zebra» then «ZEBRAFINCH» got the second answer first).
         RemoteSession.searcher.async { [weak self] in
             // Each kind by itself, or many chats would leave no room for the sessions.
             let parts: [(String?, [Chat])] = [(nil, pool.chats.filter { !$0.messages.isEmpty || $0.isKeptDraft }), ("deleted", pool.deleted), ("session", pool.sessions)]
-            let hits = q.isEmpty ? [] : parts.flatMap { place, chats in
+            let hits: [RemoteHit] = q.isEmpty ? [] : parts.flatMap { place, chats in
                 RemoteSearch.hits(q, in: chats).map { h in
                     var h = h
                     h.place = place
@@ -1173,6 +1181,7 @@ struct RemoteDevice: Codable, Sendable {
             }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    if hits.isEmpty, !q.isEmpty, again, !looked { return }
                     var f = Frame(.found)
                     f.text = query
                     f.hits = hits
@@ -1497,7 +1506,7 @@ struct RemoteDevice: Codable, Sendable {
 
 /// Search for the phone: which chats hold the words and a line around them.
 enum RemoteSearch {
-    static let limit = 100
+    static let limit = 300
 
     static func hits(_ q: String, in chats: [Chat]) -> [RemoteHit] {
         var out: [RemoteHit] = []

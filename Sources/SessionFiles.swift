@@ -99,7 +99,8 @@ import Foundation
                         l[i].tries += 1
                         let late = Date().timeIntervalSince(l[i].due) > keepTrying
                         if late, !ok { Diag.log("session.delete.givenUp", ["provider": d.provider.rawValue, "session": d.session, "tries": l[i].tries]) }
-                        if ok || late { l.remove(at: i) }
+                        // Given up, it stays named here for ever: its chat is gone for good, so no search may bring its words back.
+                        if ok { l.remove(at: i) } else if late { l[i].due = .distantFuture }
                         doomed = l
                     }
                 }

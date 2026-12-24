@@ -275,7 +275,8 @@ enum ChatFilter: String, CaseIterable {
                 self.found = (q, hits)
                 if self.menuOpen || self.renaming != nil { self.scheduleReload(); return }   // the list catches up after, as at any change
                 self.rebuild()
-                if self.openWhenFound == q { self.openWhenFound = nil; self.openFound() }
+                // Nothing yet, and the first look at the sessions still to come: Return waits for it.
+                if self.openWhenFound == q, !self.rows.isEmpty || Store.shared.lookedAtSessions { self.openWhenFound = nil; self.openFound() }
             }
             if again || q != self.query { self.find() }
         }
@@ -486,7 +487,7 @@ enum ChatFilter: String, CaseIterable {
                 return true
             case #selector(NSResponder.insertNewline(_:)):
                 guard !query.isEmpty else { return false }
-                if found?.query == query { openFound() } else { openWhenFound = query }
+                if found?.query == query, !rows.isEmpty || Store.shared.lookedAtSessions { openFound() } else { openWhenFound = query }
                 return true
             default: return false
             }

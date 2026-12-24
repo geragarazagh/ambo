@@ -261,6 +261,8 @@ extension ChatDraft {
     private(set) var sessions: [UUID: Chat] = [:]
     /// The same, the newest first.
     private(set) var sessionOrder: [UUID] = []
+    /// Another number: the sessions are not those of the last look.
+    private(set) var sessionsRead = 0
     var looking = false, lookAgain = false, looked = Date.distantPast
     /// Every chat there is, deleted ones too: what still holds a session or a file.
     var all: [Chat] { Array(chats.values) + Array(deleted.values) }
@@ -383,6 +385,7 @@ extension ChatDraft {
             $0.id == $1 && $0.updated == sessions[$1]?.updated && $0.messages.count == sessions[$1]?.messages.count && $0.title == sessions[$1]?.title
         }
         guard !same else { return }
+        sessionsRead += 1
         sessions = Dictionary(now.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         sessionOrder = now.map(\.id)
         post(nil)
