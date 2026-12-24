@@ -43,7 +43,8 @@ struct ChatScreen: View {
                 // larger than the press's swell. Spacing 0: they share the container's sampling but never melt.
                 GlassEffectContainer(spacing: 0) {
                     VStack(spacing: 8) {
-                        Composer(route: route, newModel: newModel, newEffort: newEffort, newFolder: newFolder, room: room)
+                        // A session is only read: no field, as on the Mac.
+                        if !reads { Composer(route: route, newModel: newModel, newEffort: newEffort, newFolder: newFolder, room: room) }
                     }
                 }
             }
@@ -97,6 +98,8 @@ struct ChatScreen: View {
         model.newChatAskTaken()
     }
 
+    private var reads: Bool { model.reads(route) }
+
     /// The chevron by the title: the model and effort on top, as ChatGPT and Gemini have them,
     /// then Usage (the Mac's click on its limits line), then the chat's actions as the list's long press has them. A new
     /// chat's menu is an open chat's without its actions (it gave a flat model list
@@ -113,6 +116,8 @@ struct ChatScreen: View {
                 .pickerStyle(.menu)
             }
             usageItem
+        case .chat(let id) where reads:
+            Button(ChatActions.Text.copyChat, systemImage: "text.bubble") { model.copy(id, work: false) }
         case .chat(let id):
             if let c = model.current, c.id == id {
                 let name = model.model(c.model)?.name ?? (c.modelName.isEmpty ? c.model : c.modelName)
@@ -184,7 +189,7 @@ private struct TitleModifier: ViewModifier {
     @Environment(\.undoManager) private var undo
 
     func body(content: Content) -> some View {
-        if case .chat(let id) = route {
+        if case .chat(let id) = route, !model.reads(route) {
             content.navigationTitle(Binding(get: { title }, set: { model.rename(id, to: $0, undo: undo) }))
         } else {
             content.navigationTitle(title)
@@ -286,7 +291,7 @@ private struct Drops: ViewModifier {
     @Environment(AmboModel.self) private var model
 
     func body(content: Content) -> some View {
-        content.takesDrops(into: route, model: model)
+        if model.reads(route) { content } else { content.takesDrops(into: route, model: model) }
     }
 }
 

@@ -95,6 +95,8 @@ struct OpenChat: Equatable {
     var tasks = 0
     /// His messages that wait on the Mac for the running reply to end (Follow-up behavior: Queue).
     var queued: [String] = []
+    /// A session of an agent that a search found: read and copied, nothing is sent into it.
+    var reads = false
 }
 
 enum Route: Hashable, Codable {
@@ -600,6 +602,7 @@ final class AmboModel {
             c.tasks = f.tasks ?? 0
             c.queued = f.queued ?? []
             c.commands = f.commands ?? []
+            c.reads = f.reads ?? false
             c.loaded = true
             if c.busy { working = id } else if working == id { working = nil; sayAnswer(c) }
             current = c
@@ -737,6 +740,8 @@ final class AmboModel {
         c.modelName = row?.modelName ?? ""
         c.provider = row?.provider ?? ""
         c.pinned = row?.pinned ?? false
+        // Known from the search before the Mac's own word: no field that then goes with what was typed in it.
+        c.reads = row == nil && hits.contains { $0.id == id && $0.place == "session" }
         current = c
         open(id, why: "select")
     }
@@ -758,6 +763,9 @@ final class AmboModel {
     }
 
     // MARK: - Chat actions (the Mac's sidebar menu and the chat's title menu)
+
+    /// The screen shows a session of an agent, only read.
+    func reads(_ route: Route) -> Bool { if case .chat(let id) = route, let c = current, c.id == id { c.reads } else { false } }
 
     func chat(_ id: UUID) -> RemoteChat? { chats.first { $0.id == id } ?? deleted.first { $0.id == id } }
 
@@ -1234,6 +1242,7 @@ final class AmboModel {
 
     /// A quote after what is typed so far; the field is then empty for the answer to it.
     func quote(_ text: String, in route: Route) {
+        if reads(route) { return }   // no field to put it into
         let t = QuoteText.clean(text)
         guard !t.isEmpty else { return }
         var d = drafts[route] ?? Draft()

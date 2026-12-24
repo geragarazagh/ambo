@@ -212,13 +212,13 @@ struct Feed: UIViewRepresentable {
         let route = route, chat = chat, model = model, onLine = onLine
         v.onAway = away
         v.onEnd = reachedEnd
-        v.quote = { model.quote($0, in: route) }
+        v.quote = model.reads(route) ? nil : { model.quote($0, in: route) }
         v.opener = opener
         v.content = { row in
             AnyView(FeedRowView(row: row, chat: chat, onLine: onLine)
                 .environment(model)
                 .environment(\.macChat, chat)
-                .environment(\.replyRoute, route)
+                .environment(\.replyRoute, model.reads(route) ? nil : route)
                 .environment(\.openMacFile, opener)
                 .environment(\.dynamicTypeSize, size)
                 .tint(.primary)
@@ -282,7 +282,8 @@ private struct FeedRowView: View {
         }
     }
 
-    private func quote(_ t: String) { if let route { model.quote(t, in: route) } }
+    /// nil where there is no field for it: a session is only read.
+    private var quote: ((String) -> Void)? { route.flatMap { r in model.reads(r) ? nil : { model.quote($0, in: r) } } }
 }
 
 @MainActor final class FeedView: UIScrollView, UIScrollViewDelegate {

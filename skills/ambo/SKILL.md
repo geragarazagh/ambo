@@ -26,11 +26,13 @@ A CHAT is an id (or its first 8 characters), a title, or a number from `list`. N
 
 ```sh
 ambo-cli list [--unread] [--json]                # --json: also "question", the one the last answer ends with
-ambo-cli search "router" [--json]               # every word in any order, in one message, its title or its files; "\"exact phrase\""
+ambo-cli search "router" [--json]               # every past chat: every word in any order, in one message, its title or its files; "\"exact phrase\""
 ambo-cli cat CHAT --conversation                # the user's messages and the final answers; without the flag, everything
 ambo-cli send CHAT "text" [--attach FILE] [--wait [--timeout S]]   # `-` instead of the text reads standard input
 ambo-cli interrupt CHAT                         # stops the running turn
 ```
+
+`search` looks through the chats, then Recently Deleted (marked `deleted`), then the sessions of Claude Code, Antigravity and Codex on this Mac that no chat holds (marked `session`, number 0); under each stands the line it was found in. A session is only read: `cat ID`.
 
 ## Starting a chat from a script
 

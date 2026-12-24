@@ -424,8 +424,11 @@ extension NSToolbarItem.Identifier {
     /// is asked about. In Recently Deleted: for good, after a question.
     /// True when they went at once; false when a question stands first or there was nothing to delete.
     @discardableResult static func delete(_ ids: [UUID], in window: NSWindow) -> Bool {
-        let chats = ids.compactMap { Store.shared.chat($0) }, ids = chats.map(\.id)
+        var chats = ids.compactMap { Store.shared.isSession($0) ? nil : Store.shared.chat($0) }
         guard let one = chats.first else { return false }
+        // A search's rows may be of both lists: what the question would say holds for one kind, the first one's.
+        chats = chats.filter { $0.isDeleted == one.isDeleted }
+        let ids = chats.map(\.id)
         let name = one.listTitle.isEmpty ? Text.newChat : one.listTitle
         let shown = name.count > 60 ? name.prefix(60).trimmingCharacters(in: .whitespaces) + "…" : name
         if one.isDeleted {
