@@ -93,6 +93,16 @@ import Foundation
         return false
     })
 
+    // 3b. A turn that takes no message: it starts the next one (it was gone, with a line on the screen).
+    section("SLOW + refused steer")
+    from = a.mark
+    a.engine.send(text: "SLOW", attachments: [], quote: nil)
+    await pause(1.0)
+    a.engine.send(text: "REFUSE-STEER", attachments: [], quote: nil)
+    _ = await wait(20) { a.busyFlags(from).last == false }
+    check("refused steer: a turn of its own answers it", a.text(from).hasSuffix("OK") && a.errors(from).isEmpty && a.busyFlags(from) == [true, false],
+          "\(a.text(from).suffix(30)) \(a.busyFlags(from))")
+
     // 4. Interrupt.
     section("SLOW + interrupt")
     from = a.mark
@@ -144,7 +154,7 @@ import Foundation
     section("REFUSE-START")
     from = await turn(c, "REFUSE-START", timeout: 10)
     check("refused start: told as not delivered, once", c.slice(from).filter { if case .notStarted = $0 { return true } else { return false } }.count == 1
-          && c.errors(from) == ["Codex: server overloaded"], "\(c.errors(from))")
+          && c.slice(from).contains { if case .dropped(1) = $0 { return true } else { return false } } && c.errors(from) == ["Codex: server overloaded"], "\(c.errors(from))")
     check("refused start: the turn ends", c.busyFlags(from) == [true, false], "\(c.busyFlags(from))")
     from = await turn(c, "PING", timeout: 20)
     check("refused start: the next turn answers", c.text(from) == "PONG" && c.errors(from).isEmpty, c.text(from))

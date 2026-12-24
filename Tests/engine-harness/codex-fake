@@ -373,6 +373,9 @@ def handle(obj):
             write({"error": {"code": -32600, "message": "expected active turn id `%s` but found `%s`" % (params.get("expectedTurnId"), st["id"])}, "id": rid})
             return
         text = "".join(i.get("text", "") for i in params.get("input", []))
+        if text.startswith("REFUSE-STEER"):   # a turn that takes no message (a review, a compaction)
+            write({"error": {"code": -32600, "message": "cannot steer a compact turn"}, "id": rid})
+            return
         st["steered"].append(text)
         write({"id": rid, "result": {"turnId": st["id"]}})
         user_item(tid, st["id"], text, False)

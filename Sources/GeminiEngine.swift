@@ -88,7 +88,7 @@ import Foundation
             guard modelRefused else { prompt(content); break }
             applyModel(lost: true) { [weak self] ok in
                 guard let self else { return }
-                if ok { self.prompt(content) } else { self.finishIfIdle() }
+                if ok { self.prompt(content) } else { self.lost(1); self.finishIfIdle() }
             }
         case .starting:
             waiting.append(content)
@@ -263,8 +263,20 @@ import Foundation
             if ok {
                 for content in queued { self.prompt(content) }
             } else {
+                self.lost(queued.count)
                 self.finishIfIdle()
             }
+        }
+    }
+
+    /// The last `n` messages reached nobody: the chat keeps them as unseen and its next message brings them. Without it a
+    /// message the CLI never had was gone from the talk as soon as another one was sent.
+    private func lost(_ n: Int) {
+        if compactAsked {   // the message was Ambo's own `/compact`: nothing was compacted, and no message of his is lost
+            compactAsked = false
+            emit(.compacting(false))
+        } else if n > 0 {
+            emit(.dropped(n))
         }
     }
 
@@ -362,6 +374,7 @@ import Foundation
     }
 
     private func failStart(_ message: String) {
+        if !compactAsked, !waiting.isEmpty { post(.dropped(waiting.count)) }
         waiting.removeAll()
         if let child {
             child.terminate()
@@ -380,6 +393,7 @@ import Foundation
         let wasRunning = !prompts.isEmpty || phase == .starting
         // Ended before any prompt went out: the message waiting for the session reached nobody.
         let unread = prompts.isEmpty && !waiting.isEmpty
+        if !compactAsked, !waiting.isEmpty { emit(.dropped(waiting.count)) }
         phase = .stopped
         currentWire = nil
         pending.removeAll()

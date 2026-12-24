@@ -52,7 +52,8 @@ import Foundation
 
     private var turnId: String?                 // the running turn, once Codex named it
     private var turnStarting = false            // turn/start sent, not answered yet
-    private var queued: [String] = []           // steers sent while turn/start was unanswered
+    private var starting = 0                    // how many messages the unanswered turn/start carries
+    private var queued: [String] = []           // steers sent while turn/start was unanswered, or refused by the running turn
     private var steering = 0                    // turn/steer requests not answered yet
     private var interruptWanted = false
     private var errorShown = false              // this turn's error already reported (by an `error` notification)
@@ -132,7 +133,7 @@ import Foundation
         isShutDown = true
         // Sent and never handed to the CLI (it was still starting): they stay in the chat as unseen, as Stop leaves them.
         // Cleared without a word, a quit in those seconds left a message the model never got and nothing said so.
-        if waiting.count + queued.count > 0 { emit(.dropped(waiting.count + queued.count)) }
+        if unread > 0 { emit(.dropped(unread)) }
         generation += 1
         child?.terminate()
         child = nil
@@ -145,6 +146,10 @@ import Foundation
         steering = 0
         if busy { endTurn(deferred: true) }
     }
+
+    /// The messages sent that no turn has taken: waiting for the thread, in a turn/start or turn/steer not answered, or
+    /// refused. When the process goes, the chat keeps them as unseen and its next message brings them.
+    private var unread: Int { waiting.count + queued.count + steering + (turnStarting ? starting : 0) }
 
     // MARK: Thread
 
@@ -264,15 +269,17 @@ import Foundation
         } else if turnStarting {
             queued.append(content)
         } else {
-            startTurn(content)
+            startTurn([content])
         }
     }
 
-    private func startTurn(_ content: String) {
+    private func startTurn(_ contents: [String]) {
         guard let threadId else { return }
+        let content = contents.joined(separator: "\n\n")
         var params: [String: Any] = ["threadId": threadId, "input": CodexWire.input(content, skills: CodexSkills.paths(cwd)), "model": model, "summary": "auto"]
         if !effort.isEmpty { params["effort"] = effort }
         turnStarting = true
+        starting = contents.count
         errorShown = false
         request("turn/start", params) { [weak self] response in
             guard let self else { return }
@@ -285,10 +292,11 @@ import Foundation
                 self.queued.removeAll()
                 self.interruptWanted = false
                 if rest.isEmpty {
+                    self.emit(.dropped(contents.count))
                     self.emit(.notStarted("Codex: \(error)"))
                     self.finishIfIdle()
                 } else {
-                    self.startTurn(([content] + rest).joined(separator: "\n\n"))
+                    self.startTurn(contents + rest)
                 }
                 return
             }
@@ -315,7 +323,8 @@ import Foundation
                     self.submit(content)
                     return
                 }
-                self.emit(.notice("Codex did not take the message: \(response.error ?? "")"))
+                // This turn takes no message (a review, a compaction): it starts the next one, as it would from the queue.
+                self.queued.append(content)
             }
             self.finishIfIdle()
         }
@@ -335,6 +344,7 @@ import Foundation
     }
 
     private func failStart(_ message: String) {
+        if unread > 0 { post(.dropped(unread)) }
         waiting.removeAll()
         queued.removeAll()
         if let child {
@@ -357,7 +367,8 @@ import Foundation
         child = nil
         let wasRunning = turnId != nil || turnStarting || phase == .starting
         // Ended before a turn began: the message waiting for it reached nobody.
-        let unread = turnId == nil && (turnStarting || !waiting.isEmpty || !queued.isEmpty)
+        let reachedNobody = turnId == nil && unread > 0
+        if unread > 0 { emit(.dropped(unread)) }
         phase = .stopped
         threadId = nil
         pending.removeAll()
@@ -372,7 +383,7 @@ import Foundation
             let how = code < 0 ? "signal \(-code)" : "exit code \(code)"
             let detail = stderr.lastLines
             let text = "Codex stopped (\(how))" + (detail.isEmpty ? "." : ": \(detail)")
-            emit(unread ? .notStarted(text) : .error(text))
+            emit(reachedNobody ? .notStarted(text) : .error(text))
         }
         if busy { endTurn(deferred: false) }
     }
@@ -440,6 +451,11 @@ import Foundation
             turnId = nil
             if status == "failed", !errorShown { emit(.error(error ?? "The Codex turn failed.")) }
             errorShown = false
+            if !queued.isEmpty, !turnStarting, phase == .ready {
+                let rest = queued
+                queued.removeAll()
+                startTurn(rest)
+            }
             finishIfIdle()
         case .itemStarted(let item):
             guard busy else { break }
