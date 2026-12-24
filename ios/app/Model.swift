@@ -63,6 +63,12 @@ struct Draft: Equatable, Codable {
         func join(_ b: String) -> String { [above, b].filter { !$0.isEmpty }.joined(separator: "\n") }
         if i < quotes.count { quotes[i].above = join(quotes[i].above) } else { text = join(text) }
     }
+    /// For the chat's row; nil when there is nothing.
+    var line: String? {
+        guard !isEmpty else { return nil }
+        let words = ([text] + quotes.map(\.above)).map { $0.prefix(300).split(whereSeparator: \.isWhitespace).joined(separator: " ") }.first { !$0.isEmpty }
+        return words ?? quotes.first.map { String($0.quote.prefix(300)) } ?? attachments.map(\.name).joined(separator: ", ")
+    }
     var isEmpty: Bool { quotes.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
 }
 
@@ -154,6 +160,10 @@ final class AmboModel {
     private(set) var refusal: String?
     /// The refusal is the two versions, not the pairing.
     private(set) var otherVersion = false
+    /// There is something to read without the Mac.
+    var hasSomething: Bool { !chats.isEmpty || !outgoing.isEmpty || drafts.contains { !$0.value.isEmpty } }
+    /// Counts ⌘F.
+    var finds = 0
     /// The certificate pin of the Mac paired now: whose an unsent message is (Outgoing.mac).
     private(set) var macPin = Vault.payload?.pin
     /// Attempts a new pairing has made with no answer.
@@ -451,6 +461,7 @@ final class AmboModel {
         macName = p.mac
         keptChats = nil
         chats = []
+        seen = []
         deleted = []
         showsDeleted = false
         current = nil
@@ -482,6 +493,7 @@ final class AmboModel {
         actions = []
         macName = ""
         chats = []
+        seen = []
         deleted = []
         showsDeleted = false
         current = nil
@@ -634,6 +646,9 @@ final class AmboModel {
             c.queuedIDs = f.queuedIDs ?? []
             c.commands = f.commands ?? []
             c.loaded = true
+            seen.removeAll { $0.id == id }
+            seen.append(c)
+            if seen.count > 20 { seen.removeFirst() }
             if let f = found, f.chat == id, !f.settled { found = settled(f, in: c) }
             if c.busy { working = id } else if working == id { working = nil; sayAnswer(c) }
             current = c
@@ -730,6 +745,9 @@ final class AmboModel {
         }
     }
 
+    /// The chats opened last, as they stood then; in memory alone, as everything of the chats here.
+    @ObservationIgnored private var seen: [OpenChat] = []
+
     /// The open chat whose turn was seen running.
     @ObservationIgnored private var working: UUID?
     /// VoiceOver hears the answer when it has ended, as on the Mac: nothing else said that it had.
@@ -793,6 +811,8 @@ final class AmboModel {
         c.modelName = row?.modelName ?? ""
         c.provider = row?.provider ?? ""
         c.pinned = row?.pinned ?? false
+        // Read earlier in this run, it is there to read while the Mac is not reached.
+        if phase != .live, let k = seen.last(where: { $0.id == id }) { c = k; c.busy = false; c.line = nil; c.actions = []; c.restartable = false }
         current = c
         open(id, why: "select")
     }

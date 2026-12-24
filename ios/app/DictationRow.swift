@@ -41,11 +41,12 @@ struct DictationRow: View {
 /// Over the chat list a recording goes on: seen there, thrown away or ended there. Ended, its words go to the chat it was last in.
 struct RecordingBar: View {
     let voice: PhoneDictation
+    @Environment(\.undoManager) private var undo
     @ScaledMetric private var glyph: CGFloat = 30
 
     var body: some View {
         HStack(spacing: 6) {
-            DictationRow(voice: voice) { Haptic.tap(); voice.cancel() }
+            DictationRow(voice: voice) { Haptic.tap(); voice.cancel(undo: undo) }
             Button { Haptic.tap(); voice.end(send: false) } label: { StopMark().frame(width: glyph, height: glyph) }
                 .buttonStyle(.plain)
                 .accessibilityLabel("Stop Dictation")

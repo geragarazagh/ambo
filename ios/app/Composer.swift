@@ -6,6 +6,7 @@
 // The «/» list (Slash.swift, the Mac's SlashMenu.swift): a «/» that begins the field
 // shows, over it, the chat's provider's skills and commands as the Mac lists them, narrowed as the user types, in sections as
 // the Mac's; a tap puts «/name » into the field, nothing is sent. Nothing of Ambo's own is added.
+import GameController
 import PhotosUI
 import QuickLookThumbnailing
 import SwiftUI
@@ -53,6 +54,9 @@ struct Composer: View {
     @State private var justSent = false
     @ScaledMetric private var glyph: CGFloat = 30
     @State private var focus = FieldFocus()
+    @Environment(\.undoManager) private var undo
+    /// The row of the «/» list that a keyboard's Return takes.
+    @State private var chosen = 0
 
     var body: some View {
         @Bindable var model = model
@@ -72,6 +76,9 @@ struct Composer: View {
             if let n = model.notice {
                 SwiftUI.Text(n).font(.footnote).foregroundStyle(.secondary).lineLimit(4).modifier(OnGlass())
                     .accessibilityIdentifier("notice")
+            } else if !live, let why = model.refusal {
+                SwiftUI.Text(why).font(.footnote).foregroundStyle(.secondary).lineLimit(4).modifier(OnGlass())
+                    .accessibilityIdentifier("refusal")
             } else if !live {
                 SwiftUI.Text(model.phase == .connecting && !model.unreached ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary).modifier(OnGlass())
             }
@@ -96,11 +103,11 @@ struct Composer: View {
                 // With Send it took the field's words and files along: they are seen here.
                 PendingRow(symbol: "waveform", text: ([Text.dictation + " " + Self.length(s.count ?? 0), s.draft?.whole ?? ""] + (s.draft?.attachments.map(\.name) ?? [])).filter { !$0.isEmpty }.joined(separator: " · "),
                            note: !model.dictation.mine(s) ? "For Another Mac" : live && model.dictation.there ? "Recognizing…" : live ? "Waits for STT" : "Waits for the Mac",
-                           action: Text.delete) { model.dictation.drop(s) }
+                           action: Text.delete) { model.dictation.drop(s, undo: undo) }
             }
             let rows = slashRows(draft)
             if !rows.isEmpty, !dictating {
-                SlashList(rows: rows) { put($0) }
+                SlashList(rows: rows, chosen: GCKeyboard.coalesced == nil ? nil : min(chosen, rows.count - 1)) { put($0) }
             }
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
@@ -145,7 +152,7 @@ struct Composer: View {
                     }
                     HStack(alignment: .bottom, spacing: 6) {
                         if dictating {
-                            DictationRow(voice: model.dictation) { Haptic.tap(); model.dictation.cancel() }
+                            DictationRow(voice: model.dictation) { Haptic.tap(); model.dictation.cancel(undo: undo) }
                                 .transition(Self.turn)
                         } else {
                         ComposerField(text: Binding(
@@ -153,7 +160,13 @@ struct Composer: View {
                             set: { model.typed($0, in: route) }
                         ), placeholder: Text.placeholder,
                                       lines: max(1, min(8, Int((most - (above ? min(aboveHeight, Self.leastAbove) + 8 : 0) - 24) / line))),
-                                      identifier: "composer", focus: focus,
+                                      identifier: "composer", focus: focus, menu: rows.isEmpty ? nil : { key in
+                                          switch key {
+                                          case .up: chosen = max(0, min(chosen, rows.count - 1) - 1)
+                                          case .down: chosen = min(rows.count - 1, chosen + 1)
+                                          case .take: put(rows[min(chosen, rows.count - 1)])
+                                          }
+                                      },
                                       onLongText: { model.attachText($0, to: route) }, onItems: { model.take($0, into: route) })
                         .transition(Self.turn)
                         }
@@ -175,6 +188,7 @@ struct Composer: View {
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 20,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old, !model.dictation.has(route) { focus.take() } }
+        .onChange(of: draft.text) { _, _ in chosen = 0 }
         .onAppear { if route == .new, model.drafts[.new]?.isEmpty ?? true { focus.take() } }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -373,12 +387,25 @@ struct PendingRow: View {
     var action: String?
     var onAction: () -> Void = {}
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var whole = false
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.footnote).foregroundStyle(.secondary)
             SwiftUI.Text(verbatim: text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? text)
                 .font(.footnote).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                // All of it to read, and to copy: with the Mac gone for good it stands nowhere else.
+                .onTapGesture { whole = true }
+                .accessibilityAddTraits(.isButton)
+                .sheet(isPresented: $whole) {
+                    NavigationStack {
+                        ScrollView { SwiftUI.Text(verbatim: text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding() }
+                            .navigationTitle(note).navigationBarTitleDisplayMode(.inline)
+                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { whole = false } } }
+                    }
+                    .presentationDetents([.medium, .large])
+                }
             SwiftUI.Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             if let action {
                 Button(action, action: onAction).font(.footnote.weight(.medium)).foregroundStyle(Color.systemAccent)
@@ -537,6 +564,8 @@ struct CameraView: UIViewControllerRepresentable {
 /// field. At most about six rows show; more scroll.
 struct SlashList: View {
     let rows: [SlashEntry]
+    /// The one a keyboard's Return takes; nil without a keyboard.
+    var chosen: Int?
     let take: (SlashEntry) -> Void
 
     @ScaledMetric(relativeTo: .caption) private var heading: CGFloat = 34
@@ -552,7 +581,7 @@ struct SlashList: View {
     }
 
     var body: some View {
-        ScrollView {
+        ScrollViewReader { at in ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, e in
                     if i == 0 || rows[i - 1].kind != e.kind {
@@ -580,12 +609,17 @@ struct SlashList: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .contentShape(Rectangle())
+                        .background { if i == chosen { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.quaternary).padding(.horizontal, 6) } }
                     }
                     .buttonStyle(.plain)
+                    .id(i)
+                    .accessibilityAddTraits(i == chosen ? .isSelected : [])
                     .accessibilityIdentifier("slashRow")
                 }
             }
             .padding(.vertical, 4)
+        }
+        .onChange(of: chosen) { _, i in if let i { at.scrollTo(i) } }
         }
         // As tall as its rows, up to about six (a ScrollView takes all the height it is offered otherwise).
         .frame(height: min(300, height))
