@@ -364,9 +364,8 @@ enum UsageDates {
         attempted = now
         let claude = provider == .claude
         Task.detached(priority: .utility) { [weak self] in
-            // agy treats its working folder as a workspace; /tmp needs none.
             let env = claude ? EngineEnvironment.claude : EngineEnvironment.base
-            let out = OneShot.run(cmd.path, cmd.args, environment: env, cwd: claude ? NSTemporaryDirectory() : "/tmp", timeout: 20)   // /tmp is every account's (ModelDiscovery)
+            let out = OneShot.run(cmd.path, cmd.args, environment: env, cwd: NSTemporaryDirectory(), timeout: 20)   // not /tmp, which is every account's (ModelDiscovery)
             let data = out.flatMap { $0.status == 0 ? $0.stdout : nil }
             await MainActor.run {
                 guard let self else { return }

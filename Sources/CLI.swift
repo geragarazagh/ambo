@@ -1018,9 +1018,9 @@ enum CommandSocket {
         let inside = getsockopt(c, SOL_LOCAL, LOCAL_PEERPID, &pid, &len) == 0 && pid > 0 && insideApp(pid)
         CommandSocket.timeout(c, SO_RCVTIMEO, seconds: 10)
         CommandSocket.timeout(c, SO_SNDTIMEO, seconds: 120)
-        // The request comes at once; 1 GB is far past any brief or attachment list, and keeps a stray client's length
+        // The request comes at once; 64 MB is far past any brief or attachment list, and keeps a stray client's length
         // from allocating without end.
-        guard let input = CommandSocket.read(c, limit: 1 << 30) else { close(c); return }
+        guard let input = CommandSocket.read(c, limit: 1 << 26) else { close(c); return }
         // What runs after this request's own reply (stop's quit) is taken in the same main-thread turn that set it:
         // a shared slot read when any reply went out let another client's answer quit the app before this one was
         // written.

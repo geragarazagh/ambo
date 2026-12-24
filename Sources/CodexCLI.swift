@@ -88,7 +88,7 @@ enum CodexAsk {
         p.executableURL = URL(fileURLWithPath: binary)
         p.arguments = ["app-server"]
         p.environment = EngineEnvironment.base
-        p.currentDirectoryURL = URL(fileURLWithPath: "/tmp")
+        p.currentDirectoryURL = URL(fileURLWithPath: NSTemporaryDirectory())   // not /tmp, which is every account's
         let input = Pipe(), output = Pipe()
         p.standardInput = input
         p.standardOutput = output
