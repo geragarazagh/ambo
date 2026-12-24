@@ -132,6 +132,10 @@ final class Harness: @unchecked Sendable {
         check(Int(other?.week?.used.rounded() ?? -1) == 54, "agy: used = 1 − remaining")
         check(p?.pool(for: "Gemini 4 Carbon")?.name == "Gemini Models" && p?.pool(for: "Claude Sonnet 5.5")?.name == "Claude and GPT models",
               "agy: a model finds its pool")
+        // Claude's limits name a family, its models a version too: a spent family week showed as the plan's.
+        let fable = PlanLimits.parse(Data(#"{"type":"result","is_error":false,"result":"Current session: 40% used\nCurrent week (all models): 21% used\nCurrent week (Fable): 100% used"}"#.utf8))
+        check(fable?.pool(for: "Fable 5.2")?.week?.used == 100 && fable?.pool(for: "Fable 5.2")?.fiveHour?.used == 40, "Claude: a model of the family has its week and the plan's session")
+        check(fable?.pool(for: "Opus 5.6")?.week?.used == 21, "Claude: another model has the plan's")
         check(PlanLimits.parseAntigravity(Data(#"{"status":"ERROR","error":"signed out"}"#.utf8)) == nil, "agy: an error is no value")
         // A 5-hour window no message has started yet (measured 2026-12-13, agy 1.5.25): remaining 1 and a reset_time of
         // the asking moment plus five hours, moving with the clock on every ask. Not a countdown: no reset, not started.

@@ -77,10 +77,21 @@ struct PlanLimits: Sendable, Equatable, Codable {
     var fiveHour: LimitWindow? { pools.first?.fiveHour }
     var week: LimitWindow? { pools.first?.week }
 
-    /// The pool a model draws on: the one whose list names it, else the first.
+    /// The pool a model draws on: the one whose list names it, else the first. Claude's limits name a family («Fable»), its
+    /// models a version too («Fable 5.2»), and a family's week stands beside the plan's own windows, which hold for it as well:
+    /// then the session's window comes from the plan, and the week is whichever is nearer its end.
     func pool(for modelName: String?) -> LimitPool? {
-        if let n = modelName?.lowercased(), let p = pools.first(where: { $0.models.contains { $0.lowercased() == n } }) { return p }
-        return pools.first
+        guard let main = pools.first, let n = modelName?.lowercased() else { return pools.first }
+        func family(_ m: String) -> Bool {
+            let f = m.lowercased()
+            return n == f || (n.hasPrefix(f + " ") && n.dropFirst(f.count + 1).allSatisfy { $0.isNumber || $0 == "." })
+        }
+        guard main.models.isEmpty else { return pools.first { $0.models.contains { $0.lowercased() == n } } ?? main }
+        guard var p = pools.dropFirst().first(where: { $0.models.contains(where: family) }) else { return main }
+        p.fiveHour = p.fiveHour ?? main.fiveHour
+        p.fiveHourOff = p.fiveHourOff || main.fiveHourOff
+        if let all = main.week, all.used > (p.week?.used ?? -1) { p.week = all }
+        return p
     }
 
     /// What is still true of these figures at `now`: a window whose reset has passed is left out, since its old figure
