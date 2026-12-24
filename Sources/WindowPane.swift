@@ -55,6 +55,7 @@ import AppKit
         queue.isHidden = true
         queue.onRemove = { [weak self] qid in self?.removeQueued(qid) }
         queue.onEdit = { [weak self] qid in self?.editQueued(qid) }
+        queue.canSendNow = { [weak self] in self?.controller?.canSendNow ?? true }
         queue.onSendNow = { [weak self] qid in self?.controller?.sendQueuedNow(qid) }
         composer.folder = { [weak self] in
             guard let c = self?.controller, let chat = c.chat else { return nil }

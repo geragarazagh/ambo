@@ -378,6 +378,7 @@ struct FileInTextView: View {
 /// Any other file: its icon, name and size, as the Mac's chip.
 struct FileChipView: View {
     let file: RemoteFile
+    @Environment(\.foundWords) private var words
     @State private var busy = false
 
     var body: some View {
@@ -387,7 +388,7 @@ struct FileChipView: View {
             }
             .frame(width: 22)
             VStack(alignment: .leading, spacing: 1) {
-                Text(file.name)
+                Text({ var a = AttributedString(file.name); a.mark(words); return a }())
                     .font(.footnote)
                     .foregroundStyle(.primary)
                     .lineLimit(1)

@@ -1520,6 +1520,7 @@ enum CommandSocket {
                 if call.flags.contains("--clear") { Chats.shared.controller(c.id).clearQueue(); return .none }
                 if call.flags.contains("--send") {
                     guard let q = c.queued?.first else { return .error("No message waits in this chat.") }
+                    guard Chats.shared.controller(c.id).canSendNow else { return .error("The conversation is being compacted; the message goes right after.") }
                     Chats.shared.controller(c.id).sendQueuedNow(q.id)
                     return .none
                 }

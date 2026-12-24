@@ -805,7 +805,10 @@ final class AmboModel {
             founds += 1
             found = Found(chat: id, query: searchQuery, count: founds, message: h.message)
         }
-        guard current?.id != id else { return }
+        guard current?.id != id else {
+            if let c = current, c.loaded, let f = found { found = settled(f, in: c) }
+            return
+        }
         let row = chat(id)
         var c = OpenChat(id: id, title: row?.title ?? "", model: row?.model ?? "", effort: row?.effort ?? "")
         c.modelName = row?.modelName ?? ""

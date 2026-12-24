@@ -1425,7 +1425,7 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
             q.text.isEmpty ? q.attachments.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") : q.text
         }
         f.queued = waiting.isEmpty ? nil : waiting
-        f.queuedIDs = waiting.isEmpty ? nil : ctl.queued.map(\.id)
+        f.queuedIDs = waiting.isEmpty || !ctl.canSendNow ? nil : ctl.queued.map(\.id)
         f.streaming = snap.streaming
         let l = line(ctl)
         f.line = l.0

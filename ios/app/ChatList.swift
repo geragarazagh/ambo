@@ -250,6 +250,7 @@ struct ChatList: View {
                         .lineLimit(2)
                 }
                 .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
                 .simultaneousGesture(TapGesture().onEnded { model.showAgain(hit) })
                 .tag(Route.chat(hit.id))

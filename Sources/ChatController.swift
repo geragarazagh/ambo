@@ -751,11 +751,10 @@ struct ComposerDraft {
     func send(text: String, attachments: [String], quote: String?, auto: Bool = false, fromQueue: Bool = false,
               elsewhere: Bool = false, dictated: Bool = false, device: String? = nil, now: Bool = false) {
         guard let c = chat else { return }
-        // Where the model takes the user to be. Told anew after a compaction or in a new session, which know nothing of the note.
-        let newest = c.messages.lastIndex { $0.role == .user }
-        let before = c.sessionId == nil || c.messages[(newest ?? 0)...].contains { $0.compacted != nil } ? nil : newest.flatMap { c.messages[$0].device }
-        // The command line's message says nothing of where the user is, also once it has waited in the queue.
-        let device = elsewhere && device == nil ? before : device
+        // Where the model takes the user to be: as their last message told it, Ambo's own («/compact», a continue) passed over.
+        let newest = c.messages.lastIndex { $0.role == .user && $0.auto != true }
+        let before = newest.flatMap { c.messages[$0].device }
+        let device = elsewhere && device == nil ? WrittenOn.unsaid : device
         if !auto { continuesItself = false; continueTries = 0 }
         wentOnIn = nil   // the work goes on here: Continue on Codex begins anew
         // Written to, a chat in Recently Deleted is back in the list (his word 2026-12-19: nothing goes on out of sight).
@@ -783,8 +782,11 @@ struct ComposerDraft {
         var m = Message(id: UUID(), role: .user, text: text, attachments: attachments, quote: quote, date: Date())
         if auto { m.auto = true } else if !elsewhere || dictated { m.heard = Dictation.shared.heard(text, in: id, files: attachments) }
         // Ambo's own and the command line's say nothing of where the user is; a command goes to a program, with no note after it.
-        m.device = auto || text.hasPrefix("/") ? before : device
-        if let note = WrittenOn.note(m.device, before: before) { m.heard = [m.heard ?? text, note].filter { !$0.isEmpty }.joined(separator: "\n\n") }
+        let quiet = auto || text.hasPrefix("/")
+        m.device = quiet || device == WrittenOn.unsaid ? before : device
+        let forgotten = !quiet && (deviceForgotten || c.sessionId == nil || c.messages[(newest ?? 0)...].contains { $0.compacted != nil })
+        if !quiet { deviceForgotten = false }
+        if let note = WrittenOn.note(m.device, before: before, forgotten: forgotten) { m.heard = [m.heard ?? text, note].filter { !$0.isEmpty }.joined(separator: "\n\n") }
         // A message that starts a turn records the model it went to (ModelLine); a steer joins the running turn's.
         if !busy { m.model = Catalog.canonical(c.model); m.provider = c.provider }
         let first = c.messages.isEmpty && c.title.isEmpty
@@ -929,14 +931,12 @@ struct ComposerDraft {
     /// Send Now on a queued message, as each maker has it (Engine.sendNow); with no turn running, a turn of its own. Not over a
     /// compaction, which is no talk to join: the queue goes on right after it.
     func sendQueuedNow(_ qid: UUID) {
-        guard !compactTurn else {
-            notice = "The message goes right after the compaction."
-            notifyStatus()
-            return
-        }
-        guard let q = unqueue(qid) else { return }
+        guard canSendNow, let q = unqueue(qid) else { return }
         send(text: q.text, attachments: q.attachments, quote: q.quote, fromQueue: true, device: q.device, now: true)
     }
+    var canSendNow: Bool { !compactTurn }
+    /// The session was opened anew without the notes of the old one (WrittenOn).
+    private var deviceForgotten = false
     /// Sent so over a running turn and not yet read by the model. Claude Code may end that turn for it: the queue does not go on then,
     /// or its next message came between the two.
     private var goesNow: UUID?
@@ -1373,6 +1373,7 @@ struct ComposerDraft {
             // Read after its turn ended (Claude says so when it comes to rest): no mark stays on it.
             if !busy { notifyStatus() }
         case .reopened(let why):
+            deviceForgotten = true
             Diag.log("session.reopened", ["chat": id.uuidString, "why": why])
             // He is told on the line, as a notice: the agent's memory of the chat is now the conversation handed over,
             // shortened when long, not its saved session.

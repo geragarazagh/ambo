@@ -730,6 +730,7 @@ private struct FeedRowView: View {
         let y = top(i) + rows[i].gap + down(rows[i], SearchWords(p.query), height: bottom(i) - top(i) - rows[i].gap)
         move(to: min(max(y - bars.top - window_ * 0.3, lowest), highest))
         arrange()
+        follows = gap <= 2   // found in the last screen: a chat at work goes on being followed
         if gap > max(240, bounds.height / 3) { onAway?(true) }
         Diag.log("feed.found", ["row": p.row, "rows": rows.count])
         if let v = shown[p.row]?.view { UIAccessibility.post(notification: .layoutChanged, argument: v) }

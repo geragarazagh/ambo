@@ -28,6 +28,7 @@ final class QueueStrip: NSStackView {
     var onRemove: ((UUID) -> Void)?
     /// Send Now in its right click.
     var onSendNow: ((UUID) -> Void)?
+    var canSendNow: (() -> Bool)?
     private(set) var shown: [QueuedMessage] = []
     /// The room under the last pill, before the composer's glass; none while nothing waits.
     static let gap: CGFloat = 8
@@ -52,6 +53,7 @@ final class QueueStrip: NSStackView {
             p.onEdit = { [weak self] in self?.onEdit?(q.id) }
             p.onRemove = { [weak self] in self?.onRemove?(q.id) }
             p.onSendNow = { [weak self] in self?.onSendNow?(q.id) }
+            p.canSendNow = { [weak self] in self?.canSendNow?() ?? true }
             addArrangedSubview(p)
             p.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
@@ -65,7 +67,7 @@ final class QueueStrip: NSStackView {
 
 /// One queued message: its first line in the secondary colour on a glass capsule, a clock before it (it waits), an ×
 /// after it.
-final class QueuePill: KeyTile {
+final class QueuePill: KeyTile, NSMenuItemValidation {
     override func keyOpen() { onEdit?() }
     override func keyRemove() { onRemove?() }
     override var keyRadius: CGFloat { 14 }
@@ -76,6 +78,8 @@ final class QueuePill: KeyTile {
     var onEdit: (() -> Void)?
     var onRemove: (() -> Void)?
     var onSendNow: (() -> Void)?
+    /// Not over a compaction: grey in the menu then.
+    var canSendNow: (() -> Bool)?
     let label = NSTextField(labelWithString: "")
     let remove = NSButton()
     private let glass = NSGlassEffectView()
@@ -145,6 +149,7 @@ final class QueuePill: KeyTile {
     }
     override func accessibilityPerformPress() -> Bool { onEdit?(); return true }
     @objc private func removeClicked() { onRemove?() }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool { i.action != #selector(sendClicked) || canSendNow?() ?? true }
     @objc private func sendClicked() { onSendNow?() }
     @objc private func editClicked() { onEdit?() }
 }

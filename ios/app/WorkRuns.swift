@@ -136,6 +136,7 @@ struct WorkRunView: View {
 
 private struct StepView: View {
     let step: RemoteStep
+    @Environment(\.foundWords) private var words
     @Environment(AmboModel.self) private var model
 
     var body: some View {
@@ -160,7 +161,7 @@ private struct StepView: View {
                         .foregroundStyle(.secondary)
                         .layoutPriority(1)
                     if !step.detail.isEmpty {
-                        Text(step.detail)
+                        Text({ var a = AttributedString(step.detail); a.mark(words); return a }())
                             .font(.caption.monospaced())
                             .foregroundStyle(.secondary)
                     }
@@ -208,6 +209,11 @@ private struct StepBlock: View {
     /// The block's width: a line shorter than it stays at the leading edge (a scroll view centres narrower content).
     @State private var width: CGFloat = 0
 
+    private var foundAt: UnitPoint? {
+        guard let r = words?.best(in: text) else { return nil }
+        return UnitPoint(x: 0, y: CGFloat(text[..<r.lowerBound].count { $0 == "\n" }) / CGFloat(max(1, text.count { $0 == "\n" })))
+    }
+
     var body: some View {
         ScrollView(mono ? [.vertical, .horizontal] : .vertical) {
             Text({ var a = diff.map { Self.colored(text, $0) } ?? AttributedString(text); a.mark(words); return a }())
@@ -219,6 +225,8 @@ private struct StepBlock: View {
                 .frame(minWidth: width, maxWidth: mono ? nil : .infinity, alignment: .leading)
         }
         .scrollBounceBehavior(.basedOnSize)
+        // Opened from a search, at the line that holds the words: it may be far down.
+        .defaultScrollAnchor(foundAt)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .frame(maxWidth: .infinity, maxHeight: 220, alignment: .leading)
         .fixedSize(horizontal: false, vertical: true)
