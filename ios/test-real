@@ -342,6 +342,9 @@ fi
         # The copy stopped until `up`: the Mac away for as long as a test needs (PictureTests).
         down) amb stop --force >/dev/null 2>&1 || true ;;
         up) amb start >/dev/null ;;
+        # The phone's disk full for what is unsent: nothing can be written to the outbox, until `room` (DictationTests).
+        full) chmod 500 "$(xcrun simctl get_app_container $udid com.geragaraza.ambo data)/Library/Application Support/Outbox" ;;
+        room) chmod 700 "$(xcrun simctl get_app_container $udid com.geragaraza.ambo data)/Library/Application Support/Outbox" ;;
         # The app's copies of the Mac's files gone, as iOS purges Caches while the app lives (Review2Tests).
         purge-files) rm -rf "$(xcrun simctl get_app_container $udid com.geragaraza.ambo data)/Library/Caches/Mac Files" ;;
         # Simulator ▸ Debug ▸ Simulate Memory Warning, from the host (memwarn below).

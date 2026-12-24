@@ -411,8 +411,9 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
         return true
     }
 
-    /// A microphone that runs gives sound all the time, silence too. Two seconds without any: the engine stopped before its change was
-    /// listened for, or the headphones' microphone never came. Begun anew, and told after the third time, or the wave stood still over lost words.
+    /// A microphone that runs gives sound all the time, silence too. None: the engine stopped before its change was listened for,
+    /// and is started again, or it runs and the headphones' microphone is still to come, and is waited for. Told after eight seconds of
+    /// it, or the wave stood still over lost words.
     private func watch(_ had: Int = 0, dry: Int = 0) {
         queue.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, self.file != nil, !self.gone else { return }
@@ -420,7 +421,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
             if now > had { self.watch(now); return }
             Diag.log("dictation.dry", ["times": dry + 1])
             if dry == 3 { self.giveUp(); return }
-            self.listenAgain()
+            if !self.trying, self.engine?.isRunning != true { self.listenAgain() }
             self.watch(now, dry: dry + 1)
         }
     }
@@ -436,7 +437,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
             }
             try listen()
         } catch {
-            if left > 1 { queue.asyncAfter(deadline: .now() + 0.4) { self.listenAgain(left - 1) }; return }
+            if left > 1 { trying = true; queue.asyncAfter(deadline: .now() + 0.4) { self.trying = false; self.listenAgain(left - 1) }; return }
             Diag.log("dictation.microphone", ["why": error.localizedDescription])
             giveUp()
         }
@@ -447,7 +448,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
         let tell = onLost
         DispatchQueue.main.async { MainActor.assumeIsolated { tell() } }
     }
-    private var gone = false
+    private var gone = false, trying = false
 
     private func listen() throws {
         #if DEBUG

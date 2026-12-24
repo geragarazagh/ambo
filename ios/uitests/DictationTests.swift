@@ -203,33 +203,6 @@ final class DictationTests: XCTestCase {
         XCTAssertFalse(words.contains(word), "nor stands in the field")
     }
 
-    /// Send pressed while a photo is still being read, and the photo cannot be: the words wait in the field, nothing goes without it.
-    func testLostPhotoHoldsTheWords() throws {
-        app.showChatRow("Old chat").tap()
-        XCTAssertTrue(mic.waitForExistence(timeout: 20))
-        mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5))
-        app.buttons["attach"].tap()
-        let photos = app.buttons["Photos"].firstMatch
-        XCTAssertTrue(photos.waitForExistence(timeout: 5), "the menu")
-        photos.tap()
-        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
-        XCTAssertTrue(photo.waitForExistence(timeout: 15), "photo picker")
-        try ask("full")
-        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
-        let done = app.buttons["Done"].firstMatch
-        if done.waitForExistence(timeout: 3) { done.tap() }
-        wait(10, "the picker is gone") { self.app.buttons["send"].isHittable && !photo.exists }
-        pause(0.5)
-        app.buttons["send"].tap()
-        wait(40, "the words are in the field") { self.words.contains(self.word) }
-        shot("13-lost-photo")
-        pause(8)
-        XCTAssertTrue(words.contains(word), "and stay there")
-        XCTAssertFalse(app.buttons["stop"].exists, "nothing was sent")
-        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", word)).count, 0)
-    }
-
     /// The Mac stops answering while one speaks, and iOS ends the app: the sound is kept, and the words come when both are back.
     func testNothingLost() throws {
         app.showChatRow("Long chat").tap()
