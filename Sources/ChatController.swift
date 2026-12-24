@@ -94,9 +94,10 @@ enum ChatStatus: Equatable {
     }
 
     /// Paused: a usage limit's notice with the automatic continue armed and still ahead; the same in and out of the app.
-    static func paused(_ c: Chat) -> ChatStatus? {
+    @MainActor static func paused(_ c: Chat) -> ChatStatus? {
         // A cut turn's continue is seconds away and nothing waits for a reset: no «Paused» word (Interrupted.swift).
-        guard let at = c.autoResume, at > Date(), c.interrupted != true else { return nil }
+        // Due and waiting for the network (AutoResume.fireDue), it is paused still, with its Turn Off.
+        guard let at = c.autoResume, at > Date() || !Reachability.shared.online, c.interrupted != true else { return nil }
         return .paused(until: at)
     }
 }
@@ -239,6 +240,9 @@ struct ComposerDraft {
     private var errorThisTurn = false
     /// Stop was pressed in the running turn: its end sends nothing from the queue.
     private var stopAsked = false
+    /// The running turn is an automatic continue, and how many of them in a row met no connection.
+    private var continuesItself = false
+    private var continueTries = 0
     /// The next turn is the continue of a cut one: its mark says so, so a second cut waits for the user (Interrupted.swift).
     private var nextTurnContinues = false
     private var observers: [WeakObserver] = []
@@ -495,7 +499,10 @@ struct ComposerDraft {
     /// the model (Chat.handover).
     private func goOnWithCodex() {
         guard let m = codexModel, let c = chat else { return }
+        // Pressed again: the chat it began is shown, not a second agent started on the same work.
+        if let made = wentOnIn, Store.shared.chats[made] != nil { (NSApp.delegate as? AppDelegate)?.main?.open(made); return }
         if c.autoResume != nil { toggleAutoResume() }
+        AutoResume.shared.neverArm(c)
         let new = store.newDraft(model: m, effort: Catalog.effort(c.effort, for: m)).id
         store.update(new) {
             $0.title = c.title
@@ -504,10 +511,15 @@ struct ComposerDraft {
             $0.folder = c.folder
             $0.messages = c.messages
             $0.handover = true
+            $0.queued = c.queued   // written for the work that goes on there
         }
+        wentOnIn = new
+        clearQueue()
         Chats.shared.controller(new).send(text: AutoResumeText.message, attachments: [], quote: nil, auto: true)
-        (NSApp.delegate as? AppDelegate)?.main?.show(new)
+        (NSApp.delegate as? AppDelegate)?.main?.open(new)
     }
+    /// The chat on Codex this one went on in.
+    private var wentOnIn: UUID?
 
     /// The chat's folder is not there (renamed, moved, its disk unplugged): nothing can start in it until it is back or another is chosen.
     private var folderGone: Bool { chat.map { !WorkingFolder.isFolder($0.runFolder) } ?? false }
@@ -517,8 +529,12 @@ struct ComposerDraft {
     /// message answered nothing, and the message stayed in the transcript as if it had been read.
     private func tryAgain() {
         guard let c = chat else { return }
-        if c.undelivered == true || c.sessionId == nil, let last = c.messages.last(where: { $0.role == .user && $0.auto != true }) {
-            resend(last)
+        let asked = c.messages.last { $0.role == .user }
+        if let asked, asked.auto == true, asked.text == Compaction.command(c.provider) {
+            compact()   // a compaction failed: «Continue…» began a turn nobody asked for
+        } else if let asked, c.undelivered == true || c.sessionId == nil || Compaction.isCommand(asked.text) {
+            // Ambo's own «Continue…» that reached nobody too: his message before it was answered already.
+            resend(asked)
         } else {
             send(text: AutoResumeText.message, attachments: [], quote: nil, auto: true)
         }
@@ -579,12 +595,15 @@ struct ComposerDraft {
     /// The app's own continue: «Continue from where you left off.» as its automatic message, or, for a turn cut before
     /// any session was saved, the user's last message again (Interrupted.resend). The automatic continue's timer, the line's
     /// Continue and `ambo-cli continue` all come here.
-    func autoContinue() {
+    /// `byItself`: the timer's, with nobody at the Mac: one that meets no connection is tried again (AutoResume.again).
+    func autoContinue(byItself: Bool = false) {
         guard let c = chat else { return }
+        continuesItself = byItself
+        if !byItself { continueTries = 0 }
         if c.interrupted == true { nextTurnContinues = true }
         if c.interrupted == true, let his = Interrupted.resend(c) {
             resend(his)
-        } else if c.undelivered == true, let last = c.messages.last(where: { $0.role == .user && $0.auto != true }) {
+        } else if c.undelivered == true, let last = c.messages.last(where: { $0.role == .user }) {
             resend(last)   // as Try Again: the session never saw it
         } else {
             send(text: AutoResumeText.message, attachments: [], quote: nil, auto: true)
@@ -674,6 +693,8 @@ struct ComposerDraft {
         if c.autoResume != nil {
             // A cut turn's continue turned off leaves «Interrupted» with Continue (no Turn On: its time was launch's).
             store.update(id) { $0.autoResume = nil }
+            // Turned off is off: the next fetch of the limits armed it again.
+            AutoResume.shared.neverArm(c)
         } else if let at = resumeTime(c) {
             store.update(id) { $0.autoResume = at }
         }
@@ -712,6 +733,7 @@ struct ComposerDraft {
     func send(text: String, attachments: [String], quote: String?, auto: Bool = false, fromQueue: Bool = false,
               elsewhere: Bool = false, dictated: Bool = false) {
         guard let c = chat else { return }
+        if !auto { continuesItself = false; continueTries = 0 }
         // Written to, a chat in Recently Deleted is back in the list (his word 2026-12-19: nothing goes on out of sight).
         Chats.shared.recover(id)
         if busy, !auto, !fromQueue, FollowUp.current == .queue {
@@ -753,7 +775,7 @@ struct ComposerDraft {
             $0.interrupted = nil
             if !auto, !fromQueue, !elsewhere { $0.draft = nil }
         }
-        Catalog.remember(model: c.model, effort: c.effort)
+        Catalog.remember(model: c.model, effort: chosenEffort ?? c.effort)
         live.forEach { $0.chatAppendedUser(m); $0.chatModelChanged() }
         lastError = nil
         notice = nil
@@ -875,7 +897,11 @@ struct ComposerDraft {
     /// model was not taken.
     @discardableResult func setModel(_ modelID: String, effort wanted: String? = nil) -> Bool {
         guard let c = chat, let m = Catalog.model(modelID) else { return false }
-        let effort = Catalog.effort(wanted ?? c.effort, for: m)
+        // The level he chose, not what the model between made of it: a look at one without levels, or with fewer, left the chat
+        // and every new one lower for good.
+        let chosen = wanted ?? chosenEffort ?? (c.effort.isEmpty ? Catalog.lastEffort : c.effort)
+        let effort = Catalog.effort(chosen, for: m)
+        chosenEffort = effort == chosen ? nil : chosen
         if m.provider != c.provider {
             guard canSwitchProvider else { return false }
             engine?.shutdown()
@@ -887,10 +913,13 @@ struct ComposerDraft {
             store.update(id) { $0.model = m.id; $0.effort = effort }
             engine?.update(model: m.engineID, effort: effort)
         }
-        Catalog.remember(model: m.id, effort: effort)
+        Catalog.remember(model: m.id, effort: chosen)
         live.forEach { $0.chatModelChanged() }
         return true
     }
+
+    /// The effort he chose, while the chat's model has a lower one in its place.
+    private var chosenEffort: String?
 
     /// The model and effort the living session had before the picker's last change: a refused switch (`switchRefused`,
     /// it comes within the moment) puts them back. Forgotten at the next message, which goes to what the session then has.
@@ -908,6 +937,7 @@ struct ComposerDraft {
         guard let c = chat else { return }
         guard let m = Catalog.model(c.model, provider: c.provider) else { live.forEach { $0.chatModelChanged() }; return }   // the pop-up goes back to what stands
         let effort = Catalog.effort(e, for: m)
+        chosenEffort = nil
         if engine?.hasProcess == true { beforeSwitch = (c.model, c.effort) }
         store.update(id) { $0.effort = effort }
         engine?.update(model: m.engineID, effort: effort)
@@ -1015,9 +1045,13 @@ struct ComposerDraft {
         }
     }
 
+    /// Asked while the chat worked: its engine goes when it comes to rest, or a changed setting never reached it.
+    private var endWhenIdle = false
     /// Ends the engine of a chat at rest (its CLI was updated): the next message starts the new version with the saved session.
     func endIdleEngine() {
-        guard !working, engine != nil else { return }
+        guard engine != nil else { return }
+        guard !working else { endWhenIdle = true; return }
+        endWhenIdle = false
         idleShutdown?.cancel()
         idleShutdown = nil
         engine?.shutdown()
@@ -1088,6 +1122,7 @@ struct ComposerDraft {
 
     private func ensureEngine() -> Engine {
         if let engine { return engine }
+        endWhenIdle = false
         let c = chat
         let folder = c?.runFolder ?? WorkingFolder.current
         if c != nil, c?.folder == nil { Store.shared.update(id, notify: false) { $0.folder = folder } }
@@ -1103,6 +1138,7 @@ struct ComposerDraft {
 
     private func handle(_ event: EngineEvent) {
         guard chat != nil else { return }
+        let unreached = retry?.connection == true || !Reachability.shared.online   // read before the error takes it off
         switch event {
         case .retrying, .taken, .session, .background, .wakeup, .context, .compactPoint, .title, .compacting, .commands: break
         default: if retry != nil { retry = nil; notifyStatus() }   // the turn moved on: the request went through
@@ -1321,13 +1357,19 @@ struct ComposerDraft {
             lastError = e
             notice = nil
             if busy { errorThisTurn = true }
+            AutoResume.shared.failed(id)
             // A compaction's limit asks for no continue, now or from the limits fetched after it (AutoResume.armFromLimits).
             if compactTurn, let c = chat { AutoResume.shared.neverArm(c) }
-            let resume = !AutoResume.on || compactTurn ? nil : AutoResume.time(for: e, provider: chat?.provider ?? .claude,
+            var resume = !AutoResume.on || compactTurn ? nil : AutoResume.time(for: e, provider: chat?.provider ?? .claude,
                                                                           model: chat.map { Catalog.info($0.model, provider: $0.provider).name }, limits: UsageLimits.of(chat?.provider ?? .claude).current)
-            store.update(id, save: .soon, notify: resume != nil) {
+            if resume == nil, AutoResume.on, continuesItself, !stopAsked, chat?.autoResume == nil, continueTries < AutoResume.again.count, unreached || AutoResume.isConnection(e) {
+                resume = Date().addingTimeInterval(AutoResume.again[continueTries])
+                continueTries += 1
+            }
+            let again = resume
+            store.update(id, save: .soon, notify: again != nil) {
                 $0.lastError = e
-                if let resume { $0.autoResume = resume }
+                if let again { $0.autoResume = again }
             }
             notifyStatus()
         }
@@ -1366,10 +1408,11 @@ struct ComposerDraft {
     private func turnOver() {
         guard let c = chat else { return }
         let from = min(turnFrom, c.messages.count)
-        let said = errorThisTurn || c.messages[from...].contains { m in
+        // A compaction is no answer: failed at night by itself, it marked the chat unread.
+        let said = !compactTurn && (errorThisTurn || c.messages[from...].contains { m in
             m.role == .assistant && !m.isQuietReply
                 && (m.kind != nil || !m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !m.attachments.isEmpty)
-        }
+        })
         // The queue goes on only after a turn that ended as it should: not one the user stopped, not one that ended in an
         // error (a usage limit would only fail it again; the automatic continue or the user's message goes first).
         // A compaction that failed («Not enough messages to compact.») is no reason to hold the message it was chosen for.
@@ -1386,6 +1429,8 @@ struct ComposerDraft {
         if goesOn { sendNextQueued() }
         stopAsked = false
         goOnAfterStop = false
+        continuesItself = false
+        if !errorThisTurn { continueTries = 0 }
         // Never started: the next try makes its engine anew, in the folder the chat has then.
         if c.undelivered == true || notStartedThisTurn { engine?.shutdown(); engine = nil }
     }
@@ -1635,6 +1680,7 @@ struct ComposerDraft {
             stretchStart = nil
             resetStretch()
             scheduleIdleShutdown()
+            if endWhenIdle { DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.endIdleEngine() } } }
             // Nothing of the chat runs any more: nothing to go on with after a relaunch (`turnEndedMark`). Quitting
             // never comes here (shutdown() tells nobody), so work cut by the quit keeps its mark.
             clearTurnMark()

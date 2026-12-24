@@ -72,6 +72,10 @@ enum AutoResumeText {
                                                                       queue: nil) { _ in
             MainActor.assumeIsolated { AutoResume.shared.fireDue() }
         })
+        // Due while the internet was down: they go now.
+        tokens.append(NotificationCenter.default.addObserver(forName: Reachability.didChange, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { if Reachability.shared.online { AutoResume.shared.fireDue() } }
+        })
         // Fresh limits may show a reset a notice gave no time for.
         tokens.append(NotificationCenter.default.addObserver(forName: UsageLimits.didChange, object: nil, queue: nil) { _ in
             MainActor.assumeIsolated { AutoResume.shared.clearReset(); AutoResume.shared.armFromLimits() }
@@ -85,7 +89,9 @@ enum AutoResumeText {
     func schedule() {
         let now = Date()
         let resets = Store.shared.chats.values.compactMap { c in Self.noticeReset(c).flatMap { $0 > now ? $0 : nil } }
-        let next = (Store.shared.chats.values.compactMap(\.autoResume) + resets).min()
+        let online = Reachability.shared.online
+        let resumes = Store.shared.chats.values.compactMap(\.autoResume).filter { online || $0 > now }
+        let next = (resumes + resets).min()
         guard let next else { timer?.invalidate(); timer = nil; return }
         let fire = max(next, now.addingTimeInterval(1))
         // A timer that fires no later than needed stays (an early one only re-arms): with `fireDate == next` alone, a
@@ -104,25 +110,34 @@ enum AutoResumeText {
     func fireDue() {
         let now = Date()
         for c in Store.shared.chats.values {
-            guard let at = c.autoResume, at <= now else { continue }
+            // With no network the one continue was spent on an error; it waits for the network (Reachability.didChange).
+            guard let at = c.autoResume, at <= now, Reachability.shared.online else { continue }
             // Once: the pending time goes before the message is sent.
             Store.shared.update(c.id) { $0.autoResume = nil }
-            Chats.shared.controller(c.id).autoContinue()
+            Chats.shared.controller(c.id).autoContinue(byItself: true)
         }
         clearReset()
         schedule()
     }
 
+    /// An automatic continue that met no connection (a Wi-Fi that joins late after sleep, a power cut) is tried again after
+    /// these many minutes, and then left to him.
+    static let again: [TimeInterval] = [5, 10, 20, 40].map { $0 * 60 }
+    nonisolated static func isConnection(_ error: String) -> Bool {
+        error.range(of: #"unable to connect|connection (error|refused|reset|failed|closed|timed out)|network|offline|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|fetch failed|no such host|dial tcp"#,
+                    options: [.regularExpression, .caseInsensitive]) != nil
+    }
+
     /// Antigravity's and Codex's notices name no reset, and the limits read when the turn failed may have been fetched
     /// before the plan ran out (under 95 %): the fetch right after the turn (refreshAfterTurn) arms the continue then.
-    /// Only for a fetch within minutes of the notice, and once for each notice: a continue he turned off stays off, while
+    /// Only for a fetch within half an hour of the notice (the first may fail, or come late), and once for each notice: a continue he turned off stays off, while
     /// a later limit in the same chat (a later turn, so a later `updated`) is armed again.
     func armFromLimits() {
         guard Self.on else { return }
         for c in Store.shared.chats.values where c.autoResume == nil && c.interrupted != true && c.provider != .claude {
-            guard let e = c.lastError, armedFromLimits[c.id] != c.updated else { continue }
+            guard failedNow.contains(c.id), let e = c.lastError, armedFromLimits[c.id] != c.updated else { continue }
             let usage = UsageLimits.of(c.provider)
-            guard let fetched = usage.fetched, fetched > c.updated, fetched < c.updated.addingTimeInterval(300),
+            guard let fetched = usage.fetched, fetched > c.updated, fetched < c.updated.addingTimeInterval(1800),
                   let at = Self.time(for: e, provider: c.provider, model: Self.modelName(c), limits: usage.current) else { continue }
             armedFromLimits[c.id] = c.updated
             Store.shared.update(c.id) { $0.autoResume = at }
@@ -131,6 +146,11 @@ enum AutoResumeText {
     }
     /// Each chat's `updated` when its notice was armed, or was taken as one never to arm.
     private var armedFromLimits: [UUID: Date] = [:]
+
+    /// Chats whose error came in this run of Ambo: one only read from a file (which any program of the person's can write,
+    /// ChatSeal.swift) is never armed from it.
+    private var failedNow: Set<UUID> = []
+    func failed(_ id: UUID) { failedNow.insert(id) }
 
     /// A compaction ended on the limit: no continue was asked for (none is set for a compaction's error), and its
     /// notice keeps the `updated` of the turn before it, so the fetch after it must not arm one either.

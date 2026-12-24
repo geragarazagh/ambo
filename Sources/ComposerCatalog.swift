@@ -95,8 +95,9 @@ enum Catalog {
         let shown = visible
         let wanted = canonical(d.string(forKey: "lastModel") ?? defaultModel)
         let m = shown.first { $0.id == wanted } ?? shown[0]
-        return (m, effort(d.string(forKey: "lastEffort") ?? defaultEffort, for: m))
+        return (m, effort(lastEffort, for: m))
     }
+    static var lastEffort: String { UserDefaults.standard.string(forKey: "lastEffort") ?? defaultEffort }
     static func remember(model: String, effort: String) {
         // A model marked «New» loses the mark once it is used.
         var p = prefs

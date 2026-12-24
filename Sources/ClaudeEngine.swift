@@ -198,7 +198,7 @@ import Foundation
     /// may come later or not at all.
     func compact() -> Bool {
         guard !isShutDown, !busy, sessionId != nil, let command = Compaction.command(.claude) else { return false }
-        guard child != nil || start() else { return false }
+        guard child != nil || start(quiet: true) else { return false }
         compactAsked = true
         send(text: command, attachments: [], quote: nil)
         post(.compacting(true))
@@ -223,9 +223,11 @@ import Foundation
 
     // MARK: Process
 
-    private func start() -> Bool {
+    /// `quiet`: a compaction's. The reason, said a moment later, stood against his last message, one already answered; the message
+    /// that follows says it for itself.
+    private func start(quiet: Bool = false) -> Bool {
         guard let binary = EngineBinary.claude() else {
-            post(.notStarted("Claude Code is not installed. Install it in Settings > Accounts."))
+            if !quiet { post(.notStarted("Claude Code is not installed. Install it in Settings > Accounts.")) }
             return false
         }
         var arguments = [
@@ -293,7 +295,7 @@ import Foundation
             write(["type": "control_request", "request_id": "ambo-initialize", "request": ["subtype": "initialize"]])
             return true
         } catch {
-            post(.notStarted("Could not start Claude Code: \(error)"))
+            if !quiet { post(.notStarted("Could not start Claude Code: \(error)")) }
             return false
         }
     }
