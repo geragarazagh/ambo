@@ -66,6 +66,11 @@ import Security
     private var askedAt = Date.distantPast
     /// The files added while the recording runs, in the order STT was told of them.
     private var added: [String] = []
+    private var addedAt: [Double] = []
+    /// STT's number of the recording shown (nil: from an STT that says none).
+    private var take: Int?
+    /// The connection went under a recording: what STT forgets with it, should the same one be shown again.
+    private var broken: (take: Int, since: Date, added: [String], at: [Double])?
     private var told = false
     private var retry: Timer?
     private var tokens: [any NSObjectProtocol] = []
@@ -124,8 +129,14 @@ import Security
         guard case .recording = state else { return }
         for p in paths {
             added.append(p)
-            say(["do": "added", "at": Double(levels.count) * 0.05])   // by the sound itself, as the wave
+            addedAt.append(Double(levels.count) * 0.05)   // by the sound itself, as the wave
+            sayAdded(addedAt.count - 1)
         }
+    }
+    private func sayAdded(_ i: Int) {
+        var d: [String: Any] = ["do": "added", "at": addedAt[i]]
+        if let take { d["take"] = take }
+        say(d)
     }
 
     // MARK: what the model gets
@@ -299,6 +310,8 @@ import Security
         source = nil
         fd = -1
         told = false
+        if case .recording = state, let take, let since { broken = (take, since, added, addedAt) }
+        take = nil
         show(.off)
         field = nil
         chat = nil
@@ -406,19 +419,30 @@ import Security
                 takeTyped()
                 let more = typedThere.flatMap { $0.chat == chat ? $0 : nil }
                 if more != nil { typedThere = nil }
-                before.append(Take(chat: chat, added: added, send: sendAfter, held: sendAfter ? chat.flatMap(held) : nil, now: more?.now ?? "", next: more?.next ?? ""))
+                before.append(Take(number: take, chat: chat, added: added, send: sendAfter, held: sendAfter ? chat.flatMap(held) : nil, now: more?.now ?? "", next: more?.next ?? ""))
                 chat = nil
                 field = front() ?? field
             }
             // By STT's key: the composer in front takes it.
             if field == nil { field = front() }
             levels = []
-            added = []
+            // Begun before it came to Ambo: its first minutes are counted too.
+            let begun = Date().addingTimeInterval(-(d["seconds"] as? Double ?? 0)), number = d["take"] as? Int
+            // Said again of the one shown (the words of the one before came under it): its files count still. An STT that says no number
+            // forgets them.
+            if number == nil || number != take {
+                added = []; addedAt = []
+                take = number
+                // The same one on a new connection, by its beginning too: an STT started again counts from 1. It is told of the files anew.
+                if let b = broken, b.take == number, abs(b.since.timeIntervalSince(begun)) < 3 {
+                    added = b.added; addedAt = b.at
+                    for i in addedAt.indices { sayAdded(i) }
+                }
+                broken = nil
+            }
             sendAfter = false
             stopped = nil
             askedAt = .distantPast
-            // Begun before it came to Ambo: its first minutes are counted too.
-            let begun = Date().addingTimeInterval(-(d["seconds"] as? Double ?? 0))
             since = begun
             show(.recording(since: begun))
         case "level":
@@ -437,9 +461,8 @@ import Security
             show(.reading)
         case "text":
             let text = d["text"] as? String ?? ""
-            // STT reads them one after another: the words are the oldest one's, and end nothing of the one that runs now.
-            if !before.isEmpty {
-                let t = before.removeFirst()
+            // Of one that ended before: they end nothing of the one that runs now.
+            if let t = earlier(d) {
                 keep(text: text, marked: d["marked"] as? String ?? text, added: t.added, chat: t.chat)
                 let words = Self.join(text, t.now)
                 if let c = t.chat {
@@ -467,8 +490,7 @@ import Security
             Diag.log("dictation.failed", ["why": d["why"] as? String ?? ""])
             let busy = d["why"] as? String == "busy", f = field ?? front()
             // Said of a recording, not of a start STT refused: the oldest one's, as its words would be.
-            if !before.isEmpty, !["busy", "no model", "no microphone", "not recording"].contains(d["why"] as? String) {
-                let t = before.removeFirst()
+            if !["busy", "no model", "no microphone", "not recording"].contains(d["why"] as? String), let t = earlier(d) {
                 giveBack(t)
                 if !t.givenUp { f?.dictationFailed(busy: false, kept: true) }
                 rested()
@@ -490,7 +512,7 @@ import Security
         DispatchQueue.main.asyncAfter(deadline: .now() + max(60, spoken)) { [weak self] in
             guard let self, self.state == .reading, self.stopped == turn else { return }
             Diag.log("dictation.failed", ["why": "no answer"])
-            let f = self.field, t = Take(chat: self.chat, added: self.added, send: false, givenUp: true)
+            let f = self.field, t = Take(number: self.take, chat: self.chat, added: self.added, send: false, givenUp: true)
             self.over()
             self.before.append(t)
             f?.dictationFailed(busy: false, kept: false)
@@ -498,7 +520,14 @@ import Security
     }
 
     /// Dictations whose words are still to come though another runs, or could: the oldest first.
-    private struct Take { let chat: UUID?, added: [String], send: Bool; var held: ComposerDraft?, now = "", next = "", givenUp = false }
+    private struct Take { let number: Int?, chat: UUID?, added: [String], send: Bool; var held: ComposerDraft?, now = "", next = "", givenUp = false }
+    /// The one a `text` or `failed` is of, taken out: by its number; by an STT that says none they are read one after another, so the
+    /// oldest. nil: it is of the one shown.
+    private func earlier(_ d: [String: Any]) -> Take? {
+        guard let n = d["take"] as? Int else { return before.isEmpty ? nil : before.removeFirst() }
+        if n == take { return nil }
+        return before.firstIndex { $0.number == n }.map { before.remove(at: $0) }
+    }
     /// No words will come: what was typed for it goes into its chat's draft.
     private func giveBack(_ t: Take) { if let c = t.chat, !(t.now + t.next).isEmpty { deliver(c, t.now + t.next, false) } }
     private static func join(_ words: String, _ typed: String) -> String {
@@ -532,6 +561,7 @@ import Security
 
     private func over() {
         defer { putTypedThere() }
+        take = nil
         askedAt = .distantPast
         since = nil; stopped = nil; levels = []
         show(.ready)

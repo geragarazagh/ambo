@@ -226,7 +226,23 @@ extension Harness {
         d.take(["is": "failed", "why": "x"])
         check("the first one failed, the second runs on", { if case .recording = d.state { return true } else { return false } }(), true)
         d.take(["is": "cancelled"])
+        // The same with STT's numbers: files added in the second before the first one's words came keep their places, whichever words come first.
         d.held = { _ in nil }; d.sendHeld = { _, _, _ in }
+        composer.draft = ComposerDraft(); all2 = []
+        d.take(["is": "recording", "take": 7]); d.added(["/a/1.png"]); d.take(["is": "reading"])
+        d.take(["is": "recording", "take": 8]); d.added(["/a/2.png"])
+        d.take(["is": "text", "take": 7, "text": "Седьмая.", "marked": "Седьмая. [+1]"]); d.take(["is": "recording", "take": 8, "seconds": 2.0])
+        d.added(["/a/3.png"]); d.take(["is": "reading"])
+        composer.draft = ComposerDraft()
+        d.take(["is": "text", "take": 8, "text": "Восьмая эта.", "marked": "Восьмая [+1] эта. [+2]"])
+        check("numbered: each its own", all2 == ["Седьмая."] && composer.draft.text == "Восьмая эта.", true)
+        check("the second keeps the file added before the first one's words", d.heard("Восьмая эта.", in: old, files: ["/a/2.png", "/a/3.png"])?.hasPrefix("Восьмая [+2.png] эта. [+3.png]") ?? false, true)
+        composer.draft = ComposerDraft(); all2 = []
+        d.take(["is": "recording", "take": 9]); d.take(["is": "reading"]); d.take(["is": "recording", "take": 10]); d.take(["is": "reading"])
+        d.take(["is": "text", "take": 10, "text": "Десятая.", "marked": "Десятая."])
+        check("one never answered takes no other's words", composer.draft.text == "Десятая." && all2.isEmpty, true)
+        d.take(["is": "text", "take": 9, "text": "Девятая.", "marked": "Девятая."])
+        check("and its own when they come", all2, ["Девятая."])
         d.deliver = { went = ($0, $1, $2) }
         // Send pressed first: what is typed after it is the next message's.
         composer.draft = ComposerDraft(); sent = nil

@@ -352,6 +352,10 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
         return await AVAudioApplication.requestRecordPermission()
     }
 
+    /// The microphone the system has chosen, headphones' too (his word 2026-12-24): without this option iOS leaves Bluetooth out and
+    /// takes the phone's own.
+    private static let input: AVAudioSession.CategoryOptions = [.allowBluetoothHFP]
+
     /// Samples in the file.
     var written: Int { lock.withLock { samples } }
     var heardAnything: Bool { lock.withLock { loud } }
@@ -384,7 +388,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
         let session = AVAudioSession.sharedInstance()
         do {
             // Another app's music stops for as long as one speaks, as STT does on the Mac.
-            try session.setCategory(.record, mode: .default)
+            try session.setCategory(.record, mode: .default, options: Self.input)
             try session.setActive(true)
             try listen()
         } catch {
@@ -409,7 +413,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
         guard file != nil else { return }
         do {
             if left < 5 {
-                try AVAudioSession.sharedInstance().setCategory(.record, mode: .default)
+                try AVAudioSession.sharedInstance().setCategory(.record, mode: .default, options: Self.input)
                 try AVAudioSession.sharedInstance().setActive(true)
             }
             try listen()
