@@ -381,11 +381,12 @@ extension Updates: NSMenuItemValidation {
 
     /// A chat's status moved: the first moment none works, the installer's quit goes again.
     func chatsChanged() {
-        guard waiting, retry != nil, working() == 0 else { return }
+        // Nor under a dictation: the next message is being said.
+        guard waiting, retry != nil, working() == 0, !Dictation.shared.active else { return }
         // On the next pass: the chat that just ended finishes its turn (its file, its mark) before the app quits.
         DispatchQueue.main.async {
             MainActor.assumeIsolated {
-                guard self.waiting, self.working() == 0 else { return }
+                guard self.waiting, self.working() == 0, !Dictation.shared.active else { return }
                 self.expected = true
                 Self.notice?()
                 self.fire()

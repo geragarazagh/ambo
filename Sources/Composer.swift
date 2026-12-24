@@ -20,6 +20,7 @@ private enum Text {
     static let sttBusy = "STT is busy with another dictation."
     static let cancelDictation = "Cancel Dictation"
     static let notHeard = "The dictation was not recognised."
+    static let inHistory = "The recording is in STT’s history."
     // Undo step names, as Mail names its own (Edit ▸ Undo Paste, File ▸ Attach Files…, Remove Attachments).
     static let pasteStep = "Paste"
     static let attachStep = "Attach File"
@@ -306,6 +307,10 @@ private enum Text {
         if slash.isShown { updateSlash() }
 
         let m = current
+        // A model with no levels has no pop-up, and one the CLI no longer lists keeps the level it has: nothing chosen there was taken.
+        let listed = Catalog.model(chat.model, provider: chat.provider) != nil
+        effortPopup.isHidden = m.efforts.isEmpty || !listed && chat.effort.isEmpty
+        effortPopup.isEnabled = listed
         effortPopup.removeAllItems()
         for e in m.efforts {
             effortPopup.addItem(withTitle: Catalog.effortName(e))
@@ -524,6 +529,7 @@ private enum Text {
             self.fitText()
             guard !on else { return }
             for v in its { v.isHidden = true }
+            self.putTyped()
             self.wave.show(since: nil, stopped: nil, levels: [])
         }
         guard animates else {
@@ -565,11 +571,25 @@ private enum Text {
     private var animates: Bool { window?.isVisible == true }
 
     /// Return is Send, Esc cancels (the sound stays in STT's Recently Deleted) or, once the words are read, takes the Send
-    /// back; no other key does anything.
+    /// back. A Return that makes a new line in the field (Send with) only ends the recording. Typed while the last words are
+    /// read, letters wait and go after them; while he speaks no other key does anything.
     private func dictationKey(_ e: NSEvent) {
-        guard !e.isARepeat else { return }
-        if ComposerTextView.isReturn(e) { Dictation.shared.finish(send: true) }
-        else if e.keyCode == 53 { if speaking { Dictation.shared.cancel() } else { Dictation.shared.unsend() } }
+        if ComposerTextView.isReturn(e) {
+            if !e.isARepeat { Dictation.shared.finish(send: SendKey.current.sends(e.modifierFlags)) }
+        } else if e.keyCode == 53 {
+            if !e.isARepeat { if speaking { Dictation.shared.cancel() } else { Dictation.shared.unsend() } }
+        } else if reading, e.modifierFlags.isDisjoint(with: [.command, .control]), let s = e.characters {
+            if typed.chat != dictationChat { typed = ("", dictationChat) }
+            if e.keyCode == 51 { typed.text = String(typed.text.dropLast()) }
+            else { typed.text += s.filter { c in c.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) } } }
+        }
+    }
+    private var typed: (text: String, chat: UUID?) = ("", nil)
+    private func putTyped() {
+        let t = typed
+        typed = ("", nil)
+        guard !t.text.isEmpty else { return }
+        if t.chat == dictationChat { append(t.text) } else if let c = t.chat { Dictation.shared.deliver(c, t.text, false) }
     }
 
     /// While dictating what lies under the wave cannot be pressed.
@@ -591,7 +611,7 @@ private enum Text {
     }
 
     /// On the screen and without a sound ; the words and the attachments stay in the field.
-    private func tellGone(_ paths: [String]) {
+    func tellGone(_ paths: [String]) {
         guard let w = window, w.attachedSheet == nil else { return }
         let a = NSAlert()
         a.messageText = paths.count == 1 ? Text.fileGone((paths[0] as NSString).lastPathComponent) : Text.filesGone(paths.count)
@@ -680,6 +700,7 @@ extension Composer: DictationField {
         guard let w = window, w.isVisible, w.attachedSheet == nil else { return }
         let a = NSAlert()
         a.messageText = busy ? Text.sttBusy : Text.notHeard
+        if !busy { a.informativeText = Text.inHistory }
         a.beginSheetModal(for: w)
     }
 
@@ -696,15 +717,18 @@ extension Composer: DictationField {
     /// After all that is there, wherever the caret stands (put into the middle of a sentence being edited, a dictation broke it);
     /// one step of Undo.
     func dictated(_ text: String, send: Bool) {
+        append(text)
+        putTyped()
+        if send { sendOrStop(fromReturn: true) }
+    }
+    private func append(_ text: String) {
+        guard !text.isEmpty else { return }
         let all = textView.string as NSString, r = NSRange(location: all.length, length: 0)
         let gap = r.location > 0 && UnicodeScalar(all.character(at: r.location - 1)).map { !CharacterSet.whitespacesAndNewlines.contains($0) } ?? true
-        if !text.isEmpty {
-            textView.breakUndoCoalescing()
-            textView.insertText((gap ? " " : "") + text, replacementRange: r)
-            textView.scrollRangeToVisible(textView.selectedRange())
-            textView.breakUndoCoalescing()
-        }
-        if send { sendOrStop(fromReturn: true) }
+        textView.breakUndoCoalescing()
+        textView.insertText((gap && text.first?.isWhitespace != true ? " " : "") + text, replacementRange: r)
+        textView.scrollRangeToVisible(textView.selectedRange())
+        textView.breakUndoCoalescing()
     }
 }
 

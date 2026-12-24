@@ -216,6 +216,7 @@ extension NSToolbarItem.Identifier {
 
     func windowWillClose(_ notification: Notification) {
         if let id = pane.chatID { UserDefaults.standard.set(id.uuidString, forKey: "lastChat") }
+        Dictation.shared.closing(pane.composer)
         pane.show(nil)
     }
 

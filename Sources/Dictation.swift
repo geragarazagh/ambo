@@ -63,6 +63,9 @@ import Security
     private var told = false
     private var retry: Timer?
     private var tokens: [any NSObjectProtocol] = []
+    /// A dictation is over (an update waits for it: InstallGate).
+    var rested: () -> Void = {}
+    var active: Bool { since != nil }
 
     func add(_ f: DictationField) { fields.add(f) }
     func isFor(_ f: DictationField) -> Bool { field === f && (stopped == nil || f.dictationChat == chat) }
@@ -87,6 +90,8 @@ import Security
         show(.reading)
         say(["do": "stop"])
     }
+    /// Its window goes (⌘W): the recording ends, and the words go into the draft of the chat it showed.
+    func closing(_ f: DictationField) { if field === f { finish(send: sendAfter) } }
     /// Esc while the last words are read: they come into the field, unsent.
     func unsend() { sendAfter = false; tell() }
     /// From here the words belong to the chat in front.
@@ -291,6 +296,7 @@ import Security
         field = nil
         chat = nil
         since = nil; stopped = nil; levels = []
+        rested()
         for id in far.keys { far[id]?.ended = false }   // STT forgot them: the phone is asked for them again
     }
 
@@ -430,6 +436,19 @@ import Security
         }
     }
 
+    /// An STT that hangs while it reads held the field for good. It has a minute, or as long as was spoken; the words that
+    /// come later all the same go to the composer in front.
+    private func waitForWords() {
+        let turn = stopped, spoken = Double(levels.count) * 0.05
+        DispatchQueue.main.asyncAfter(deadline: .now() + max(60, spoken)) { [weak self] in
+            guard let self, self.state == .reading, self.stopped == turn else { return }
+            Diag.log("dictation.failed", ["why": "no answer"])
+            let f = self.field
+            self.over()
+            f?.dictationFailed(busy: false)
+        }
+    }
+
     private func over() {
         askedAt = .distantPast
         since = nil; stopped = nil; levels = []
@@ -437,12 +456,14 @@ import Security
         field = nil
         chat = nil
         sendAfter = false
+        rested()
     }
 
     private func show(_ s: State) {
         guard s != state else { return }
         let there = isThere
         state = s
+        if s == .reading { waitForWords() }
         tell()
         if there != isThere { NotificationCenter.default.post(name: Self.changed, object: nil) }
     }

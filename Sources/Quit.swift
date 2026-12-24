@@ -11,7 +11,7 @@
 // question is there for the user when they are at the Mac, and a night restart (an update) must not hang on it; macOS's own
 // confirmation of a logout waits 60 s the same way. Force Quit stays the emergency exit.
 // While a chat works the app holds a user-initiated activity, so App Nap does not slow its pipes and timers when its
-// windows are hidden or closed (idle sleep of the Mac stays allowed: that is the user's setting).
+// windows are hidden or closed, and the Mac does not go to sleep by itself under it (Chats.holdActivity).
 import AppKit
 
 enum QuitQuestion {

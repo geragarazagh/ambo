@@ -196,10 +196,10 @@ extension Harness {
     }
 
     /// Delivers one key down as AppKit does: through the event queue, so NSApp.currentEvent is this event.
-    func press(keyCode: UInt16, _ mods: NSEvent.ModifierFlags) {
+    func press(keyCode: UInt16, _ mods: NSEvent.ModifierFlags, _ typed: String = "\r") {
         guard let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: mods, timestamp: ProcessInfo.processInfo.systemUptime,
-                                       windowNumber: window.windowNumber, context: nil, characters: "\r",
-                                       charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: keyCode) else { return }
+                                       windowNumber: window.windowNumber, context: nil, characters: typed,
+                                       charactersIgnoringModifiers: typed, isARepeat: false, keyCode: keyCode) else { return }
         NSApp.postEvent(e, atStart: true)
         if let got = NSApp.nextEvent(matching: .keyDown, until: Date().addingTimeInterval(1), inMode: .default, dequeue: true) {
             window.sendEvent(got)

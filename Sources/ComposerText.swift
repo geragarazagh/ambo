@@ -9,6 +9,7 @@ import AppKit
 private enum Text {
     static let pastedImage = "Pasted Image"
     static let pastedText = "Pasted Text"
+    static let pastedPDF = "Pasted PDF"
     static let quote = "Quote"
     static let unsaved = "The file could not be attached."
     static let unsavedNote = "Ambo could not save it on this Mac."
@@ -162,7 +163,7 @@ final class ComposerTextView: NSTextView {
     private func takesFiles(_ a: Selector?) -> Bool? {
         guard onDictationKey != nil, let a, [#selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:))].contains(a) else { return nil }
         let pb = NSPasteboard.general
-        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.availableType(from: [.png, .tiff, .string]) != nil
+        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.availableType(from: [.png, .tiff, .string] + Intake.whole.map(\.type)) != nil
     }
 
     // MARK: quotes
@@ -313,7 +314,7 @@ final class ComposerTextView: NSTextView {
 
     /// Long text dropped becomes a file, as a long text pasted does; the field's own text only moves.
     override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
-        guard (sender.draggingSource as? NSView) !== self, let s = sender.draggingPasteboard.string(forType: .string), s.count > Intake.longText
+        guard (sender.draggingSource as? NSView) !== self, let s = sender.draggingPasteboard.string(forType: .string), Intake.longer(s, Intake.longText)
         else { return super.performDragOperation(sender) }
         take(sender.draggingPasteboard)
         return true
@@ -351,6 +352,9 @@ final class ComposerTextView: NSTextView {
     /// `unsaved`: there was an image or a long text, and it could not be written (a full disk).
     enum Result { case files([String]), text(String), none, unsaved }
     static let longText = 9_876
+    static let whole: [(type: NSPasteboard.PasteboardType, ext: String)] = [
+        (.init("public.jpeg"), "jpg"), (.init("public.heic"), "heic"), (.init("org.webmproject.webp"), "webp"), (.init("com.compuserve.gif"), "gif"), (.pdf, "pdf"),
+    ]
     static let dir = Store.root.appendingPathComponent("pasted", isDirectory: true)
 
     /// Text longer than `longText` characters becomes a file.
@@ -362,7 +366,7 @@ final class ComposerTextView: NSTextView {
         // meant, at any length (long, it becomes a text file as any long text does, never a picture of the cells).
         if textAllowed, let types = pb.types, types.contains(.string), types.contains(.rtf) || types.contains(.tabularText),
            let s = pb.string(forType: .string), !s.isEmpty {
-            if s.count > longText { return write(Data(s.utf8), base: Text.pastedText, ext: "txt").map { .files([$0]) } ?? .unsaved }
+            if longer(s, longText) { return write(Data(s.utf8), base: Text.pastedText, ext: "txt").map { .files([$0]) } ?? .unsaved }
             return .text(s)
         }
         var lost = false
@@ -370,11 +374,23 @@ final class ComposerTextView: NSTextView {
         for t in pb.types ?? [] {
             if t == .png || t == .tiff { if let path = writeImage(pb) { return .files([path]) }; lost = true }
             if t == .string, textAllowed, let s = pb.string(forType: .string) {
-                if s.count > longText { return write(Data(s.utf8), base: Text.pastedText, ext: "txt").map { .files([$0]) } ?? .unsaved }
+                if longer(s, longText) { return write(Data(s.utf8), base: Text.pastedText, ext: "txt").map { .files([$0]) } ?? .unsaved }
                 return .text(s)
             }
         }
+        // A picture that comes in its own format alone, or a PDF: kept as it is.
+        for k in whole {
+            guard let d = pb.data(forType: k.type) else { continue }
+            return write(d, base: k.type == .pdf ? Text.pastedPDF : Text.pastedImage, ext: k.ext).map { .files([$0]) } ?? .unsaved
+        }
         return lost ? .unsaved : .none
+    }
+
+    /// More than `n` characters. The clipboard's text counted whole took the window three seconds for a copied chat (his log, 2026-12-24).
+    static func longer(_ s: String, _ n: Int) -> Bool {
+        var s = s
+        s.makeContiguousUTF8()
+        return s.index(s.startIndex, offsetBy: n + 1, limitedBy: s.endIndex) != nil
     }
 
     /// Said on the screen: a paste or a drop that did nothing looked like a key not pressed.

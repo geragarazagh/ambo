@@ -282,7 +282,7 @@ enum CopyWords {
     /// The pasteboard holds something a paste would put in (text, files or an image).
     static var pasteboardHasContent: Bool {
         let pb = NSPasteboard.general
-        return pb.availableType(from: [.string, .fileURL, .png, .tiff]) != nil
+        return pb.availableType(from: [.string, .fileURL, .png, .tiff] + Intake.whole.map(\.type)) != nil
     }
 
     /// Spelling, grammar, substitutions, Writing Tools and the rest off for one text view.

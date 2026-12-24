@@ -90,6 +90,7 @@ import AppKit
     func windowWillClose(_ notification: Notification) {
         if let observer { NotificationCenter.default.removeObserver(observer) }
         observer = nil
+        Dictation.shared.closing(pane.composer)
         pane.show(nil)
         onClose?(self)
     }

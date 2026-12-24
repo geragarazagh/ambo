@@ -66,6 +66,7 @@ import AppKit
         Dictation.shared.front = { ChatPane.dictationField }
         Dictation.shared.typingElsewhere = { ChatPane.typingElsewhere }
         Dictation.shared.deliver = { ChatPane.dictated(in: $0, $1, send: $2) }
+        Dictation.shared.rested = { InstallGate.shared.chatsChanged() }
         Dictation.shared.begin()
         // Scripted checks only (screenshots of the test build in both looks): AMBO_APPEARANCE=dark or light sets this
         // app's own appearance, never the system's. Unset, the app follows the system.

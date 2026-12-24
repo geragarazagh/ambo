@@ -176,6 +176,28 @@ extension Harness {
         sent = nil
         d.take(["is": "text", "text": "Дождались.", "marked": "Дождались."])
         check("they come into the field, unsent", composer.draft.text == "Дождались." && sent == nil, true)
+        // Letters typed while the last words are read wait and go after them.
+        composer.draft = ComposerDraft()
+        d.take(["is": "recording"]); d.take(["is": "reading"])
+        press(keyCode: 0, [], "и"); press(keyCode: 0, [], "х"); press(keyCode: 51, [], "\u{7F}"); press(keyCode: 123, [], "\u{F702}")
+        check("no letter in the field yet", tv.string, "")
+        d.take(["is": "text", "text": "Слова.", "marked": "Слова."])
+        check("typed meanwhile, after the words", tv.string, "Слова. и")
+        // ⌘W while speaking: the recording ends, and its words go to the chat of that window.
+        composer.draft = ComposerDraft(); went = nil
+        let closed = here
+        d.take(["is": "recording"]); d.closing(composer)
+        check("a closed window ends its recording", d.state == .reading, true)
+        composer.chatID = { nil }
+        d.take(["is": "text", "text": "Допишу.", "marked": "Допишу."])
+        check("its words go to that chat's draft", went?.chat == closed && went?.text == "Допишу." && went?.send == false, true)
+        // Return makes a new line in the field (Send with ⌘Return): while speaking it only ends the recording.
+        composer.chatID = { here }
+        let sends = SendKey.current; SendKey.current = .commandReturn
+        d.take(["is": "recording"]); press(keyCode: 36, []); sent = nil
+        d.take(["is": "text", "text": "Ещё не всё.", "marked": "Ещё не всё."])
+        check("Return that makes a line sends nothing", composer.draft.text == "Ещё не всё." && sent == nil, true)
+        SendKey.current = sends
         composer.chatID = nil; d.deliver = { _, _, _ in }; composer.draft = ComposerDraft()
         d.take(["is": "ready", "model": false])
         check("STT without a model, no button", buttons(), ["Attach Files", "Send"])

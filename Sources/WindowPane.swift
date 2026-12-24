@@ -163,6 +163,8 @@ import AppKit
         guard send, Store.shared.deleted[chat] == nil, !(d.text.isEmpty && d.attachments.isEmpty), d.attachments.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else {
             c.draftEdited(d, by: nil)
             c.saveDraft(d)
+            let gone = d.attachments.filter { !FileManager.default.fileExists(atPath: $0) }
+            if send, !gone.isEmpty { (NSApp.delegate as? AppDelegate)?.main?.pane.composer.tellGone(gone) }
             return
         }
         c.draftEdited(ComposerDraft(), by: nil)
