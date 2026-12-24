@@ -93,8 +93,20 @@ final class FileWatch {
         var newDir = false
         for p in paths {
             if entries[p] != nil { entries[p]?.owners.insert(id); continue }
-            guard let (key, real) = Self.folder(of: p) else { continue }
-            entries[p] = Entry(dir: key, stamp: FileStamp.of(p), owners: [id])
+            // On a network disk nothing is asked here: one that went away held the window for as long as the system waits, at every
+            // chat opened and every frame for a phone. Its events do not come anyway; `recheckAll` reads it off the main thread.
+            let far = Self.onNetwork(p)
+            guard let (key, real) = far ? Self.farFolder(of: p) : Self.folder(of: p) else { continue }
+            entries[p] = Entry(dir: key, stamp: far ? nil : FileStamp.of(p), owners: [id])
+            if far {
+                DispatchQueue.global(qos: .utility).async {
+                    let stamp = FileStamp.of(p)
+                    // The first reading is no change.
+                    DispatchQueue.main.async { MainActor.assumeIsolated { FileWatch.shared.entries[p]?.stamp = stamp } }
+                }
+                byDir[key, default: []].insert(p)
+                continue
+            }
             byDir[key, default: []].insert(p)
             if dirPaths[key] == nil { dirPaths[key] = real }
             if !streamDirs.contains(key) { newDir = true }
@@ -118,6 +130,24 @@ final class FileWatch {
             } else {
                 entries[p] = e
             }
+        }
+    }
+
+    private static func farFolder(of path: String) -> (String, String)? {
+        let dir = (path as NSString).deletingLastPathComponent
+        return (dir.lowercased(), dir)
+    }
+    /// By the system's own list of mounts, which asks no disk anything.
+    nonisolated static func onNetwork(_ path: String) -> Bool {
+        let n = getfsstat(nil, 0, MNT_NOWAIT)
+        guard n > 0 else { return false }
+        var all = Array(repeating: Darwin.statfs(), count: Int(n))
+        let got = getfsstat(&all, n * Int32(MemoryLayout.stride(ofValue: all[0])), MNT_NOWAIT)
+        return all.prefix(Int(max(0, got))).contains { m in
+            guard m.f_flags & UInt32(MNT_LOCAL) == 0 else { return false }
+            var name = m.f_mntonname
+            let at = withUnsafeBytes(of: &name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
+            return at != "/" && path.hasPrefix(at + "/")
         }
     }
 
