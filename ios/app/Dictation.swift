@@ -22,6 +22,10 @@ struct Spoken: Codable, Identifiable, Equatable {
     var model = "", effort = "", folder: String?
     /// It waits for the Mac in a line over the field, and the field is free (the Mac was out of reach, or went).
     var away = false
+    /// Send was pressed and it waits: what stood in the field goes with it. Left there, the message took whatever was typed after.
+    var draft: Draft?
+    /// The Mac it was said to, by its certificate's pin (nil: by an older build): its words go to no other.
+    var mac: String?
 
     var sound: URL { Self.folder.appendingPathComponent(id.uuidString + ".pcm") }
     private var about: URL { Self.folder.appendingPathComponent(id.uuidString + ".json") }
@@ -37,6 +41,8 @@ struct Spoken: Codable, Identifiable, Equatable {
     static func all() -> [Spoken] {
         ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "json" }.compactMap { try? JSONDecoder().decode(Spoken.self, from: Data(contentsOf: $0)) }
+            .map { ($0, (try? $0.sound.resourceValues(forKeys: [.creationDateKey]).creationDate) ?? .distantPast) }
+            .sorted { $0.1 < $1.1 }.map(\.0)   // as they were said: the folder gives them in no order
     }
 }
 
@@ -46,7 +52,8 @@ final class PhoneDictation {
         static let noMicrophone = "Ambo has no access to the microphone: Settings ▸ Apps ▸ Ambo."
         static let failed = "The recording could not be started."
         static let noSound = "Nothing was heard."
-        static let notHeard = "The dictation was not recognised."
+        static let notHeard = "The dictation was not recognised. The recording is in STT’s history on the Mac."
+        static let stopped = "The recording stopped."
     }
 
     /// STT is on the Mac; as last known while the Mac is out of reach.
@@ -110,15 +117,18 @@ final class PhoneDictation {
             defer { starting = false }
             guard await Recorder.allowed() else { model?.say(Text.noMicrophone); return }
             PhoneAudio.shared.pause()
-            let s = Spoken(route: model?.selection ?? route)
+            var s = Spoken(route: model?.selection ?? route)
+            s.mac = model?.macPin
             s.save()
-            let r = Recorder(s.sound) { [weak model] new in model?.dictation.heard(new, of: s.id) }
-            guard await r.start() else { s.delete(); model?.say(Text.failed); return }
+            let id = s.id, said = s
+            let r = Recorder(s.sound, onLost: { [weak model] in model?.dictation.lost(id) }) { [weak model] new in model?.dictation.heard(new, of: id) }
+            PhoneAudio.shared.held = true
+            guard await r.start() else { PhoneAudio.shared.held = false; said.delete(); model?.say(Text.failed); return }
             // The app went to the background while it was starting: nobody would see it run.
-            guard UIApplication.shared.applicationState != .background else { await r.stop(); s.delete(); return }
+            guard UIApplication.shared.applicationState != .background else { await r.stop(); PhoneAudio.shared.held = false; said.delete(); return }
             recorder = r
             levels = []; stopped = nil; since = Date()
-            now = s
+            now = said
             UIApplication.shared.isIdleTimerDisabled = true   // the screen going dark would hide that it records
             Haptic.tap()
             pump()
@@ -139,16 +149,18 @@ final class PhoneDictation {
         stopped = Date()
         s.route = model?.selection ?? s.route
         s.send = send; s.model = m; s.effort = effort; s.folder = folder
-        s.away = !live || !there
         now = nil
         recorder = nil
         waiting.append(s)
+        if !live || !there { setAway(waiting.count - 1) }
         UIApplication.shared.isIdleTimerDisabled = false
         let id = s.id
         Task {
             let count = await r.stop()   // a little later: the last word's sound comes after the tap
+            PhoneAudio.shared.held = now != nil
             guard let i = waiting.firstIndex(where: { $0.id == id }) else { return }
             guard count > 8000, r.heardAnything else {
+                if let d = waiting[i].draft { model?.putBack(d, into: waiting[i].route) }
                 forget(id)
                 if count > 16000 { model?.say(Text.noSound) }
                 return
@@ -158,7 +170,7 @@ final class PhoneDictation {
             pump()
             // A Mac that says nothing for half a minute (asleep, a link that died unseen) does not hold the field.
             try? await Task.sleep(for: .seconds(30))
-            if let i = waiting.firstIndex(where: { $0.id == id }), !waiting[i].away { waiting[i].away = true; waiting[i].save() }
+            if let i = waiting.firstIndex(where: { $0.id == id }), !waiting[i].away { setAway(i) }
         }
     }
 
@@ -170,13 +182,29 @@ final class PhoneDictation {
         UIApplication.shared.isIdleTimerDisabled = false
         var f = Frame(.soundDrop); f.upload = s.id; send(f)
         sentTo[s.id] = nil
-        Task { await r.stop(late: false); s.delete() }
+        Task { await r.stop(late: false); PhoneAudio.shared.held = now != nil; s.delete() }
     }
 
     /// Thrown away from its line over the field.
     func drop(_ s: Spoken) {
-        var f = Frame(.soundDrop); f.upload = s.id; send(f)
+        if mine(s) { var f = Frame(.soundDrop); f.upload = s.id; send(f) }
+        if let d = s.draft { model?.putBack(d, into: s.route) }
         forget(s.id)
+    }
+
+    func mine(_ s: Spoken) -> Bool { s.mac == nil || s.mac == model?.macPin }
+
+    private func setAway(_ i: Int) {
+        waiting[i].away = true
+        if waiting[i].send, waiting[i].draft == nil { waiting[i].draft = model?.takeField(waiting[i].route) }
+        waiting[i].save()
+    }
+
+    /// No microphone any more, or no room for its sound: what was said so far is a dictation.
+    private func lost(_ id: UUID) {
+        guard now?.id == id else { return }
+        end(send: false)
+        model?.say(Text.stopped)
     }
 
     /// A moment of the dictation being said, by its sound. A photo is there seconds after it was chosen: it belongs to the choice.
@@ -185,8 +213,10 @@ final class PhoneDictation {
     /// A file came into the message: the model is told where in the words.
     func added(_ name: String, at m: Moment) {
         let file = AddedFile(at: m.at, name: name)
-        if now?.id == m.id { now?.added = (now?.added ?? []) + [file]; now?.save() }
-        else if let i = waiting.firstIndex(where: { $0.id == m.id }), saidEnd[m.id] == nil { waiting[i].added = (waiting[i].added ?? []) + [file]; waiting[i].save() }
+        // Read first, then written: `now?.added = (now?.added …)` reads it while it is being changed, which ended the app at the
+        // first photo put on while speaking.
+        if var s = now, s.id == m.id { s.added = (s.added ?? []) + [file]; now = s; s.save() }
+        else if let i = waiting.firstIndex(where: { $0.id == m.id }), saidEnd[m.id] == nil { var s = waiting[i]; s.added = (s.added ?? []) + [file]; waiting[i] = s; s.save() }
     }
 
     /// The person went to another chat: the one being said goes with them.
@@ -198,7 +228,7 @@ final class PhoneDictation {
     /// New Chat became a chat.
     func created(_ id: UUID) {
         if now?.route == .new { now?.route = .chat(id); now?.save() }
-        for i in waiting.indices where waiting[i].route == .new { waiting[i].route = .chat(id); waiting[i].save() }
+        for i in waiting.indices where waiting[i].route == .new && mine(waiting[i]) { waiting[i].route = .chat(id); waiting[i].save() }
     }
 
     private func forget(_ id: UUID) {
@@ -218,7 +248,7 @@ final class PhoneDictation {
         live = on
         saidEnd = [:]
         // The wave would stand over the field for as long as the Mac is away.
-        if !on { for i in waiting.indices where !waiting[i].away { waiting[i].away = true; waiting[i].save() } }
+        if !on { for i in waiting.indices where !waiting[i].away { setAway(i) } }
         pump()
     }
 
@@ -238,7 +268,7 @@ final class PhoneDictation {
             guard let id = f.upload, let s = waiting.first(where: { $0.id == id }) else { return true }
             let text = f.text ?? ""
             forget(id)
-            if f.on == false { model?.say(Text.notHeard) } else { model?.dictated(text, s) }
+            if f.on == false { if let d = s.draft { model?.putBack(d, into: s.route) }; model?.say(Text.notHeard) } else { if text.isEmpty { model?.say(Text.noSound) }; model?.dictated(text, s) }
         default: return false
         }
         return true
@@ -247,14 +277,19 @@ final class PhoneDictation {
     /// The sound to the Mac, two seconds of it at a time at most, the next piece when the Mac has the one before: a message or a
     /// picture on the same link is not held up behind minutes of sound after a reconnect.
     private func pump() {
-        guard pumping == nil, live, there, now != nil || !waiting.isEmpty else { return }
+        guard pumping == nil, live, there, next != nil else { return }
         pumping = Task { [weak self] in
-            while let self, self.live, self.there, let s = self.waiting.first ?? self.now {
+            while let self, self.live, self.there, let s = self.next {
                 let at = self.sentTo[s.id] ?? 0
                 let have = s.count ?? self.recorder?.written ?? 0, n = min(have - at, 32000)
                 // A quarter of a second of speech is worth a frame; the last piece goes whatever its size.
                 if n >= 4000 || n > 0 && s.count != nil {
-                    guard let d = Recorder.read(s.sound, from: at, count: n) else { break }
+                    guard let d = Recorder.read(s.sound, from: at, count: n) else {
+                        // It stays in its line with Delete; the others do not wait for it.
+                        Diag.log("dictation.unreadable", ["at": at])
+                        self.unreadable.insert(s.id)
+                        continue
+                    }
                     var f = Frame(.sound)
                     f.upload = s.id; f.index = at; f.bytes = d
                     self.send(f)
@@ -272,6 +307,12 @@ final class PhoneDictation {
             self?.pumping = nil
         }
     }
+    /// The one to go now, this Mac's.
+    private var next: Spoken? {
+        func goes(_ s: Spoken) -> Bool { mine(s) && !unreadable.contains(s.id) }
+        return waiting.first(where: goes) ?? now.flatMap { goes($0) ? $0 : nil }
+    }
+    @ObservationIgnored private var unreadable: Set<UUID> = []
     /// The Mac has what was sent, or five seconds passed, or the link went.
     private func received() async {
         var there = false
@@ -291,7 +332,11 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
     private var engine: AVAudioEngine?, file: FileHandle?, rest: [Int16] = [], change: (any NSObjectProtocol)?
     private var feed: DispatchSourceTimer?
 
-    init(_ url: URL, onLevels: @escaping @MainActor @Sendable ([Float]) -> Void) { self.url = url; self.onLevels = onLevels }
+    private let onLost: @MainActor @Sendable () -> Void
+
+    init(_ url: URL, onLost: @escaping @MainActor @Sendable () -> Void, onLevels: @escaping @MainActor @Sendable ([Float]) -> Void) {
+        self.url = url; self.onLost = onLost; self.onLevels = onLevels
+    }
 
     static func allowed() async -> Bool {
         #if DEBUG
@@ -337,16 +382,43 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
             try listen()
         } catch {
             Diag.log("dictation.microphone", ["why": error.localizedDescription])
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)   // music that stopped for it goes on
             close()
             return false
         }
         // Headphones put on or taken off: the engine has stopped, and goes on with the new microphone.
-        change = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { [weak self] _ in
+        change = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: nil) { [weak self] n in
+            // Of the engine in use: one let go says so too, and started the next one over again.
+            let whose = (n.object as? AVAudioEngine).map(ObjectIdentifier.init)
             guard let self else { return }
-            self.queue.async { if self.file != nil { try? self.listen() } }
+            self.queue.async { if whose == nil || whose == self.engine.map(ObjectIdentifier.init) { self.listenAgain() } }
         }
         return true
     }
+
+    /// The new microphone may not be ready yet, or another sound has the session: five tries in two seconds. Given up without a
+    /// word, the wave stood still and all that was said after it was lost.
+    private func listenAgain(_ left: Int = 5) {
+        guard file != nil else { return }
+        do {
+            if left < 5 {
+                try AVAudioSession.sharedInstance().setCategory(.record, mode: .default)
+                try AVAudioSession.sharedInstance().setActive(true)
+            }
+            try listen()
+        } catch {
+            if left > 1 { queue.asyncAfter(deadline: .now() + 0.4) { self.listenAgain(left - 1) }; return }
+            Diag.log("dictation.microphone", ["why": error.localizedDescription])
+            giveUp()
+        }
+    }
+    private func giveUp() {
+        guard !gone else { return }
+        gone = true
+        let tell = onLost
+        DispatchQueue.main.async { MainActor.assumeIsolated { tell() } }
+    }
+    private var gone = false
 
     private func listen() throws {
         engine?.inputNode.removeTap(onBus: 0)
@@ -377,7 +449,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
 
     private func take(_ new: [Int16]) {
         guard let file, !new.isEmpty else { return }
-        do { try file.write(contentsOf: new.withUnsafeBytes { Data($0) }) } catch { return }   // a full disk: what is there stays
+        do { try file.write(contentsOf: new.withUnsafeBytes { Data($0) }) } catch { giveUp(); return }   // a full disk: what is there stays
         lock.withLock { samples += new.count; if !loud { loud = new.contains { abs(Int($0)) > 60 } } }
         rest += new
         var levels: [Float] = []

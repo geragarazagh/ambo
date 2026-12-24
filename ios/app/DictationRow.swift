@@ -38,6 +38,29 @@ struct DictationRow: View {
     }
 }
 
+/// Over the chat list a recording goes on: seen there, thrown away or ended there. Ended, its words go to the chat it was last in.
+struct RecordingBar: View {
+    let voice: PhoneDictation
+    @ScaledMetric private var glyph: CGFloat = 30
+
+    var body: some View {
+        HStack(spacing: 6) {
+            DictationRow(voice: voice) { Haptic.tap(); voice.cancel() }
+            Button { Haptic.tap(); voice.end(send: false) } label: { StopMark().frame(width: glyph, height: glyph) }
+                .buttonStyle(.plain)
+                .accessibilityLabel("Stop Dictation")
+                .modifier(SmallTap())
+                .accessibilityIdentifier("listStopDictation")
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 7)
+        .padding(.vertical, 5)
+        .glassEffect(.regular, in: Capsule())
+        .padding(.horizontal, 12)
+        .padding(.bottom, 6)
+    }
+}
+
 private struct Wave: UIViewRepresentable {
     let since: Date?, stopped: Date?
     let levels: [Float]

@@ -112,6 +112,9 @@ final class AmboModel {
         static let lostFile = "A file is gone. Attach it again."
         static let pastedText = "Pasted Text"
         static let pasteLost = "The text could not be saved on this device."
+        static let modelGone = "That model is not on the Mac any more. Choose another."
+        static let setAside = "Unsent messages from before could not be read."
+        static let shareGone = "A shared file is gone. Share it again."
         static let rename = "Rename"
         // nosemgrep (interface text, not a secret)
         static let pin = "Pin"
@@ -186,6 +189,8 @@ final class AmboModel {
         fileprivate init(_ r: Route, _ m: PhoneDictation.Moment?) { route = r; moment = m }
     }
     @ObservationIgnored private var loads: [Loading] = []
+    /// A dictation sent while a photo was still loading: the message goes once it is here.
+    @ObservationIgnored private var sendLoaded: [Route: Spoken] = [:]
     func beginLoading(_ route: Route) -> Loading {
         let l = Loading(route, dictation.moment)
         loads.append(l)
@@ -195,6 +200,7 @@ final class AmboModel {
     func endLoading(_ l: Loading) {
         loads.removeAll { $0 === l }
         loadingFiles[l.route, default: 1] -= 1
+        if (loadingFiles[l.route] ?? 0) <= 0, let s = sendLoaded.removeValue(forKey: l.route) { send(l.route, model: s.model, effort: s.effort, folder: s.folder) }
     }
     /// Both providers' limits as the Mac's usage detail has them; sent at once when asked and on every change after.
     private(set) var usage: [RemoteLimits] = []
@@ -308,6 +314,7 @@ final class AmboModel {
             for (r, d) in kept.drafts where drafts[r]?.isEmpty ?? true { drafts[r] = d }
             outgoing = kept.outgoing + outgoing
         }
+        if Outbox.setAside { Outbox.setAside = false; show(Text.setAside) }
         takePairingFile()
         takeShared()
         if phase == .idle { retryDelay = 1; session.connect() }
@@ -321,7 +328,8 @@ final class AmboModel {
         Outbox.save(drafts: drafts, outgoing: outgoing)
         // iOS suspends the socket anyway; closed cleanly now, it is opened fresh on return. A message still going out is given
         // the half minute iOS allows first; what does not make it goes on the next connection.
-        guard next != nil, phase == .live else { session.disconnect(); return }
+        // So is a Stop or a Delete the Mac has not been seen to receive.
+        guard next != nil || !actions.isEmpty, phase == .live else { session.disconnect(); return }
         var task = UIBackgroundTaskIdentifier.invalid
         let end = { @MainActor [weak self] in
             guard task != .invalid else { return }
@@ -331,7 +339,7 @@ final class AmboModel {
         }
         task = UIApplication.shared.beginBackgroundTask { MainActor.assumeIsolated { end() } }
         Task { [weak self] in
-            while let self, !self.active, self.phase == .live, self.next != nil { try? await Task.sleep(for: .milliseconds(300)) }
+            while let self, !self.active, self.phase == .live, self.next != nil || !self.actions.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
             end()
         }
     }
@@ -473,6 +481,9 @@ final class AmboModel {
                 open(c.id, why: "reconnect")
                 // Opening it reads it: the user's own mark stands.
                 if heldUnread == c.id { mark(c.id, unread: true) }
+            } else {
+                // Left for New Chat, it was not opened on this link: tapped again it stood as it was, with no live words.
+                current = nil
             }
             repeatActions()
             // One that waits for a message no longer on its way would wait for ever.
@@ -615,6 +626,7 @@ final class AmboModel {
             dictation.created(id)
             for l in loads where l.route == .new { l.route = .chat(id) }
             if let n = loadingFiles.removeValue(forKey: .new) { loadingFiles[.chat(id), default: 0] += n }
+            if let s = sendLoaded.removeValue(forKey: .new) { sendLoaded[.chat(id)] = s }
             newAsked = nil
             current = OpenChat(id: id, title: "", model: "", effort: "")
             selection = .chat(id)
@@ -736,11 +748,12 @@ final class AmboModel {
 
     /// What was changed on the Mac from here and it has not been seen to receive: a link that had died unnoticed (up to half a
     /// minute) took a Stop or a Delete with it, and the chat came back. Sent again on the next connection, each safe to hear twice.
-    private struct Action { let id = UUID(); let frame: Frame; let made = Date() }
+    private struct Action { let id = UUID(); let frame: Frame; let made: Date }
     @ObservationIgnored private var actions: [Action] = []
 
-    private func act(_ f: Frame) {
-        let a = Action(frame: f)
+    /// `made`: when the person did it. Sent again it keeps its age, or a Delete repeated at each new link never grew old.
+    private func act(_ f: Frame, made: Date = Date()) {
+        let a = Action(frame: f, made: made)
         actions.append(a)
         session.send(f)
         session.confirm { [weak self] in self?.actions.removeAll { $0.id == a.id } }
@@ -757,7 +770,7 @@ final class AmboModel {
                 show(Text.changeLost)
                 continue
             }
-            act(a.frame)
+            act(a.frame, made: a.made)
         }
     }
 
@@ -952,10 +965,14 @@ final class AmboModel {
     /// Sends the route's draft: it leaves the field at once and stands over it until the Mac says it has it (Outbox.swift).
     func send(_ route: Route, model: String = "", effort: String = "", folder: String? = nil) {
         guard let d = drafts[route], !d.isEmpty, (loadingFiles[route] ?? 0) == 0 else { return }
+        drafts[route] = nil
+        post(d, route, model: model, effort: effort, folder: folder)
+    }
+
+    private func post(_ d: Draft, _ route: Route, model: String, effort: String, folder: String?) {
         let o = Outgoing(id: UUID(), route: route, draft: d, model: model, effort: effort, folder: folder, mac: macPin, follows: route == .new ? newAsked : nil)
         outgoing.append(o)
         if route == .new, newAsked == nil { newAsked = o.id }
-        drafts[route] = nil
         sends += 1
         // Written to, a chat in Recently Deleted is back: the Mac does it as the message comes, shown here at once.
         if case .chat(let id) = route { restoreShown(id) }
@@ -1028,7 +1045,9 @@ final class AmboModel {
             f.chat = id
         case .new:
             f = Frame(.new)
-            f.model = model(o.model) != nil ? o.model : defaultModel
+            // Another model than the one chosen is not taken without a word.
+            if !o.model.isEmpty, !models.isEmpty, model(o.model) == nil { _ = refused(o.id, Text.modelGone); return }
+            f.model = o.model.isEmpty ? defaultModel : o.model
             f.effort = o.model.isEmpty ? defaultEffort : o.effort   // none from the Share sheet
             f.folder = o.folder
         }
@@ -1079,7 +1098,7 @@ final class AmboModel {
     }
 
     /// Words into a field again, before anything typed since.
-    private func putBack(_ d: Draft, into route: Route) {
+    func putBack(_ d: Draft, into route: Route) {
         guard var now = drafts[route], !now.isEmpty else { drafts[route] = d; return }
         // In front of what is there now: its last words go before the first quote typed since, or before the text.
         func join(_ b: String) -> String { [d.text, b].filter { !$0.isEmpty }.joined(separator: "\n\n") }
@@ -1089,17 +1108,27 @@ final class AmboModel {
         drafts[route] = now
     }
 
+    /// What is in the field, taken out of it.
+    func takeField(_ route: Route) -> Draft? { drafts.removeValue(forKey: route) }
+
     /// A dictation's words: after all that is in the field of the chat it was ended in, and with Send pressed, sent.
     func dictated(_ text: String, _ s: Spoken) {
         var route = s.route
         // Its chat went meanwhile: the words are not left where nobody comes.
         if case .chat(let id) = route, phase == .live, id != current?.id, chat(id) == nil { route = .new }
-        if !text.isEmpty {
-            var d = drafts[route] ?? Draft()
-            d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text
-            drafts[route] = d
+        let send = s.send && route == s.route   // not to New Chat's agent
+        func said(_ d: Draft) -> Draft {
+            var d = d
+            if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
+            return d
         }
-        if s.send { send(route, model: s.model, effort: s.effort, folder: s.folder) }
+        if let d = s.draft {
+            if send, !said(d).isEmpty { post(said(d), route, model: s.model, effort: s.effort, folder: s.folder) } else { putBack(said(d), into: route) }
+            return
+        }
+        if !text.isEmpty { drafts[route] = said(drafts[route] ?? Draft()) }
+        if send, (loadingFiles[route] ?? 0) > 0 { sendLoaded[route] = s; return }
+        if send { self.send(route, model: s.model, effort: s.effort, folder: s.folder) }
     }
 
     func takeBack(_ o: Outgoing) {
@@ -1109,7 +1138,9 @@ final class AmboModel {
 
     /// What the user types. A long text is a file before it comes here (ComposerField.swift, attachText).
     func setText(_ new: String, in route: Route) {
-        drafts[route, default: Draft()].text = filed(new, over: drafts[route]?.text ?? "", in: route)
+        if new != drafts[route]?.text ?? "" { sendLoaded[route] = nil }   // a key in the field takes the Send back
+        let kept = filed(new, over: drafts[route]?.text ?? "", in: route)
+        drafts[route, default: Draft()].text = kept
     }
 
     /// A text too long for the field, as a file beside the others: «Pasted Text <date>.txt», as on the Mac.
@@ -1120,8 +1151,8 @@ final class AmboModel {
                 let url = Self.outboxSlot().appendingPathComponent(Self.pastedName())
                 return (try? d.write(to: url, options: .atomic)) != nil ? url : nil
             }.value
-            endLoading(load)
             if let url { attach([url], load) } else { say(Text.pasteLost) }
+            endLoading(load)
         }
     }
 
@@ -1175,7 +1206,9 @@ final class AmboModel {
     func attach(_ urls: [URL], to route: Route, at moment: PhoneDictation.Moment? = nil) {
         for u in urls {
             // The same file again (a second press of Paste, a photo chosen twice) adds nothing, as on the Mac.
-            if drafts[route]?.attachments.contains(where: { SameFile.are($0.url, u) }) == true {
+            // Two files of other names with the same bytes («en.json», «ru.json») are two; only a pasted text has a new name each time.
+            let named = u.lastPathComponent, pasted = Text.pastedText + " "
+            if drafts[route]?.attachments.contains(where: { ($0.name == named || $0.name.hasPrefix(pasted) && named.hasPrefix(pasted)) && SameFile.are($0.url, u) }) == true {
                 try? FileManager.default.removeItem(at: u.deletingLastPathComponent())
                 continue
             }
@@ -1204,7 +1237,9 @@ final class AmboModel {
                 if (try? FileManager.default.copyItem(at: f, to: slot)) != nil { files.append(Attachment(url: slot)) }
             }
             // Not all of them (a full disk): the share waits whole for the next time.
-            guard files.count == item.files.filter({ FileManager.default.fileExists(atPath: $0.path) }).count else {
+            let there = item.files.filter { FileManager.default.fileExists(atPath: $0.path) }.count
+            if there < item.files.count { show(Text.shareGone) }
+            guard files.count == there else {
                 for a in files { try? FileManager.default.removeItem(at: a.url.deletingLastPathComponent()) }
                 show(Text.shareWaits)
                 continue

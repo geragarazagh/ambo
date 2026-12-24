@@ -123,12 +123,15 @@ struct ChatList: View {
         .toolbar(beside ? .hidden : .visible, for: .bottomBar)
         .safeAreaInset(edge: .bottom) {
             // The notices the composer shows, here too: on the list a refusal or «Not connected» was said to nobody.
+            VStack(spacing: 6) {
+            if model.selection == nil, model.dictation.recording { RecordingBar(voice: model.dictation) }
             if model.selection == nil, let n = model.notice {
                 SwiftUI.Text(n).font(.footnote).multilineTextAlignment(.center)
                     .padding(.horizontal, 16).padding(.vertical, 9)
                     .glassEffect(.regular, in: Capsule())
                     .padding(.bottom, 6)
                     .accessibilityIdentifier("listNotice")
+            }
             }
         }
         .alert(Text.renameChat, isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {

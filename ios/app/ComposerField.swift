@@ -44,6 +44,7 @@ struct ComposerField: UIViewRepresentable {
         v.pasteDelegate = context.coordinator
         v.font = .preferredFont(forTextStyle: .body)
         v.adjustsFontForContentSizeCategory = true
+        v.textColor = .label
         v.backgroundColor = .clear
         v.textContainerInset = UIEdgeInsets(top: 7, left: 0, bottom: 7, right: 0)
         v.textContainer.lineFragmentPadding = 0
@@ -158,7 +159,7 @@ final class PasteTextView: UITextView {
         let named = UTType(filenameExtension: ((first.suggestedName ?? "") as NSString).pathExtension, conformingTo: .text).map { !$0.isDynamic } == true
         let words = types.firstIndex { $0.conforms(to: .text) }, picture = types.firstIndex { $0.conforms(to: .image) }
         // As on the Mac: styled text and cells come with a picture of themselves, and the text is meant.
-        let styled = types.contains { $0.conforms(to: .rtf) || $0.conforms(to: .html) || $0 == .tabSeparatedText }
+        let styled = types.contains { $0.conforms(to: .rtf) || $0 == .tabSeparatedText }
         let meant = words.map { w in picture.map { styled || w < $0 } ?? true } ?? false
         let isText = pb.hasStrings && !named && meant
             || pb.hasURLs && picture == nil && !types.contains { $0.conforms(to: .fileURL) }

@@ -133,6 +133,9 @@ struct MacFileLinks: ViewModifier {
                 guard coming.insert(path).inserted else { return }
                 Task {
                     defer { coming.remove(path) }
+                    // A large file takes a while, and the link looked dead.
+                    let slow = Task { try? await Task.sleep(for: .milliseconds(600)); if !Task.isCancelled { model.say("Opening “\(file.name)”…") } }
+                    defer { slow.cancel() }
                     do { opened = try await model.file(file, chat: chat, preview: false) } catch { model.say(error.localizedDescription) }
                 }
             } })

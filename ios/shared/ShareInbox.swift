@@ -69,14 +69,26 @@ enum ShareInbox {
     private static func file(_ req: UUID) -> URL { folder.appendingPathComponent(req.uuidString + ".json") }
 
     /// What waits, each with its record, which the app deletes once the share stands in its own saved list.
-    static func waiting() -> [(record: URL, item: SharedItem)] {
+    static func waiting() -> [(record: URL, item: SharedItem)] {   // the oldest first
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil) else { return [] }
-        return names.filter { $0.pathExtension == "json" }.compactMap { u in
-            guard let d = try? Data(contentsOf: u) else { return nil }
-            guard let item = try? JSONDecoder().decode(SharedItem.self, from: d) else { try? fm.removeItem(at: u); return nil }
-            return (u, item)
+        guard let names = try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]) else { return [] }
+        var out: [(at: Date, record: URL, item: SharedItem)] = []
+        for u in names where u.pathExtension == "json" {
+            guard let d = try? Data(contentsOf: u) else { continue }
+            guard var item = try? JSONDecoder().decode(SharedItem.self, from: d) else {
+                // Set aside for the week sweep() gives: the only copy of what was shared.
+                try? fm.moveItem(at: u, to: u.appendingPathExtension("unread"))
+                continue
+            }
+            // By their place in the folder: whole paths name nothing once the system has moved the container (a restore).
+            item.files = item.files.map { f in
+                folder.appendingPathComponent(f.deletingLastPathComponent().lastPathComponent).appendingPathComponent(f.lastPathComponent)
+            }
+            let at = (try? u.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            out.append((at ?? .distantPast, u, item))
         }
+        // As they were shared.
+        return out.sorted { $0.at < $1.at }.map { ($0.record, $0.item) }
     }
 
     /// The app has it: the record, then its files.
@@ -85,14 +97,14 @@ enum ShareInbox {
         if let slot = w.item.files.first?.deletingLastPathComponent() { try? FileManager.default.removeItem(at: slot) }
     }
 
-    /// Folders no record names, a day after the last change in them: the sheet was swiped away before Send, and iOS tells nobody.
+    /// Folders no record names, a week after the last change in them: the sheet was swiped away before Send, and iOS tells nobody.
     static func sweep() {
         let fm = FileManager.default
         let named = Set(waiting().flatMap { $0.item.files.map { $0.deletingLastPathComponent().lastPathComponent } })
         for u in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
         where u.pathExtension != "json" && !named.contains(u.lastPathComponent) {
             guard let at = try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
-                  at < Date().addingTimeInterval(-86_400) else { continue }
+                  at < Date().addingTimeInterval(-7 * 86_400) else { continue }
             try? fm.removeItem(at: u)
         }
     }

@@ -16,7 +16,7 @@ struct OpenedText: Identifiable, @unchecked Sendable {   // the storage is made 
     /// nil: not a file for this view.
     static func read(_ url: URL) -> OpenedText? {
         guard let type = UTType(filenameExtension: url.pathExtension), type.conforms(to: .text),
-              ![UTType.html, .rtf, .commaSeparatedText, .tabSeparatedText].contains(where: type.conforms),
+              ![UTType.html, .rtf, .commaSeparatedText, .tabSeparatedText, .image, .vCard, .calendarEvent].contains(where: type.conforms),
               let d = try? Data(contentsOf: url, options: .mappedIfSafe), let s = String(data: d, encoding: .utf8) else { return nil }
         let code = type.conforms(to: .sourceCode) || type.conforms(to: .json) || type.conforms(to: .xml) || type.conforms(to: .log)
         let size = UIFont.preferredFont(forTextStyle: .body).pointSize

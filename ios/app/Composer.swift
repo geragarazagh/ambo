@@ -84,7 +84,7 @@ struct Composer: View {
                            action: model.canTakeBack(o) ? Text.takeBack : nil) { model.takeBack(o) }
             }
             ForEach(model.dictation.away(route)) { s in
-                PendingRow(symbol: "waveform", text: Text.dictation + " " + Self.length(s.count ?? 0), note: live ? "Recognizing…" : "Waits for the Mac",
+                PendingRow(symbol: "waveform", text: Text.dictation + " " + Self.length(s.count ?? 0), note: !model.dictation.mine(s) ? "For Another Mac" : live ? "Recognizing…" : "Waits for the Mac",
                            action: Text.delete) { model.dictation.drop(s) }
             }
             let rows = slashRows(draft)
@@ -286,7 +286,7 @@ struct Composer: View {
 }
 
 /// «Stop» in the microphone's place, as the Mac draws it.
-private struct StopMark: View {
+struct StopMark: View {
     var body: some View {
         GeometryReader { g in
             Circle().fill(.red)

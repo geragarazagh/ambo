@@ -39,7 +39,10 @@ enum DropIntake {
                 if await JPEGCopy.write(u, to: url) { return url }
             }
         }
-        // Text alone (a selection dragged from Safari or Notes) is text, not a file; a URL of a web page too.
+        // Text alone (a selection dragged from Safari or Notes) is text, not a file; a URL of a web page too. Such a selection offers
+        // a web archive or an RTFD beside its words, and came as that file.
+        let named = UTType(filenameExtension: ((p.suggestedName ?? "") as NSString).pathExtension).map { !$0.isDynamic } ?? false
+        if !named, types.contains(where: { $0.conforms(to: .text) }), !types.contains(where: { $0.conforms(to: .fileURL) }) { return nil }
         let fileTypes = types.filter { t in
             // A name with a text file's extension is a file's (Files): source, JSON and CSV landed in the field as words, or were
             // refused. «Notes 10.15» and «example.com» only hold a dot.
@@ -108,8 +111,8 @@ extension AmboModel {
         Task { @MainActor in
             let r = await DropIntake.load(providers)
             let route = load.route
-            endLoading(load)
-            attach(r.files, to: route)
+            defer { endLoading(load) }
+            attach(r.files, load)
             if r.files.count + r.text.count < providers.count { say("Some items could not be read.") }
             for t in r.text {
                 let d = Data(t.utf8)

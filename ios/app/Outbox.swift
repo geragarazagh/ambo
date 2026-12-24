@@ -40,20 +40,26 @@ enum Outbox {
     }
 
     static func load() -> (drafts: [Route: Draft], outgoing: [Outgoing]) {
-        guard FileManager.default.fileExists(atPath: file.path) else { sweep([]); return ([:], []) }
+        guard FileManager.default.fileExists(atPath: file.path) else { sweep(spoken); return ([:], []) }
         // Behind the lock, perhaps (started before the first unlock): nothing is written over it until it is read (again()).
         guard let d = try? Data(contentsOf: file) else { unread = true; return ([:], []) }
         unread = false
         guard let k = try? JSONDecoder().decode(Kept.self, from: d) else {
             // Set aside with its files, not deleted: these are the only copies of what was written.
+            setAside = true
             try? FileManager.default.moveItem(at: file, to: folder.appendingPathComponent("unread-\(Int(Date().timeIntervalSince1970)).json"))
             return ([:], [])
         }
         var drafts: [Route: Draft] = [:]
         for e in k.drafts { drafts[e.route] = e.draft }
-        sweep(k.drafts.flatMap(\.draft.attachments) + k.outgoing.flatMap(\.draft.attachments))
+        sweep(k.drafts.flatMap(\.draft.attachments) + k.outgoing.flatMap(\.draft.attachments) + spoken)
         return (drafts, k.outgoing)
     }
+
+    /// The files of messages that wait for their dictation.
+    private static var spoken: [Attachment] { Spoken.all().flatMap { $0.draft?.attachments ?? [] } }
+    /// A list was set aside in this run; the Model says so once.
+    nonisolated(unsafe) static var setAside = false
 
     /// The list was there at launch and could not be read: `save` would have deleted or replaced it.
     nonisolated(unsafe) private static var unread = false

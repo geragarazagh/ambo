@@ -65,6 +65,13 @@ final class MacSession {
         phase = .connecting
         attempt += 1
         link.connect(p, preferred: Vault.lastHost)
+        // A Mac that took the connection and never says `welcome` (its app hung) kept «Connecting…» for ever: begun anew.
+        let mine = attempt
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            guard let self, self.attempt == mine, self.phase == .connecting else { return }
+            self.disconnect()
+        }
     }
 
     func disconnect() {

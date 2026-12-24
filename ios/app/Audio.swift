@@ -16,6 +16,8 @@ final class PhoneAudio {
     /// The sound in the player (file and version); nil when none.
     private(set) var key: String?
     private(set) var playing = false
+    /// A dictation has the microphone: a sound started now would take the session from it, and what is said after was lost.
+    var held = false
     private(set) var positions: [String: Double] = [:]
     private(set) var durations: [String: Double] = [:]
     var rate: Float {
@@ -71,6 +73,7 @@ final class PhoneAudio {
     }
 
     func play(_ key: String, url: URL) {
+        guard !held else { asked = nil; return }
         if key != self.key {
             let start = positions[key] ?? 0
             stop()
@@ -159,6 +162,7 @@ struct AudioRow: View {
                 }
             }
             .buttonStyle(.plain)
+            .disabled(audio.held && !on)
             .accessibilityLabel(on ? "Pause" : "Play")
             .accessibilityIdentifier("audio-play-\(file.name)")
             if let length {
