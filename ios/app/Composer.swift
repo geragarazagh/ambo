@@ -139,7 +139,7 @@ struct Composer: View {
                         } else {
                         ComposerField(text: Binding(
                             get: { model.drafts[route]?.text ?? "" },
-                            set: { model.setText($0, in: route) }
+                            set: { model.typed($0, in: route) }
                         ), placeholder: Text.placeholder,
                                       lines: max(1, min(8, Int((most - (above ? min(aboveHeight, Self.leastAbove) + 8 : 0) - 24) / line))),
                                       identifier: "composer", focus: focus,
@@ -182,7 +182,12 @@ struct Composer: View {
             guard case .success(let urls) = result else { return }
             let load = model.beginLoading(route)
             Task {
-                let copied = await Task.detached(priority: .userInitiated) { urls.compactMap(Self.copyIn) }.value
+                var copied = await Task.detached(priority: .userInitiated) { urls.compactMap(Self.copyIn) }.value
+                // A HEIC or a TIFF as a JPEG, as a photo or a drop comes: the models read neither.
+                for (i, u) in copied.enumerated() where ["heic", "heif", "tif", "tiff"].contains(u.pathExtension.lowercased()) {
+                    let jpg = u.deletingPathExtension().appendingPathExtension("jpg")
+                    if await JPEGCopy.write(u, to: jpg) { try? FileManager.default.removeItem(at: u); copied[i] = jpg }
+                }
                 model.attach(copied, load)
                 model.endLoading(load)
                 if copied.count < urls.count { model.say(Text.unreadable) }

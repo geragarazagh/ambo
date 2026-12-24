@@ -71,6 +71,7 @@ enum Outbox {
         let k = load()
         if unread {
             unread = false
+            setAside = true
             try? FileManager.default.moveItem(at: file, to: folder.appendingPathComponent("unread-\(Int(Date().timeIntervalSince1970)).json"))
         }
         return k

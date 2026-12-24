@@ -114,7 +114,7 @@ final class AmboModel {
         static let pasteLost = "The text could not be saved on this device."
         static let modelGone = "That model is not on the Mac any more. Choose another."
         static let setAside = "Unsent messages from before could not be read."
-        static let shareGone = "A shared file is gone. Share it again."
+        static let shareGone = "A shared file is gone."
         static let rename = "Rename"
         // nosemgrep (interface text, not a secret)
         static let pin = "Pin"
@@ -314,7 +314,7 @@ final class AmboModel {
             for (r, d) in kept.drafts where drafts[r]?.isEmpty ?? true { drafts[r] = d }
             outgoing = kept.outgoing + outgoing
         }
-        if Outbox.setAside { Outbox.setAside = false; show(Text.setAside) }
+        if Outbox.setAside { Outbox.setAside = false; show(Text.setAside) }   // after again()
         takePairingFile()
         takeShared()
         if phase == .idle { retryDelay = 1; session.connect() }
@@ -344,6 +344,7 @@ final class AmboModel {
         }
     }
 
+    func keepNow() { Outbox.save(drafts: drafts, outgoing: outgoing) }
     @ObservationIgnored private var keeping: Task<Void, Never>?
     /// The drafts and outgoing messages to disk, half a second after the last change.
     private func keep() {
@@ -1099,6 +1100,7 @@ final class AmboModel {
 
     /// Words into a field again, before anything typed since.
     func putBack(_ d: Draft, into route: Route) {
+        guard !d.isEmpty else { return }
         guard var now = drafts[route], !now.isEmpty else { drafts[route] = d; return }
         // In front of what is there now: its last words go before the first quote typed since, or before the text.
         func join(_ b: String) -> String { [d.text, b].filter { !$0.isEmpty }.joined(separator: "\n\n") }
@@ -1136,9 +1138,14 @@ final class AmboModel {
         refused(o.id, nil)
     }
 
+    /// A key in the field takes back the Send that waits for a photo.
+    func typed(_ new: String, in route: Route) {
+        if new != drafts[route]?.text ?? "" { sendLoaded[route] = nil }
+        setText(new, in: route)
+    }
+
     /// What the user types. A long text is a file before it comes here (ComposerField.swift, attachText).
     func setText(_ new: String, in route: Route) {
-        if new != drafts[route]?.text ?? "" { sendLoaded[route] = nil }   // a key in the field takes the Send back
         let kept = filed(new, over: drafts[route]?.text ?? "", in: route)
         drafts[route, default: Draft()].text = kept
     }
@@ -1207,8 +1214,9 @@ final class AmboModel {
         for u in urls {
             // The same file again (a second press of Paste, a photo chosen twice) adds nothing, as on the Mac.
             // Two files of other names with the same bytes («en.json», «ru.json») are two; only a pasted text has a new name each time.
-            let named = u.lastPathComponent, pasted = Text.pastedText + " "
-            if drafts[route]?.attachments.contains(where: { ($0.name == named || $0.name.hasPrefix(pasted) && named.hasPrefix(pasted)) && SameFile.are($0.url, u) }) == true {
+            // So does a pasted picture (DropIntake.name).
+            let named = u.lastPathComponent, made = [Text.pastedText + " ", "Image "].contains(where: named.hasPrefix)
+            if drafts[route]?.attachments.contains(where: { ($0.name == named || made) && SameFile.are($0.url, u) }) == true {
                 try? FileManager.default.removeItem(at: u.deletingLastPathComponent())
                 continue
             }

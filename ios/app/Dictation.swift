@@ -136,7 +136,7 @@ final class PhoneDictation {
     }
 
     /// The end of speaking: the words into the field, or (`send`) sent as soon as they are here.
-    func end(send: Bool, model m: String = "", effort: String = "", folder: String? = nil) {
+    func end(send: Bool, model m: String = "", effort: String = "", folder: String? = nil, lost: Bool = false) {
         guard var s = now, let r = recorder else {
             // Send pressed while the last words are read.
             if send, let route = model?.selection, let s = reading(route), let i = waiting.firstIndex(where: { $0.id == s.id }) {
@@ -145,7 +145,7 @@ final class PhoneDictation {
             }
             return
         }
-        if let since, Date().timeIntervalSince(since) < 0.4 { return }   // the second tap of a double one
+        if !lost, let since, Date().timeIntervalSince(since) < 0.4 { return }   // the second tap of a double one
         stopped = Date()
         s.route = model?.selection ?? s.route
         s.send = send; s.model = m; s.effort = effort; s.folder = folder
@@ -196,14 +196,14 @@ final class PhoneDictation {
 
     private func setAway(_ i: Int) {
         waiting[i].away = true
-        if waiting[i].send, waiting[i].draft == nil { waiting[i].draft = model?.takeField(waiting[i].route) }
+        if waiting[i].send, waiting[i].draft == nil { waiting[i].draft = model?.takeField(waiting[i].route) ?? Draft() }
         waiting[i].save()
     }
 
     /// No microphone any more, or no room for its sound: what was said so far is a dictation.
     private func lost(_ id: UUID) {
         guard now?.id == id else { return }
-        end(send: false)
+        end(send: false, lost: true)
         model?.say(Text.stopped)
     }
 
@@ -267,7 +267,8 @@ final class PhoneDictation {
         case .heard:
             guard let id = f.upload, let s = waiting.first(where: { $0.id == id }) else { return true }
             let text = f.text ?? ""
-            forget(id)
+            // Off the disk only once its message is on it.
+            defer { model?.keepNow(); forget(id) }
             if f.on == false { if let d = s.draft { model?.putBack(d, into: s.route) }; model?.say(Text.notHeard) } else { if text.isEmpty { model?.say(Text.noSound) }; model?.dictated(text, s) }
         default: return false
         }

@@ -233,7 +233,10 @@ enum ShareLoader {
                 return .text(u.absoluteString)
             }
         }
-        if p.registeredTypeIdentifiers.count == 1, p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
+        // Selected words come as plain and styled text at once (Notes, Safari), and became a file; a text file gives no String here.
+        let types = p.registeredTypeIdentifiers.compactMap { UTType($0) }
+        if types.allSatisfy({ t in [UTType.text, .rtfd, .flatRTFD, .webArchive].contains { t.conforms(to: $0) } }),
+           p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
             if let t = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String { return .text(t) }
         }
         // A photo in a format the Mac's model may not read (HEIC) is made a JPEG.
@@ -253,7 +256,8 @@ enum ShareLoader {
                 return .file(u)
             }
         }
-        let type = p.registeredTypeIdentifiers.compactMap { UTType($0) }.first { $0.conforms(to: .data) } ?? .data
+        // Of a photo offered in several formats, one the models read.
+        let type = [UTType.jpeg, .png, .gif].first { p.hasItemConformingToTypeIdentifier($0.identifier) } ?? types.first { $0.conforms(to: .data) } ?? .data
         if let u = await copy(p, type: type, into: folder) { return .file(u) }
         if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
            let t = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String {
