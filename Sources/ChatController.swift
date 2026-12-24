@@ -23,6 +23,7 @@ private enum Text {
     /// Apple's words for a failed attempt (Messages, App Store); ChatGPT says «Try again», Claude «Retry».
     static let tryAgain = "Try Again"
     static let chooseFolder = "Choose Folder…"
+    // nosemgrep (interface text, not a secret)
     static let onCodex = "Continue in a New Chat on Codex"
     static let task = "1 task"
     static let tasks = "%d tasks"
