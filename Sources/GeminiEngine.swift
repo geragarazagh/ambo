@@ -107,8 +107,21 @@ import Foundation
             waiting.removeAll()
             finishIfIdle()
         }
+        if phase == .starting { letGo() }
         guard phase == .ready, let sessionId, !prompts.isEmpty else { return }
         notify("session/cancel", ["sessionId": sessionId])
+    }
+
+    /// Stopped while it was still starting: a CLI that hangs there took every later message and answered none, and no turn ran for a
+    /// second Stop to end. The next message starts another.
+    private func letGo() {
+        generation += 1
+        child?.terminate()
+        child = nil
+        phase = .stopped
+        currentWire = nil
+        replaying = false
+        pending.removeAll()
     }
 
     func update(model newModel: String, effort newEffort: String) {

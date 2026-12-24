@@ -82,12 +82,8 @@ struct PlanLimits: Sendable, Equatable, Codable {
     /// then the session's window comes from the plan, and the week is whichever is nearer its end.
     func pool(for modelName: String?) -> LimitPool? {
         guard let main = pools.first, let n = modelName?.lowercased() else { return pools.first }
-        func family(_ m: String) -> Bool {
-            let f = m.lowercased()
-            return n == f || (n.hasPrefix(f + " ") && n.dropFirst(f.count + 1).allSatisfy { $0.isNumber || $0 == "." })
-        }
         guard main.models.isEmpty else { return pools.first { $0.models.contains { $0.lowercased() == n } } ?? main }
-        guard var p = pools.dropFirst().first(where: { $0.models.contains(where: family) }) else { return main }
+        guard var p = pools.dropFirst().first(where: { $0.models.contains { ModelFamily.holds($0, n) } }) else { return main }
         p.fiveHour = p.fiveHour ?? main.fiveHour
         p.fiveHourOff = p.fiveHourOff || main.fiveHourOff
         if let all = main.week, all.used > (p.week?.used ?? -1) { p.week = all }

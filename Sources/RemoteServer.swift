@@ -150,13 +150,22 @@ struct RemoteDevice: Codable, Sendable {
 
     nonisolated static var fileURL: URL { RemoteIdentity.dir.appendingPathComponent("devices.json") }
 
+    private var again = false
     private func save() {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try? FileManager.default.createDirectory(at: RemoteIdentity.dir, withIntermediateDirectories: true)
         guard let d = try? enc.encode(all) else { return }
-        try? d.write(to: file, options: .atomic)
+        do { try d.write(to: file, options: .atomic) } catch {
+            // A full disk: a phone taken off the list was back on it at the next launch. Tried until it is written.
+            Diag.log("remote.error", ["what": "devices not saved", "why": error.localizedDescription])
+            if !again {
+                again = true
+                DispatchQueue.main.asyncAfter(deadline: .now() + 10) { [weak self] in MainActor.assumeIsolated { self?.again = false; self?.save() } }
+            }
+            return
+        }
         try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: file.path)
     }
 
@@ -220,7 +229,8 @@ struct RemoteDevice: Codable, Sendable {
         // A minute later: until then it is told that it is not paired any more, or it looked for this Mac for ever.
         if all.isEmpty, !TestBuild.on {
             DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
-                MainActor.assumeIsolated { if RemoteDevices.shared.all.isEmpty { RemoteServer.shared.stop() } }
+                // Nor while a code made meanwhile may still be scanned.
+                MainActor.assumeIsolated { if self.all.isEmpty, !self.secrets.values.contains(where: { $0 > Date() }) { RemoteServer.shared.stop() } }
             }
         }
         return gone.map(\.name)

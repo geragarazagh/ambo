@@ -136,6 +136,12 @@ final class Harness: @unchecked Sendable {
         let fable = PlanLimits.parse(Data(#"{"type":"result","is_error":false,"result":"Current session: 40% used\nCurrent week (all models): 21% used\nCurrent week (Fable): 100% used"}"#.utf8))
         check(fable?.pool(for: "Fable 5.2")?.week?.used == 100 && fable?.pool(for: "Fable 5.2")?.fiveHour?.used == 40, "Claude: a model of the family has its week and the plan's session")
         check(fable?.pool(for: "Opus 5.6")?.week?.used == 21, "Claude: another model has the plan's")
+        func far(_ p: LimitPool) -> RemoteLimitPool {
+            func w(_ w: LimitWindow?) -> RemoteLimitWindow? { w.map { RemoteLimitWindow(used: $0.used, resets: $0.resets, length: 0) } }
+            return RemoteLimitPool(name: p.name, models: p.models, fiveHour: w(p.fiveHour), week: w(p.week), fiveHourOff: p.fiveHourOff)
+        }
+        let phone = RemoteLimits(provider: "claude", name: "Claude", pools: (fable?.pools ?? []).map(far))
+        check(phone.line(model: "Fable 5.2") == "5h 40% · week 100%" && phone.line(model: "Opus 5.6") == "5h 40% · week 21%", "the phone's line says the same: \(phone.line(model: "Fable 5.2"))")
         check(PlanLimits.parseAntigravity(Data(#"{"status":"ERROR","error":"signed out"}"#.utf8)) == nil, "agy: an error is no value")
         // A 5-hour window no message has started yet (measured 2026-12-13, agy 1.5.25): remaining 1 and a reset_time of
         // the asking moment plus five hours, moving with the clock on every ask. Not a countdown: no reset, not started.

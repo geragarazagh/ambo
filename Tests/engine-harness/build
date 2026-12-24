@@ -3,6 +3,6 @@
 set -e
 cd "${0:A:h}/../.."
 swiftc -swift-version 6 -strict-concurrency=complete -warnings-as-errors -O -target arm64-apple-macos27.0 \
-  Sources/Engine.swift Sources/ProcessGroups.swift Sources/Processes.swift Sources/EngineEnvironment.swift Sources/ClaudeEngine.swift Sources/GeminiEngine.swift Sources/CodexEngine.swift Sources/WorkSteps.swift Sources/WorkingFolder.swift Sources/Slash.swift Sources/Compaction.swift \
+  Sources/Engine.swift Sources/ProcessGroups.swift Sources/Processes.swift Sources/EngineEnvironment.swift Sources/ClaudeEngine.swift Sources/GeminiEngine.swift Sources/CodexEngine.swift Sources/WorkSteps.swift Sources/WorkingFolder.swift Sources/FarDisk.swift Sources/Slash.swift Sources/Compaction.swift \
   Tests/engine-harness/Stubs.swift Tests/engine-harness/Codex.swift Tests/engine-harness/main.swift \
   -o "${OUT:-Tests/engine-harness/engine-harness}"

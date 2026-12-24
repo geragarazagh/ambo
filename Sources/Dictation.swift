@@ -298,6 +298,7 @@ import Security
         chat = nil
         since = nil; stopped = nil; levels = []
         rested()
+        putTypedThere()
         for id in far.keys { far[id]?.ended = false }   // STT forgot them: the phone is asked for them again
     }
 
@@ -428,11 +429,16 @@ import Security
             let text = d["text"] as? String ?? "", f = field, chat = self.chat ?? late, send = sendAfter
             late = nil
             keep(text: text, marked: d["marked"] as? String ?? text, added: added, chat: chat)
+            // What was typed there before he left that chat: after the words, and what followed Send after the message.
+            let more = typedThere.flatMap { $0.chat == chat ? $0 : nil }
+            if more != nil { typedThere = nil }
+            let words = [text, more?.now ?? ""].filter { !$0.isEmpty }.joined(separator: more?.now.first?.isWhitespace == true ? "" : " ")
+            defer { if let more, !more.next.isEmpty { deliver(more.chat, more.next, false) } }
             over()
             if let f, f.dictationChat == chat {
                 // Nothing heard, Send pressed: what was typed goes.
-                if !text.isEmpty || send { f.dictated(text, send: send) }
-            } else if let chat, !text.isEmpty || send { deliver(chat, text, send) }
+                if !words.isEmpty || send { f.dictated(words, send: send) }
+            } else if let chat, !words.isEmpty || send { deliver(chat, words, send) }
             else if !text.isEmpty { (f ?? front())?.dictated(text, send: false) }
         case "cancelled": over()   // or ended in another app, and pasted there
         case "failed":
@@ -462,7 +468,17 @@ import Security
         }
     }
 
+    /// Typed into a composer while the last words are read, and its chat left before they came: `next`, after Send was pressed.
+    var typedThere: (chat: UUID, now: String, next: String)?
+    /// No words will come: it goes into its chat's draft by itself.
+    private func putTypedThere() {
+        guard let t = typedThere else { return }
+        typedThere = nil
+        deliver(t.chat, t.now + t.next, false)
+    }
+
     private func over() {
+        defer { putTypedThere() }
         askedAt = .distantPast
         since = nil; stopped = nil; levels = []
         show(.ready)

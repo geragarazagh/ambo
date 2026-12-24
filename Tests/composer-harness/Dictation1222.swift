@@ -183,6 +183,26 @@ extension Harness {
         check("no letter in the field yet", tv.string, "")
         d.take(["is": "text", "text": "Слова.", "marked": "Слова."])
         check("typed meanwhile, after the words", tv.string, "Слова. и")
+        // The chat left before its words came: letters typed there go after them, those typed after Send into no message of it.
+        var all2: [String] = []
+        let old = UUID(); here = old
+        composer.draft = ComposerDraft()
+        d.deliver = { all2.append(($0 == old ? "" : "wrong chat ") + $1 + ($2 ? " >" : "")) }
+        d.take(["is": "recording"]); d.take(["is": "reading"]); press(keyCode: 0, [], "а")
+        press(keyCode: 36, []); press(keyCode: 0, [], "б")
+        here = UUID(); composer.draft = ComposerDraft(); composer.dictationChanged()
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        check("nothing goes before the words", all2.isEmpty, true)
+        d.take(["is": "text", "text": "Слова.", "marked": "Слова."])
+        RunLoop.current.run(until: Date().addingTimeInterval(0.1))
+        check("typed, left, sent: each in its message", all2, ["Слова. а >", "б"])
+        here = old; all2 = []
+        composer.draft = ComposerDraft()
+        d.take(["is": "recording"]); d.take(["is": "reading"]); press(keyCode: 0, [], "в")
+        here = UUID(); composer.draft = ComposerDraft(); composer.dictationChanged()
+        d.take(["is": "failed", "why": "x"])
+        check("no words came: the letters are kept", all2, ["в"])
+        d.deliver = { went = ($0, $1, $2) }
         // Send pressed first: what is typed after it is the next message's.
         composer.draft = ComposerDraft(); sent = nil
         d.take(["is": "recording"]); press(keyCode: 36, []); press(keyCode: 0, [], "и")

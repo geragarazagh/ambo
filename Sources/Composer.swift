@@ -514,6 +514,14 @@ private enum Text {
             return
         }
         dictating = on
+        // Another chat came into the composer before the words did: put into the draft now, the letters stood before them, and
+        // those typed after Send went with that message.
+        if !on, Dictation.shared.state == .reading, let c = typed.chat, c != dictationChat, !(typed.text + next).isEmpty {
+            let t = Dictation.shared.typedThere
+            Dictation.shared.typedThere = (c, (t?.chat == c ? t!.now : "") + typed.text, (t?.chat == c ? t!.next : "") + next)
+            typed = ("", nil)
+            next = ""
+        }
         cancelButton.isEnabled = speaking
         turn += 1
         let own = [textScroll] as [NSView], its = [wave, spoken, stopMark, cancelButton] as [NSView], now = turn

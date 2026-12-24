@@ -287,6 +287,8 @@ def handle(obj):
     if rid is None:
         return  # initialized
     if method == "initialize":
+        if os.path.exists(os.path.join(state, "hang")):
+            time.sleep(600)   # hangs at its start
         name = (params.get("clientInfo") or {}).get("name", "client")
         write({"id": rid, "result": {"userAgent": name + "/0.177.0 (Mac OS 27.2.1; arm64) unknown (" + name + "; 1.0)",
                                      "codexHome": state, "platformFamily": "unix", "platformOs": "macos"}})

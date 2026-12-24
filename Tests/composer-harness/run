@@ -6,7 +6,7 @@ app=${here:h:h}
 out=${1:-${TMPDIR:-/tmp}/ambo-composer-harness}
 mkdir -p "$out"
 swiftc -O -swift-version 6 -strict-concurrency=complete -warnings-as-errors -target arm64-apple-macos27.0 \
-  "$app"/Sources/Composer*.swift "$app"/Sources/{Dictation,WaveDrawing,SameFile,EngineEnvironment,QuoteText,TranscriptLayout,Menus,Store,ChatSeal,SigningTeam,SearchWords,ChatSearch,AskedQuestion,Models,WorkingFolder,QuickLook,WorkSteps,FileThumbnails,SaveFolder,FinderPictures,FileWatch,Diag,ChatMarkdown,NewChatActions,Slash,SlashMenu,ChatTitler}.swift "$here"/Stubs.swift "$here"/Undo1212.swift "$here"/Dictation1222.swift "$here"/main.swift \
+  "$app"/Sources/Composer*.swift "$app"/Sources/{Dictation,WaveDrawing,SameFile,EngineEnvironment,QuoteText,TranscriptLayout,Menus,Store,ChatSeal,SigningTeam,SearchWords,ChatSearch,AskedQuestion,Models,WorkingFolder,FarDisk,QuickLook,WorkSteps,FileThumbnails,SaveFolder,FinderPictures,FileWatch,Diag,ChatMarkdown,NewChatActions,Slash,SlashMenu,ChatTitler}.swift "$here"/Stubs.swift "$here"/Undo1212.swift "$here"/Dictation1222.swift "$here"/main.swift \
   -o "$out/composer-harness"
 rm -rf "$out/models"; mkdir -p "$out/models"
 AMBO_MODELS_DIR="$out/models" "$out/composer-harness" "$out"

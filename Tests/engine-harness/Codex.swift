@@ -209,6 +209,20 @@ import Foundation
     check("missing: busy on then off", d.busyFlags(from) == [true, false], "\(d.busyFlags(from))")
     setenv("AMBO_CODEX_BIN", wrapper, 1)
 
+    // 13b. A CLI that hangs at its start: Stop lets it go, and the next message starts another.
+    section("hung at the start")
+    try? Data().write(to: URL(fileURLWithPath: state + "/hang"))
+    let h = Probe("H", EngineConfig(provider: .codex, model: "gpt-6.2-sol", effort: "low", cwd: workdir, resumeSessionId: nil))
+    probes.append(h)
+    h.engine.send(text: "PING", attachments: [], quote: nil)
+    await pause(1.5)
+    h.notePID()
+    h.engine.interrupt()
+    _ = await wait(5) { h.busyFlags(0) == [true, false] }
+    try? FileManager.default.removeItem(atPath: state + "/hang")
+    from = await turn(h, "PING", timeout: 15)
+    check("hung: after Stop the next message is answered", h.text(from) == "PONG", h.text(from).debugDescription)
+
     // 14. A CLI that dies by itself: the command it started in a group of its own goes with it (it was left to launchd).
     section("crash")
     let e = Probe("E", EngineConfig(provider: .codex, model: "gpt-6.2-sol", effort: "low", cwd: workdir, resumeSessionId: nil))

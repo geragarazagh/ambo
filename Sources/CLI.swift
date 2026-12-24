@@ -689,7 +689,20 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
     static func search(_ s: CLIState, _ call: CLICall) -> Outcome {
         let q = call.words[0].trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return .error("Nothing to search for.") }
-        return table(s.chats.filter { $0.isDeleted == call.flags.contains("--deleted") && $0.matches(q) }, s, json: call.flags.contains("--json"))
+        return table(within(s, call).filter { $0.matches(q) }, s, json: call.flags.contains("--json"))
+    }
+    private static func within(_ s: CLIState, _ call: CLICall) -> [Chat] { s.chats.filter { $0.isDeleted == call.flags.contains("--deleted") } }
+    /// In the app: every chat read off the main thread, where an agent's search held the window up to 1.3 s (his log, 2026-12-24).
+    static func searchAside(_ s: CLIState, _ call: CLICall) -> Outcome {
+        let q = call.words[0].trimmingCharacters(in: .whitespacesAndNewlines), all = within(s, call)
+        guard !q.isEmpty else { return search(s, call) }
+        CommandServer.answerLater { send in
+            Task { @MainActor in
+                let found = await Task.detached(priority: .userInitiated) { all.filter { $0.matches(q) } }.value
+                send(table(found, s, json: call.flags.contains("--json")))
+            }
+        }
+        return .none
     }
 
     static func markdown(_ s: CLIState, _ call: CLICall) -> Result<String, CLIError> {
@@ -1165,7 +1178,7 @@ enum CommandSocket {
 
         switch call.cmd {
         case "list": return Commands.list(s, call)
-        case "search": return Commands.search(s, call)
+        case "search": return Commands.searchAside(s, call)
         case "helpers":
             guard call.words.count == 2 else { return Commands.helpers(s, call, live: true) }
             let rows: [[String: Any]]

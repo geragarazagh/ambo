@@ -249,14 +249,28 @@ struct RemoteLimits: Codable, Sendable, Equatable {
     var notes: String?
 }
 
+/// Claude's limits name a family («Fable»), its models a version too («Fable 5.2»).
+enum ModelFamily {
+    static func holds(_ family: String, _ model: String) -> Bool {
+        let f = family.lowercased(), n = model.lowercased()
+        return n == f || (n.hasPrefix(f + " ") && n.dropFirst(f.count + 1).allSatisfy { $0.isNumber || $0 == "." })
+    }
+}
+
 extension RemoteLimits {
     /// The line under a chat's title for `model` (a display name), as the Mac makes it (Usage.swift, PlanLimits.pool and
-    /// LimitPool.line): the pool whose list names the model, else the first; a window past its reset left out. The
+    /// LimitPool.line): the pool whose list names the model, else the first; a week of the model's family beside the plan's own windows; a window past its reset left out. The
     /// phone's new chat shows it before its first message, so the limits are known before it is sent.
     func line(model: String?, at now: Date = Date()) -> String {
         let n = model?.lowercased()
-        guard let pool = pools.first(where: { p in n.map { m in p.models.contains { $0.lowercased() == m } } ?? false }) ?? pools.first
-        else { return "" }
+        guard let main = pools.first else { return "" }
+        var pool = pools.first(where: { p in n.map { m in p.models.contains { $0.lowercased() == m } } ?? false }) ?? main
+        if main.models.isEmpty, let n, var p = pools.dropFirst().first(where: { $0.models.contains { ModelFamily.holds($0, n) } }) {
+            p.fiveHour = p.fiveHour ?? main.fiveHour
+            p.fiveHourOff = p.fiveHourOff || main.fiveHourOff
+            if let all = main.week, all.used > (p.week?.used ?? -1) { p.week = all }
+            pool = p
+        }
         func live(_ w: RemoteLimitWindow?) -> RemoteLimitWindow? { w.flatMap { w in (w.resets.map { $0 > now } ?? true) ? w : nil } }
         let five: String? = pool.fiveHourOff ? nil : live(pool.fiveHour).map { "5h " + $0.percent }
         let week: String? = live(pool.week).map { "week " + $0.percent }

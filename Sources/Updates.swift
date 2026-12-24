@@ -265,9 +265,9 @@ extension URLSessionConfiguration {
         // An agent's update must not end the user's turns (the same as `ambo-cli stop`): it waits for them, without the
         // window's sentence (the command reports it), and goes in the first moment no chat works.
         let now = Chats.shared.workingNow
-        if now.chats > 0 {
-            reply("waiting", "\(name) \(found ?? "update") is downloaded. " + QuitQuestion.sentence(chats: now.chats, tasks: now.tasks)
-                  + " " + InstallGate.sentence(chats: now.chats))
+        if now.chats > 0 || Dictation.shared.active {
+            reply("waiting", "\(name) \(found ?? "update") is downloaded. " + (now.chats > 0 ? QuitQuestion.sentence(chats: now.chats, tasks: now.tasks) + " " : "")
+                  + InstallGate.sentence(chats: now.chats))
             InstallGate.shared.expectQuit(byPerson: false)
             return choice(.install)
         }

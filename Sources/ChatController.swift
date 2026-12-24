@@ -483,7 +483,11 @@ struct ComposerDraft {
         }
         guard let e = lastError, let c = chat else { return [] }
         let codex: [StatusAction] = codexModel == nil ? [] : [.newChatOnCodex]
-        if ChatStatus.paused(c) != nil { return [.toggleAutoResume(on: false)] + codex }
+        if ChatStatus.paused(c) != nil {
+            // Waiting to try a lost connection again: with the network back he need not wait for it.
+            if c.autoResume != nil, AutoResume.isConnection(e), !AutoResume.isLimit(e, provider: c.provider), !busy { return [.tryAgain, .toggleAutoResume(on: false)] }
+            return [.toggleAutoResume(on: false)] + codex
+        }
         if resumeTime(c) != nil { return [.toggleAutoResume(on: true)] + codex }
         // The plan's own notice, or a plan used up: nothing to try before the reset. Antigravity's quota pattern also takes
         // a passing 429 or rate limit, which the next try gets past: with the plan not spent it keeps Try Again.

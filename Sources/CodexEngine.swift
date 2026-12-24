@@ -117,6 +117,14 @@ import Foundation
         } else {
             finishIfIdle()
         }
+        // Stopped while it was still starting: a CLI that hangs there took every later message and answered none (GeminiEngine.letGo).
+        if phase == .starting {
+            generation += 1
+            child?.terminate()
+            child = nil
+            phase = .stopped
+            pending.removeAll()
+        }
     }
 
     /// Codex takes the model and effort with each turn/start; a change made now applies from the next turn.
