@@ -31,6 +31,7 @@ import AppKit
             case "review1217": await Review1217.run()
             case "review2": await Review2.run()
             case "roast1220": await Roast1220.run()
+            case "search1224": await Search1224.run()
             case "updates1213": await Updates1213.run()
             case "repro": await Stress.repro()
             case "stress": await Stress.stress(kill: false)

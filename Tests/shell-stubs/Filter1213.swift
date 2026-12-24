@@ -61,7 +61,7 @@ import AppKit
         await open(c3)
         check(m.pane.chatID == c3 && chats().count == 8, "a chat opened stays where it was")
         sb.search.stringValue = "чате"
-        sb.reload()
+        sb.reload(); await pause(0.4)   // the search runs aside
         check(chats().count == 8, "a search finds every chat (\(chats().count))")
         sb.clearSearch()
         // The row's menu and its swipes.
@@ -103,8 +103,8 @@ import AppKit
         ChatOps.delete([c2, p], in: w)
         await settle()
         check(w.attachedSheet == nil && chats() == [c1, c4, a1, a2, a3], "several at once (\(names()))")
-        sb.search.stringValue = "Иконка"; sb.reload()
-        check(chats().isEmpty, "a search among the chats finds no deleted one")
+        sb.search.stringValue = "Иконка"; sb.reload(); await pause(0.4)
+        check(sb.rows == [.header("Recently Deleted"), .chat(c3)], "a search among the chats finds a deleted one under its heading")
         sb.clearSearch()
         w.undoManager?.undo(); await settle()
         check(chats() == [p, c1, c2, c4, a1, a2, a3], "undo brings both back, the pinned one pinned (\(names()))")
@@ -115,8 +115,8 @@ import AppKit
         check(sb.rows.first == .note && Set(chats()) == [p, c2, c3] && m.pane.chatID == c4, "Recently Deleted under its note, the open chat left open (\(names()))")
         check(label(c3).contains("30 days"), "the days left where the time stands (\(label(c3)))")
         shot("deleted")
-        sb.search.stringValue = "Иконка"; sb.reload()
-        check(chats() == [c3], "a search there looks there")
+        sb.search.stringValue = "Иконка"; sb.reload(); await pause(0.4)
+        check(chats() == [c3], "a search there finds the same")
         sb.clearSearch()
         await open(c3)
         check(m.pane.chatID == c3 && sb.filter == .deleted && Store.shared.chat(c3)?.isDeleted == true, "opened to be read, it stays deleted")

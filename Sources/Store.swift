@@ -256,6 +256,12 @@ extension ChatDraft {
     private(set) var chats: [UUID: Chat] = [:]
     /// Recently Deleted.
     private(set) var deleted: [UUID: Chat] = [:]
+    /// The sessions on the disk that no chat holds (PastSessions.swift), by their own ids: found by a search, read and copied,
+    /// never changed and in no list. Every change below goes by them (`update`).
+    private(set) var sessions: [UUID: Chat] = [:]
+    /// The same, the newest first.
+    private(set) var sessionOrder: [UUID] = []
+    var looking = false, lookAgain = false, looked = Date.distantPast
     /// Every chat there is, deleted ones too: what still holds a session or a file.
     var all: [Chat] { Array(chats.values) + Array(deleted.values) }
     /// New chats with no message yet: shown; written only once something is typed in them.
@@ -366,8 +372,23 @@ extension ChatDraft {
         }
     }
 
-    /// A chat by its id, in the list or in Recently Deleted.
-    func chat(_ id: UUID) -> Chat? { chats[id] ?? deleted[id] }
+    /// A chat by its id, in the list or in Recently Deleted, or a session a search found.
+    func chat(_ id: UUID) -> Chat? { chats[id] ?? deleted[id] ?? sessions[id] }
+    func isSession(_ id: UUID) -> Bool { chats[id] == nil && deleted[id] == nil && sessions[id] != nil }
+
+    /// What the last look at the disk found; `held`: taken by a chat while it looked.
+    func take(sessions found: [Chat], held: Set<String>) {
+        let now = found.filter { !held.contains($0.id.uuidString.lowercased()) }
+        let same = now.count == sessionOrder.count && zip(now, sessionOrder).allSatisfy {
+            $0.id == $1 && $0.updated == sessions[$1]?.updated && $0.messages.count == sessions[$1]?.messages.count && $0.title == sessions[$1]?.title
+        }
+        guard !same else { return }
+        sessions = Dictionary(now.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // A session moved to another folder may have two files for a while: one row.
+        var seen = Set<UUID>()
+        sessionOrder = now.map(\.id).filter { seen.insert($0).inserted }
+        post(nil)
+    }
 
     /// Chat.preview, made once for each state of the message it comes from. The phone's list frame and the sidebar take
     /// the preview of every chat on every change, and PlainText runs nine expressions over up to 3000 characters a chat:
@@ -434,7 +455,7 @@ extension ChatDraft {
     enum Save { case now, soon, never }
 
     func update(_ id: UUID, save: Save = .now, notify: Bool = true, _ body: (inout Chat) -> Void) {
-        guard var c = chat(id) else { return }
+        guard !isSession(id), var c = chat(id) else { return }
         let wasDeleted = c.isDeleted
         body(&c)
         c.deletedAt = wasDeleted ? c.deletedAt ?? Date() : nil   // only trash and recover move a chat between the two

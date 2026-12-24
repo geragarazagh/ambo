@@ -26,6 +26,7 @@ private enum Text {
     static let noModel = "That model is not offered on the Mac any more."
     static let notWorking = "Nothing is running in that chat."
     static let nothingToSend = "Nothing to send."
+    static let readOnly = "This session is not one of Ambo’s chats: it can only be read."
     static let folderGone = "That folder is not on the Mac any more. Choose another."
         static let filesLost = "The files did not reach the Mac. Attach them again."
     static let uploadFailed = "The file could not be saved on the Mac."
@@ -580,6 +581,11 @@ struct RemoteDevice: Codable, Sendable {
             }
             return
         }
+        // A session a search found is read and copied on the phone as on the Mac.
+        if let id = f.chat, Store.shared.isSession(id), ![.open, .copy, .helpers, .fetch, .unread].contains(f.t) {
+            send(.error(Text.readOnly, req: f.req))
+            return
+        }
         switch f.t {
         case .open:
             guard let id = f.chat else { send(.error(Text.noChat)); return }
@@ -722,7 +728,7 @@ struct RemoteDevice: Codable, Sendable {
             // Asked for by New Chat: what it chooses from comes with them.
             if f.text != "limits" { sendSpend() } else { sendModels() }
         case .search:
-            search(f.text ?? "", deleted: f.on ?? false)
+            search(f.text ?? "")
         case .fetch:
             guard let req = f.req else { return }
             guard let id = f.chat, let c = Store.shared.chat(id) else { send(.error(Text.noChat, chat: f.chat, req: req)); return }
@@ -1143,9 +1149,11 @@ struct RemoteDevice: Codable, Sendable {
     /// draft, every message's text, the model's thinking included, so both find the same chats); run off the main
     /// thread. The snippet comes from what the phone shows (the user's messages and the answers) when the words are there,
     /// else from the thinking.
-    private func search(_ query: String, deleted: Bool) {
+    private func search(_ query: String) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let chats = Chat.sidebarOrder(Array((deleted ? Store.shared.deleted : Store.shared.chats).values)).filter { !$0.messages.isEmpty || $0.isKeptDraft }
+        // Every past chat, from either list, as the Mac's own search (ChatPool).
+        Store.shared.lookAtSessions(after: 10)
+        let chats = Store.shared.pool.all.filter { !$0.messages.isEmpty || $0.isKeptDraft }
         // One serial queue, so answers leave in the order the queries came (two detached tasks raced: a phone typing
         // «zebra» then «ZEBRAFINCH» got the second answer first).
         RemoteSession.searcher.async { [weak self] in
@@ -1304,6 +1312,7 @@ struct RemoteDevice: Codable, Sendable {
         f.provider = c.provider.rawValue
         f.effort = c.effort
         f.pinned = c.pinned
+        f.reads = Store.shared.isSession(c.id) ? true : nil
         let changes = ModelLine.changes(snap.closed)
         var shown: [RemoteMessage] = []
         let notDelivered = ctl.notDelivered

@@ -34,6 +34,7 @@ import AppKit
             self?.composer.addFiles($0)
         }
         v.target = { [weak self] in self?.chatID }
+        v.accepts = { [weak self] in self?.reads != true }
         let late: ([String], UUID?) -> Void = { [weak self] paths, chat in
             guard let self, let chat, chat != self.chatID else { self?.composer.addFiles(paths); return }
             // Another chat was opened while the source wrote the file: it joins the draft it was dropped on. Through that
@@ -224,7 +225,7 @@ import AppKit
         // The text grows to a third of the pane, then scrolls.
         composer.maxTextHeight = max(48, (view.bounds.height / 3).rounded())
         // The last message ends a little above the composer's top, however tall the composer has grown.
-        let foot = max(composer.frame.maxY, queue.isHidden ? 0 : queue.frame.maxY)
+        let foot = reads ? 0 : max(composer.frame.maxY, queue.isHidden ? 0 : queue.frame.maxY)
         let inset = (foot + 12).rounded()
         if transcript.additionalSafeAreaInsets.bottom != inset {
             transcript.additionalSafeAreaInsets = NSEdgeInsets(top: 0, left: 0, bottom: inset, right: 0)
@@ -316,6 +317,8 @@ import AppKit
             transcript.load([], notDelivered: [])
             // No chat behind the field: what stood there is in its own chat's draft, and Send here led nowhere.
             composer.draft = ComposerDraft()
+            composer.isHidden = false
+            pocket.isHidden = false
             queue.show([])
             transcript.setStatus(nil, running: false)
             setTokens("")
@@ -328,6 +331,9 @@ import AppKit
         waits = c.chat?.isUnread ?? false
         c.attach(self)
         if view.window != nil, view.bounds.width > 0 { loadTranscript() } else { pendingLoad = true }
+        composer.isHidden = reads
+        pocket.isHidden = reads
+        view.needsLayout = true
         composer.draft = c.draft
         chatQueueChanged()
         chatModelChanged()
@@ -338,7 +344,11 @@ import AppKit
         Unread.shared.readShown()
     }
 
-    func focusComposer() { composer.focus() }
+    func focusComposer() { if !reads { composer.focus() } }
+
+    /// A session a search found (PastSessions.swift): what was said in it, to be read and copied. It is not a chat of Ambo's, so
+    /// there is nowhere to write.
+    private var reads: Bool { chatID.map(Store.shared.isSession) ?? false }
 
     // MARK: the unsent text
 
@@ -534,7 +544,8 @@ import AppKit
         case #selector(recoverChat(_:)):
             item.isHidden = !deleted
             return deleted
-        case #selector(toggleReadChat(_:)) where deleted, #selector(togglePinChat(_:)) where deleted: return false
+        case #selector(toggleReadChat(_:)) where deleted || reads, #selector(togglePinChat(_:)) where deleted || reads: return false
+        case #selector(deleteChat(_:)) where reads, #selector(attachFile(_:)) where reads: return false
         case #selector(deleteChat(_:)): item.title = deleted ? Menus.erase : Menus.delete
         default: break
         }

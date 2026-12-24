@@ -749,7 +749,7 @@ struct ComposerDraft {
     /// `dictated`: words of it were dictated there (Dictation.moved): their marks go with it.
     func send(text: String, attachments: [String], quote: String?, auto: Bool = false, fromQueue: Bool = false,
               elsewhere: Bool = false, dictated: Bool = false) {
-        guard let c = chat else { return }
+        guard let c = chat, !Store.shared.isSession(id) else { return }
         if !auto { continuesItself = false; continueTries = 0 }
         wentOnIn = nil   // the work goes on here: Continue on Codex begins anew
         // Written to, a chat in Recently Deleted is back in the list (his word 2026-12-19: nothing goes on out of sight).

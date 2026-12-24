@@ -30,6 +30,9 @@ import Foundation
         set { UserDefaults.standard.set(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue), forKey: key) }
     }
 
+    /// Sessions a chat had, or that are on their way off the disk: no search shows them (PastSessions.swift).
+    static var known: [String] { doomed.map(\.session) }
+
     /// The chat is gone for good.
     static func erased(_ c: Chat) {
         let due = Date().addingTimeInterval(grace)
@@ -86,6 +89,7 @@ import Foundation
                 Diag.log("session.delete", ["provider": d.provider.rawValue, "session": d.session, "ok": ok])
                 await MainActor.run {
                     running.remove(d.session)
+                    defer { Store.shared.lookAtSessions() }   // its words leave the search's file too
                     var l = doomed
                     if let i = l.firstIndex(where: { $0.session == d.session }) {
                         l[i].tries += 1
