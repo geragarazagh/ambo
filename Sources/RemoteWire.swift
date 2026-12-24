@@ -312,6 +312,7 @@ struct RemoteHit: Codable, Sendable, Equatable, Identifiable {
     var snippet: String      // one line around the first match (or the chat's last message when only the title matched)
     var archived: Bool       // always false, as RemoteChat's
     var updated: Date
+    var place: String? = nil // added within version 2. Not a chat of the list: "deleted" (in Recently Deleted), "session" (on the disk, only read)
 }
 
 /// A file added to the message while a dictation was being said, and the second of it.

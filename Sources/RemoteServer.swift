@@ -1163,7 +1163,14 @@ struct RemoteDevice: Codable, Sendable {
         // «zebra» then «ZEBRAFINCH» got the second answer first).
         RemoteSession.searcher.async { [weak self] in
             // Each kind by itself, or many chats would leave no room for the sessions.
-            let hits = q.isEmpty ? [] : [pool.chats.filter { !$0.messages.isEmpty || $0.isKeptDraft }, pool.deleted, pool.sessions].flatMap { RemoteSearch.hits(q, in: $0) }
+            let parts: [(String?, [Chat])] = [(nil, pool.chats.filter { !$0.messages.isEmpty || $0.isKeptDraft }), ("deleted", pool.deleted), ("session", pool.sessions)]
+            let hits = q.isEmpty ? [] : parts.flatMap { place, chats in
+                RemoteSearch.hits(q, in: chats).map { h in
+                    var h = h
+                    h.place = place
+                    return h
+                }
+            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     var f = Frame(.found)
