@@ -516,12 +516,7 @@ private enum Text {
         dictating = on
         // Another chat came into the composer before the words did: put into the draft now, the letters stood before them, and
         // those typed after Send went with that message.
-        if !on, Dictation.shared.state == .reading, let c = typed.chat, c != dictationChat, !(typed.text + next).isEmpty {
-            let t = Dictation.shared.typedThere
-            Dictation.shared.typedThere = (c, (t?.chat == c ? t!.now : "") + typed.text, (t?.chat == c ? t!.next : "") + next)
-            typed = ("", nil)
-            next = ""
-        }
+        if !on, Dictation.shared.state == .reading, typed.chat != dictationChat { Dictation.shared.takeTyped() }
         cancelButton.isEnabled = speaking
         turn += 1
         let own = [textScroll] as [NSView], its = [wave, spoken, stopMark, cancelButton] as [NSView], now = turn
@@ -538,7 +533,7 @@ private enum Text {
             guard !on else { return }
             for v in its { v.isHidden = true }
             // After the words, which come in this same turn of the main queue.
-            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { self?.putTyped() } }
+            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { if let self, !self.dictating { self.putTyped() } } }
             self.wave.show(since: nil, stopped: nil, levels: [])
         }
         guard animates else {
@@ -652,7 +647,7 @@ private enum Text {
             let files = chips.paths
             // A file that left the disk since it was attached (its chip is the faded one): nothing goes, or the model
             // was told of a file it cannot open and the person of nothing. `ambo-cli send` refuses the same.
-            let gone = files.filter { !FarDisk.exists($0, unknown: true) }
+            let gone = files.filter { !FarDisk.mayExist($0) }
             if !gone.isEmpty { tellGone(gone); return }
             sentAt = Date()
             slash.hide()
@@ -711,6 +706,12 @@ private enum Text {
 extension Composer: DictationField {
     var dictationChat: UUID? { chatID?() }
 
+    func typedMeanwhile() -> (chat: UUID, now: String, next: String)? {
+        guard let c = typed.chat, !(typed.text + next).isEmpty else { return nil }
+        defer { typed = ("", nil); next = "" }
+        return (c, typed.text, next)
+    }
+
     func dictationFailed(busy: Bool, kept: Bool) {
         guard let w = window, w.isVisible, w.attachedSheet == nil else { return }
         let a = NSAlert()
@@ -721,7 +722,8 @@ extension Composer: DictationField {
 
     func dictationChanged() {
         let d = Dictation.shared
-        if !(speaking && dictating) { refreshSend() }
+        // At every level it would be too much; a second one begun over the first finds the buttons as the reading left them.
+        if !(speaking && dictating && cancelButton.isEnabled) { refreshSend() }
         guard speaking || reading, let since = d.since else { return }
         layoutSubtreeIfNeeded()   // its first bars are placed by its width
         wave.show(since: since, stopped: d.stopped, levels: d.levels)

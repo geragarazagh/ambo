@@ -207,10 +207,15 @@ extension Harness {
         here = old; all2 = []
         composer.draft = ComposerDraft()
         d.deliver = { all2.append(($0 == old ? "" : "wrong chat ") + $1 + ($2 ? " >" : "")) }
-        d.take(["is": "recording"]); d.added(["/a/1.png"]); press(keyCode: 36, []); d.take(["is": "reading"])
+        d.held = { [composer] _ in composer.draft }
+        d.sendHeld = { all2.append(($0 == old ? "" : "wrong chat ") + $1 + " > with " + $2.text) }
+        type("Поле")
+        d.take(["is": "recording"]); d.added(["/a/1.png"]); d.take(["is": "reading"]); press(keyCode: 0, [], "г"); press(keyCode: 36, []); press(keyCode: 0, [], "д")
         d.take(["is": "recording"]); d.added(["/a/2.png"])
+        check("Stop, × and Send work in the second", buttons(), ["Attach Files", "Cancel Dictation", "Stop Dictation", "Send"])
         d.take(["is": "text", "text": "Первая.", "marked": "Первая. [+1]"])
-        check("the first one's words go with its Send", all2, ["Первая. >"])
+        check("the first one's words go with its Send, its field and its letters", all2, ["Первая. г > with Поле", "д"])
+        composer.draft = ComposerDraft()
         check("and its file", d.heard("Первая.", in: old, files: ["/a/1.png"])?.hasPrefix("Первая. [+1.png]") ?? false, true)
         check("the second one runs on", { if case .recording = d.state { return true } else { return false } }(), true)
         d.take(["is": "reading"]); d.take(["is": "text", "text": "Вторая.", "marked": "Вторая. [+1]"])
@@ -221,6 +226,7 @@ extension Harness {
         d.take(["is": "failed", "why": "x"])
         check("the first one failed, the second runs on", { if case .recording = d.state { return true } else { return false } }(), true)
         d.take(["is": "cancelled"])
+        d.held = { _ in nil }; d.sendHeld = { _, _, _ in }
         d.deliver = { went = ($0, $1, $2) }
         // Send pressed first: what is typed after it is the next message's.
         composer.draft = ComposerDraft(); sent = nil

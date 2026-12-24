@@ -8,18 +8,18 @@ import Synchronization
 enum FarDisk {
     /// A disk that said nothing answers again; `disk` in its userInfo.
     static let back = Notification.Name("ambo.fardisk.back")
-    private struct State { var mounts: [String] = [], read = Date.distantPast, silent: Set<String> = [] }
+    private struct State { var mounts: [String] = [], read = Date.distantPast, silent: [String: Date] = [:] }
     private static let state = Mutex(State())
     private final class Answer<T>: @unchecked Sendable { var value: T?, late = false; let done = DispatchSemaphore(value: 0) }   // under `state`
 
     /// `unknown`: the answer for a disk that says nothing.
     static func ask<T: Sendable>(_ path: String, _ unknown: T, _ read: @escaping @Sendable () -> T) -> T {
         guard let disk = disk(of: path) else { return read() }
-        if state.withLock({ $0.silent.contains(disk) }) { return unknown }
+        if state.withLock({ $0.silent[disk] != nil }) { return unknown }
         let a = Answer<T>()
         DispatchQueue.global(qos: .userInitiated).async {
             let v = read()
-            let late = state.withLock { s in a.value = v; if a.late { s.silent.remove(disk) }; return a.late }
+            let late = state.withLock { s in a.value = v; if a.late { s.silent[disk] = nil }; return a.late }
             a.done.signal()
             if late { NotificationCenter.default.post(name: back, object: nil, userInfo: ["disk": disk]) }
         }
@@ -27,12 +27,17 @@ enum FarDisk {
         return state.withLock { s in
             if let v = a.value { return v }
             a.late = true
-            s.silent.insert(disk)
+            s.silent[disk] = Date()
             return unknown
         }
     }
-    /// `unknown`: true where a wrong «gone» would stop the person (Send, with a disk that is only slow to wake).
-    static func exists(_ path: String, unknown: Bool = false) -> Bool { ask(path, unknown) { FileManager.default.fileExists(atPath: path) } }
+    static func exists(_ path: String) -> Bool { ask(path, false) { FileManager.default.fileExists(atPath: path) } }
+    /// For Send, where a wrong «gone» stops the person: a disk that has said nothing for less than a quarter of a minute may be waking.
+    static func mayExist(_ path: String) -> Bool {
+        if exists(path) { return true }
+        guard let disk = disk(of: path), let since = state.withLock({ $0.silent[disk] }) else { return false }
+        return Date().timeIntervalSince(since) < 15
+    }
 
     /// The network disk a path is on, by the system's own list of mounts, which asks no disk anything.
     static func disk(of path: String) -> String? {

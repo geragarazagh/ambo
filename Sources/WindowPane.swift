@@ -145,7 +145,8 @@ import AppKit
     }
 
     /// A dictation's words for a chat that is no longer in front (Dictation.deliver).
-    static func dictated(in chat: UUID, _ text: String, send: Bool) {
+    /// `held`: what stood in the field when Send was pressed, with another dictation begun since: that much goes, the rest stays.
+    static func dictated(in chat: UUID, _ text: String, send: Bool, held: ComposerDraft? = nil) {
         // A new chat with nothing in it is let go when it is left, or it was deleted: the words are not.
         guard Store.shared.chat(chat) != nil else {
             guard !text.isEmpty else { return }
@@ -156,20 +157,34 @@ import AppKit
             return
         }
         let c = Chats.shared.controller(chat)
-        var d = c.draft
-        if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
+        func said(_ d: ComposerDraft) -> ComposerDraft {
+            var d = d
+            if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
+            return d
+        }
+        var rest = ComposerDraft(), d = said(c.draft), send = send
+        if send, let h = held {
+            rest = c.draft
+            if rest.text.hasPrefix(h.text), h.attachments.allSatisfy(rest.attachments.contains) {
+                rest.text = String(rest.text.dropFirst(h.text.count).drop(while: \.isWhitespace))
+                rest.attachments.removeAll(where: h.attachments.contains)
+                d = said(h)
+            } else { send = false }   // changed since: nothing goes that he did not mean
+        }
         // A file gone from the disk stops the message, as in the composer: it stays a draft.
         // Deleted meanwhile, a chat is not brought back by a Send pressed before.
-        guard send, Store.shared.deleted[chat] == nil, !(d.text.isEmpty && d.attachments.isEmpty), d.attachments.allSatisfy({ FarDisk.exists($0, unknown: true) }) else {
-            c.draftEdited(d, by: nil)
-            c.saveDraft(d)
-            let gone = d.attachments.filter { !FarDisk.exists($0, unknown: true) }
+        guard send, Store.shared.deleted[chat] == nil, !(d.text.isEmpty && d.attachments.isEmpty), d.attachments.allSatisfy({ FarDisk.mayExist($0) }) else {
+            let all = said(c.draft)
+            c.draftEdited(all, by: nil)
+            c.saveDraft(all)
+            let gone = d.attachments.filter { !FarDisk.mayExist($0) }
             if send, !gone.isEmpty { (NSApp.delegate as? AppDelegate)?.main?.pane.composer.tellGone(gone) }
             return
         }
-        c.draftEdited(ComposerDraft(), by: nil)
+        c.draftEdited(rest, by: nil)
         // The draft's quotes stand in marks of the field's own; sent, they are Markdown.
         c.send(text: QuoteText.markdown(QuoteText.decode(d.text)).trimmingCharacters(in: .whitespacesAndNewlines), attachments: d.attachments, quote: d.quote)
+        if !(rest.text.isEmpty && rest.attachments.isEmpty) { c.saveDraft(rest) }   // sending let the kept one go
     }
 
     /// The composer a dictation started by STT's key goes to: the key window's, unless the keyboard is in another text (the

@@ -1157,7 +1157,9 @@ final class AmboModel {
         var route = s.route
         // Its chat went meanwhile: the words are not left where nobody comes.
         if case .chat(let id) = route, phase == .live, id != current?.id, chat(id) == nil { route = .new }
-        let send = s.send && route == s.route   // not to New Chat's agent
+        // Not to New Chat's agent. And heard again after a launch, with something in the field that may not have been meant for it, its
+        // words wait there for Send.
+        let send = s.send && route == s.route && !(s.away && s.draft == nil && !(drafts[route]?.isEmpty ?? true))
         func said(_ d: Draft) -> Draft {
             var d = d
             if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
@@ -1169,11 +1171,9 @@ final class AmboModel {
             if send, !said(d).isEmpty { post(said(d), route, model: s.model, effort: s.effort, folder: s.folder, id: s.id) } else { putBack(said(d), into: route) }
             return
         }
-        // Heard again after a launch, what stands in the field may be newer than the message the Mac took under this id.
-        let id = s.away && !(drafts[route]?.isEmpty ?? true) ? UUID() : s.id
         if !text.isEmpty { drafts[route] = said(drafts[route] ?? Draft()) }
         if send, (loadingFiles[route] ?? 0) > 0 { sendLoaded[route] = s; return }
-        if send { self.send(route, model: s.model, effort: s.effort, folder: s.folder, id: id) }
+        if send { self.send(route, model: s.model, effort: s.effort, folder: s.folder, id: s.id) }
     }
 
     func takeBack(_ o: Outgoing) {

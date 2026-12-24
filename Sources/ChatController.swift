@@ -532,7 +532,7 @@ struct ComposerDraft {
     private var wentOnIn: UUID?
 
     /// The chat's folder is not there (renamed, moved, its disk unplugged): nothing can start in it until it is back or another is chosen.
-    private var folderGone: Bool { chat.map { !WorkingFolder.isFolder($0.runFolder, unknown: true) } ?? false }
+    private var folderGone: Bool { chat.map { !WorkingFolder.isFolder($0.runFolder) } ?? false }
 
     /// After an error: the user's last message again when no engine ever had it (the CLI not installed, the folder gone, no
     /// session made), else the app's own continue. «Continue from where you left off.» to a session that never saw the

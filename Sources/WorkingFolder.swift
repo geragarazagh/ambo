@@ -22,7 +22,7 @@ enum WorkingFolder {
     // nosemgrep (the name of a settings key, not a secret)
     static let recentKey = "recentFolders"
     /// Folders chats were given (Folder in the composer's + menu, `ambo-cli chat-folder`), newest first, the ones still there.
-    static var recent: [String] { (UserDefaults.standard.stringArray(forKey: recentKey) ?? []).filter { isFolder($0, unknown: true) } }
+    static var recent: [String] { (UserDefaults.standard.stringArray(forKey: recentKey) ?? []).filter { isFolder($0) } }
     static func used(_ p: String) {
         let path = (p as NSString).standardizingPath
         // nosemgrep (a setting of the app, not sensitive data)
@@ -41,9 +41,9 @@ enum WorkingFolder {
         }
     }
 
-    /// `unknown`: the answer for a network disk that says nothing (asleep, or gone).
-    static func isFolder(_ p: String, unknown: Bool = false) -> Bool {
-        FarDisk.ask(p, unknown) {
+    /// On a network disk that says nothing (asleep, or gone) it is taken as there: refused, a chat went to work in another folder.
+    static func isFolder(_ p: String) -> Bool {
+        FarDisk.ask(p, true) {
             var dir: ObjCBool = false
             return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue
         }
