@@ -1476,7 +1476,7 @@ struct ComposerDraft {
         // Unread means «your turn»: not while a command, a helper, a wake-up or a queued message keeps the chat at work
         // (his word 2026-12-20: the dot stood on chats that were only waiting). An error is told at once.
         if said {
-            if errorThisTurn || (!goesOn && backgroundTasks.isEmpty && wakeup == nil && settling == nil) { tellDone() } else { answerUntold = true }
+            if errorThisTurn || (!goesOn && goesNow == nil && backgroundTasks.isEmpty && wakeup == nil && settling == nil) { tellDone() } else { answerUntold = true }
         }
         nameIfDue()
         if goesOn { sendNextQueued() }

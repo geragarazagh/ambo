@@ -556,7 +556,7 @@ let start = Task {
     let (fb2, _) = await follow(b, chat: chat)
     if let bp = fb2.messages.last(where: { $0.text == "a big file" })?.media?.first?.path {
         let (h, _, _) = await b.fetch(chat: chat, path: bp)
-        check(h?.t == .error && h?.text?.contains("200 MB") == true, "files: over the limit is refused with a clear error", h?.text ?? "nil")
+        check(h?.t == .error && h?.text?.contains("2 GB") == true, "files: over the limit is refused with a clear error", h?.text ?? "nil")
     } else { check(false, "files: the big file is named") }
     var cp = Frame(.copy); cp.chat = chat; cp.work = true; b.send(cp)
     let all = await b.next { $0.t == .copied && $0.work == true }?.text ?? ""
