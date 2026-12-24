@@ -23,7 +23,7 @@ final class DictationTests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.cells.firstMatch.waitForExistence(timeout: 60), "connected, chats listed")
     }
-    override func tearDown() async throws { if env["AMBO_SOUND"] != nil { try ask("thaw") } }
+    override func tearDown() async throws { if env["AMBO_SOUND"] != nil { try ask("thaw"); try ask("room") } }
 
     private func ask(_ what: String) throws {
         let dir = try XCTUnwrap(env["AMBO_BRIDGE"], "run through test-real")
@@ -177,6 +177,57 @@ final class DictationTests: XCTestCase {
         wait(60, "sent with its own words") { self.pending.count == 0 && self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Before. " , self.word)).count > 0 }
         XCTAssertEqual(words, "Next")
         shot("11-away-sent")
+    }
+
+    /// A full disk as a dictated message goes: its sound is kept, heard again at the next launch, and the message is still one.
+    func testFullDiskSendsOnce() throws {
+        app.showChatRow("Pill chat").tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        let mine = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND identifier != 'pending'", word))
+        try ask("full")
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        pause(3)
+        app.buttons["send"].tap()
+        wait(40, "sent") { mine.count > 0 && self.pending.count == 0 }
+        let sent = mine.count
+        wait(40, "the turn ends") { !self.app.buttons["stop"].exists }
+        app.terminate()
+        try ask("room")
+        app.launch()
+        app.showChatRow("Pill chat").tap()
+        wait(20, "the chat") { mine.count > 0 }
+        pause(12); shot("12-full-disk")
+        XCTAssertEqual(mine.count, sent, "not a second time")
+        XCTAssertEqual(pending.count, 0, "and nothing waits")
+        XCTAssertFalse(words.contains(word), "nor stands in the field")
+    }
+
+    /// Send pressed while a photo is still being read, and the photo cannot be: the words wait in the field, nothing goes without it.
+    func testLostPhotoHoldsTheWords() throws {
+        app.showChatRow("Old chat").tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        app.buttons["attach"].tap()
+        let photos = app.buttons["Photos"].firstMatch
+        XCTAssertTrue(photos.waitForExistence(timeout: 5), "the menu")
+        photos.tap()
+        let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
+        XCTAssertTrue(photo.waitForExistence(timeout: 15), "photo picker")
+        try ask("full")
+        photo.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        let done = app.buttons["Done"].firstMatch
+        if done.waitForExistence(timeout: 3) { done.tap() }
+        wait(10, "the picker is gone") { self.app.buttons["send"].isHittable && !photo.exists }
+        pause(0.5)
+        app.buttons["send"].tap()
+        wait(40, "the words are in the field") { self.words.contains(self.word) }
+        shot("13-lost-photo")
+        pause(8)
+        XCTAssertTrue(words.contains(word), "and stay there")
+        XCTAssertFalse(app.buttons["stop"].exists, "nothing was sent")
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", word)).count, 0)
     }
 
     /// The Mac stops answering while one speaks, and iOS ends the app: the sound is kept, and the words come when both are back.

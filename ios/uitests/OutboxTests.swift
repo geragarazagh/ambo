@@ -137,4 +137,33 @@ final class OutboxTests: XCTestCase {
         RunLoop.current.run(until: Date().addingTimeInterval(4))
         XCTAssertFalse(row.exists, "and it does not come back")
     }
+
+    /// A chat deleted with messages on their way to it, one the Mac may have and one it cannot: neither brings it back.
+    func testDeleteWithAMessageOnItsWay() throws {
+        app.buttons["newChat"].tap()
+        XCTAssertTrue(field.waitForExistence(timeout: 10))
+        field.tap()
+        field.typeText("Goes for good")
+        wait(10, "Send on") { self.app.buttons["send"].isEnabled }
+        app.buttons["send"].tap()
+        wait(60, "the turn ends") { self.app.buttons["send"].exists && !self.app.buttons["stop"].exists && self.pending.count == 0 }
+        try ask("freeze")
+        for t in ["Late one", "Late two"] {
+            field.tap()
+            field.typeText(t)
+            app.buttons["send"].tap()
+        }
+        wait(5, "both wait") { self.pending.count > 1 }
+        app.navigationBars.buttons.firstMatch.tap()
+        let row = app.cells.containing(NSPredicate(format: "label CONTAINS 'Goes for good'")).firstMatch
+        XCTAssertTrue(row.waitForExistence(timeout: 10))
+        row.swipeLeft(velocity: .slow)
+        let delete = app.buttons["Delete"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 5))
+        delete.tap()
+        wait(10, "gone from the list") { !row.exists }
+        try ask("thaw")
+        RunLoop.current.run(until: Date().addingTimeInterval(15))
+        XCTAssertFalse(row.exists, "and it does not come back")
+    }
 }

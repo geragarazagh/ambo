@@ -383,14 +383,17 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
               let h = try? FileHandle(forWritingTo: url) else { return false }
         file = h
         #if DEBUG
-        if let s = Self.stand { play(s); return true }
+        if Self.stand != nil { try? listen(); watch(); return true }
         #endif
         let session = AVAudioSession.sharedInstance()
         do {
             // Another app's music stops for as long as one speaks, as STT does on the Mac.
             try session.setCategory(.record, mode: .default, options: Self.input)
             try session.setActive(true)
-            try listen()
+            // Headphones may need a moment to give their microphone (listenAgain).
+            for left in (0..<5).reversed() {
+                do { try listen(); break } catch { if left == 0 { throw error }; Thread.sleep(forTimeInterval: 0.4) }
+            }
         } catch {
             Diag.log("dictation.microphone", ["why": error.localizedDescription])
             try? session.setActive(false, options: .notifyOthersOnDeactivation)   // music that stopped for it goes on
@@ -404,7 +407,22 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
             guard let self else { return }
             self.queue.async { if whose == nil || whose == self.engine.map(ObjectIdentifier.init) { self.listenAgain() } }
         }
+        watch()
         return true
+    }
+
+    /// A microphone that runs gives sound all the time, silence too. Two seconds without any: the engine stopped before its change was
+    /// listened for, or the headphones' microphone never came. Begun anew, and told after the third time, or the wave stood still over lost words.
+    private func watch(_ had: Int = 0, dry: Int = 0) {
+        queue.asyncAfter(deadline: .now() + 2) { [weak self] in
+            guard let self, self.file != nil, !self.gone else { return }
+            let now = self.written
+            if now > had { self.watch(now); return }
+            Diag.log("dictation.dry", ["times": dry + 1])
+            if dry == 3 { self.giveUp(); return }
+            self.listenAgain()
+            self.watch(now, dry: dry + 1)
+        }
     }
 
     /// The new microphone may not be ready yet, or another sound has the session: five tries in two seconds. Given up without a
@@ -432,10 +450,14 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
     private var gone = false
 
     private func listen() throws {
+        #if DEBUG
+        if let s = Self.stand { feed?.cancel(); play(s); return }
+        #endif
         engine?.inputNode.removeTap(onBus: 0)
         engine?.stop()
         let e = AVAudioEngine(), from = e.inputNode.outputFormat(forBus: 0)
-        guard from.sampleRate > 0, from.channelCount > 0,
+        // Another rate than the microphone's own (a route still changing) ends the app in installTap, not with an error.
+        guard from.sampleRate > 0, from.channelCount > 0, e.inputNode.inputFormat(forBus: 0).sampleRate == from.sampleRate,
               let to = AVAudioFormat(commonFormat: .pcmFormatInt16, sampleRate: 16000, channels: 1, interleaved: true),
               let converter = AVAudioConverter(from: from, to: to) else { throw CocoaError(.featureUnsupported) }
         e.inputNode.installTap(onBus: 0, bufferSize: 2048, format: from) { [weak self] b, _ in
