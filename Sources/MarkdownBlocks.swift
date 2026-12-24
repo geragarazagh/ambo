@@ -204,7 +204,7 @@ enum MessageTimes {
 enum TranscriptPaths {
     static func file(_ raw: String) -> String {
         let path = raw.hasPrefix("~") ? (raw as NSString).expandingTildeInPath : raw
-        guard !FileManager.default.fileExists(atPath: path), let r = path.range(of: #"((:\d+(-\d+)?){1,2}|#L\d+(-L?\d+)?)$"#, options: .regularExpression) else { return path }
+        guard let r = path.range(of: #"((:\d+(-\d+)?){1,2}|#L\d+(-L?\d+)?)$"#, options: .regularExpression), !FileManager.default.fileExists(atPath: path) else { return path }
         return String(path[..<r.lowerBound])
     }
 }

@@ -16,13 +16,15 @@ final class FileThumbnails {
     private(set) var requested: [String] = []
 
     /// Whether the file is still there: one stat, cheap enough for every chip each time it is shown or clicked.
-    static func exists(_ path: String) -> Bool { FileManager.default.fileExists(atPath: path) }
+    static func exists(_ path: String) -> Bool { FarDisk.exists(path) }
 
     /// The file's size as Finder writes it («1,2 MB»); nil for a folder, a package or a file that is gone.
     static func sizeText(of path: String) -> String? {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: path),
-              (attrs[.type] as? FileAttributeType) == .typeRegular,
-              let bytes = (attrs[.size] as? NSNumber)?.int64Value else { return nil }
+        let bytes: Int64? = FarDisk.ask(path, nil) {
+            guard let attrs = try? FileManager.default.attributesOfItem(atPath: path), (attrs[.type] as? FileAttributeType) == .typeRegular else { return nil }
+            return (attrs[.size] as? NSNumber)?.int64Value
+        }
+        guard let bytes else { return nil }
         return ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file)
     }
 
@@ -86,7 +88,7 @@ enum FileMenu {
 
     static func make(path: String, preview: @escaping () -> Void, save: Bool = false, remove: (() -> Void)? = nil) -> NSMenu {
         let url = URL(fileURLWithPath: path)
-        let exists = FileManager.default.fileExists(atPath: path)
+        let exists = FileThumbnails.exists(path)
         let menu = NSMenu()
         menu.autoenablesItems = false
         func add(_ title: String, enabled: Bool, _ run: @escaping () -> Void) {

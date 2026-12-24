@@ -36,7 +36,7 @@ final class FinderPictures: @unchecked Sendable {   // safe: touched on the main
     /// The icon Finder gives the file (its own for a folder, an app or a file with a custom icon), or the type's icon
     /// by its extension when the file is gone.
     func icon(for path: String) -> NSImage {
-        if FileManager.default.fileExists(atPath: path) { return NSWorkspace.shared.icon(forFile: path) }
+        if FarDisk.exists(path) { return NSWorkspace.shared.icon(forFile: path) }
         let ext = (path as NSString).pathExtension
         return NSWorkspace.shared.icon(for: ext.isEmpty ? .data : (UTType(filenameExtension: ext) ?? .data))
     }
@@ -81,11 +81,15 @@ final class FinderPictures: @unchecked Sendable {   // safe: touched on the main
     /// Path, the file's version (change date, byte size, inode: an atomic save replaces the inode and may keep the
     /// date, as a copy with -p does), size in pixels and style: nil for a file that is gone (it keeps its icon).
     private func key(_ path: String, _ side: CGFloat, _ scale: CGFloat, _ style: Style) -> String? {
-        guard let a = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
-        let changed = (a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
-        let bytes = (a[.size] as? NSNumber)?.int64Value ?? 0
-        let inode = (a[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
-        return "\(Int((side * scale).rounded()))|\(style == .icon ? "i" : "p")|\(changed)|\(bytes)|\(inode)|\(path)"
+        let version: String? = FarDisk.ask(path, nil) {
+            guard let a = try? FileManager.default.attributesOfItem(atPath: path) else { return nil }
+            let changed = (a[.modificationDate] as? Date)?.timeIntervalSince1970 ?? 0
+            let bytes = (a[.size] as? NSNumber)?.int64Value ?? 0
+            let inode = (a[.systemFileNumber] as? NSNumber)?.uint64Value ?? 0
+            return "\(changed)|\(bytes)|\(inode)"
+        }
+        guard let version else { return nil }
+        return "\(Int((side * scale).rounded()))|\(style == .icon ? "i" : "p")|\(version)|\(path)"
     }
 
     private final class Box: @unchecked Sendable {   // a CGImage is immutable

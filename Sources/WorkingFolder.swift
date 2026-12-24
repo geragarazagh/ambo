@@ -42,8 +42,11 @@ enum WorkingFolder {
     }
 
     static func isFolder(_ p: String) -> Bool {
-        var dir: ObjCBool = false
-        return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue
+        // On a network disk that says nothing (asleep, or gone) it is taken as there.
+        FarDisk.ask(p, true) {
+            var dir: ObjCBool = false
+            return FileManager.default.fileExists(atPath: p, isDirectory: &dir) && dir.boolValue
+        }
     }
 
     /// As a reader writes it: «~/Projects», «~», «/Volumes/Work».

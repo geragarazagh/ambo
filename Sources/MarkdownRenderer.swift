@@ -650,7 +650,7 @@ final class MarkdownRenderer {
         // Only a file that is there: a relative name with nothing behind it in the folder stays the text it was, not a
         // missing-file chip (an absolute path is a file's for certain, and shows gone when it is).
         let path = ((base as NSString).appendingPathComponent(raw) as NSString).standardizingPath
-        return FileManager.default.fileExists(atPath: path) ? path : nil
+        return FarDisk.exists(path) ? path : nil
     }
 
     private func textFont(for p: Para) -> NSFont {
