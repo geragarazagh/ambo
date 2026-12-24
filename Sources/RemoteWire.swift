@@ -64,6 +64,12 @@
 // endian) and keeps the whole of it until the Mac answers `heard`; `soundEnd` says how many samples there are (`size`) and
 // which files were added to the message while it was said (`added`; an older Mac passes over it). The Mac asks
 // for what it lacks with `soundMore` (`index`: from which sample). Everything may be said twice: the Mac recognises an id once.
+// Still version 2 (kinds only a side that knows them gets): what the Mac can do is in `caps` of its `welcome` («parts», «takeBack»; an
+// older phone passes over it, an older Mac sends none and gets none of these kinds). «parts»: a file goes in pieces: `upload` with
+// `index` asks how much of that id the Mac has; it answers `uploadMore` (`index`: from which byte) and gets the rest in binary
+// frames of fileChunk, nothing announced between them, then answers `uploaded`; the id is the file's own, so after a lost link it goes
+// on where it stopped. `uploadDrop` ends one; `fetchStop` ends a file on its way to the phone. «takeBack»: a message sent into a link
+// that broke is taken back by its id (`takeBack`): `takenBack` when the Mac never had it (and takes it no more), else `sent` as ever.
 import Foundation
 
 enum RemoteWire {
@@ -75,9 +81,11 @@ enum RemoteWire {
     static let defaultPort: UInt16 = 47631
     /// A photo or file from the phone may be this big at most (a long screen recording is not what the composer is for).
     static let maxUpload = 200 * 1024 * 1024
-    /// A file the Mac sends the phone may be this big at most (the same bound as an upload); larger ones are refused
+    /// In parts nothing of it stands in memory: two gigabytes, a long film.
+    static let maxInParts = 2 * 1024 * 1024 * 1024
+    /// A file the Mac sends the phone may be this big at most (it goes in pieces too); larger ones are refused
     /// with an `error` naming the request.
-    static let maxFile = 200 * 1024 * 1024
+    static let maxFile = 2 * 1024 * 1024 * 1024
     /// A file comes in binary frames of this size (the last one shorter): the Mac reads and sends one at a time, so a
     /// big video never sits whole in either side's memory.
     static let fileChunk = 1024 * 1024
@@ -332,6 +340,9 @@ struct Frame: Codable, Sendable, Equatable {
         case new         // model, effort, text, uploads → created, sent (the phone then opens it)
         case stop        // chat
         case upload      // upload (id), name, size; the next binary frame is the file → uploaded | error (upload)
+        case uploadDrop  // upload: not wanted any more
+        case fetchStop   // req: the file asked for is not wanted any more
+        case takeBack    // req: a message whose `sent` never came → takenBack | sent (and created)
         case rename      // chat, title → chats (and chat for the open one)
         case pin         // chat, on
         case unread      // chat, on: true Mark as Unread, false Mark as Read (opening a chat with `open` reads it)
@@ -367,6 +378,8 @@ struct Frame: Codable, Sendable, Equatable {
         case line        // chat, line, busy, limits: the live line («Running 0:42 · git status») and the limits line
         case created     // chat
         case uploaded    // upload (id), name
+        case uploadMore  // upload, index: the file's bytes from there on are wanted
+        case takenBack   // req: the Mac never had it and will not take it now
         case copied      // chat, work, text: the Markdown, for the phone's pasteboard
         case limits      // usage: both providers' limits (also sent by itself whenever they change)
         case spend       // periods: tokens and dollars per period and provider
@@ -441,7 +454,7 @@ struct Frame: Codable, Sendable, Equatable {
     var commands: [SlashEntry]? // chat, commands: its provider's own skills and commands as the «/» list offers them
     var bytes: Data?         // debugged (not `data`: Frame.data() is the encoded frame)
     // added within version 2 (the agents' debugging commands)
-    var caps: [String]?      // hello: what this phone answers beyond the version («debug»)
+    var caps: [String]?      // hello: what this phone answers beyond the version («debug»); welcome: what this Mac takes («parts», «takeBack»)
 
     var added: [AddedFile]?  // soundEnd
 

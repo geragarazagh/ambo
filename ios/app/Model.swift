@@ -114,7 +114,8 @@ final class AmboModel {
         static let lostFile = "A file is gone. Attach it again."
         static let pastedText = "Pasted Text"
         static let pasteLost = "The text could not be saved on this device."
-        static let tooBig = "The file is larger than 200 MB."
+        static func tooBig(_ limit: Int) -> String { limit > RemoteWire.maxUpload ? "The file is larger than 2 GB." : "The file is larger than 200 MB." }
+        static let cameAnyway = "The message had already reached the Mac."
         static let setAside = "Unsent messages from before could not be read."
         static let shareGone = "A shared file is gone."
         static let rename = "Rename"
@@ -270,6 +271,12 @@ final class AmboModel {
                                                       preview: "", status: nil, pinned: false, draft: false, archived: false) } : []
         Outbox.trouble = { [weak self] in self?.show(Text.notKept) }
         session.onPhase = { [weak self] p in self?.phaseChanged(p) }
+        session.onFile = { [weak self] req, name, part in
+            guard let self else { return }
+            // A preview or a small file is here before it could be read.
+            if let part, part.all >= Self.long { self.receiving[req] = Receiving(id: req, name: name, got: part.got, all: part.all) } else { self.receiving[req] = nil }
+            ScreenAwake.set(.receiving, !self.receiving.isEmpty)
+        }
         session.onFrame = { [weak self] f in self?.handle(f) }
         // The agents' debugging commands (DebugTree.swift) are answered by this app.
         session.caps = ["dictation"]
@@ -289,6 +296,13 @@ final class AmboModel {
     }
 
     // MARK: - The Mac's files
+
+    /// From this size on a transfer shows its megabytes.
+    static let long = 5_000_000
+    struct Receiving: Identifiable, Equatable { let id: UUID, name: String, got: Int, all: Int }
+    /// Long files on their way from the Mac.
+    private(set) var receiving: [UUID: Receiving] = [:]
+    func stopReceiving(_ id: UUID) { session.stopFetch(id) }
 
     nonisolated static var filesDir: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Mac Files", isDirectory: true)
@@ -687,7 +701,12 @@ final class AmboModel {
             if f.req == nil, let id = f.chat, id == current?.id, chat(id) == nil { chatGone(id, f.text); return }
             if f.upload == nil { show(f.text ?? "") }
         case .sent:
-            if let r = f.req { arrived(r) }
+            if let r = f.req {
+                if outgoing.first(where: { $0.id == r })?.cancel == true { show(Text.cameAnyway) }
+                arrived(r)
+            }
+        case .takenBack:
+            if let r = f.req { refused(r, nil) }
         case .copied:
             if let t = f.text { UIPasteboard.general.string = t; Haptic.done(); show(Text.copied) }
         case .limits:
@@ -1101,14 +1120,15 @@ final class AmboModel {
 
     func isForThisMac(_ o: Outgoing) -> Bool { o.mac == nil || o.mac == macPin }
 
-    /// Edit: not once the Mac may have it, or the agent acts on both the first and the edited one.
-    func canTakeBack(_ o: Outgoing) -> Bool { o.transmitted != true || !isForThisMac(o) }
+    /// Edit. One the Mac may have goes back to the field only when the Mac says that it never came, or the agent acted on both the
+    /// first and the edited one; an older Mac cannot be asked.
+    func canTakeBack(_ o: Outgoing) -> Bool { o.cancel != true && (o.transmitted != true || !isForThisMac(o) || session.macTakes.contains("takeBack")) }
 
     /// The one to go now: this Mac's, and not waiting for its chat to be made.
     private var next: Outgoing? { outgoing.first { isForThisMac($0) && $0.follows == nil } }
 
-    /// The message going now, and how many of its files the Mac has: (2 of 5).
-    private(set) var uploaded: (id: UUID, done: Int)?
+    /// The message whose files are going now, and how much of them the Mac has, in bytes.
+    private(set) var uploaded: (id: UUID, done: Int, all: Int)? { didSet { ScreenAwake.set(.sending, uploaded != nil) } }
     @ObservationIgnored private var pumping: Task<Void, Never>?
     @ObservationIgnored private var answers: [UUID: CheckedContinuation<Void, Never>] = [:]
 
@@ -1130,19 +1150,29 @@ final class AmboModel {
     @ObservationIgnored private var uploadedOnLink: (id: UUID, link: Int, ids: [UUID])?
 
     private func deliver(_ o: Outgoing) async {
+        if o.cancel == true { await askBack(o); return }
         let d = o.draft
         var ids: [UUID] = []
-        uploaded = d.attachments.isEmpty ? nil : (o.id, 0)
+        let sizes = d.attachments.map { ((try? FileManager.default.attributesOfItem(atPath: $0.url.path))?[.size] as? Int) ?? 0 }, all = sizes.reduce(0, +)
+        uploaded = d.attachments.isEmpty ? nil : (o.id, 0, all)
         defer { uploaded = nil }
         if let u = uploadedOnLink, u.id == o.id, u.link == links, u.ids.count == d.attachments.count { ids = u.ids }
         for a in d.attachments where ids.count < d.attachments.count {
             guard FileManager.default.fileExists(atPath: a.url.path) else { _ = refused(o.id, Text.lostFile); return }
-            do { ids.append(try await session.upload(a.url, name: a.name)) } catch {
+            let before = sizes.prefix(ids.count).reduce(0, +)
+            do {
+                ids.append(try await session.upload(a.url, name: a.name, file: a.id) { sent in
+                    // Taken back meanwhile: no further piece goes.
+                    guard !Task.isCancelled, outgoing.contains(where: { $0.id == o.id }) else { return false }
+                    uploaded = (o.id, before + sent, all)
+                    return true
+                })
+            } catch {
                 // The link went: it stays, and goes on the next one. The Mac could not take the file: back to the field.
                 if phase == .live, !Task.isCancelled { _ = refused(o.id, error.localizedDescription) }
                 return
             }
-            uploaded = (o.id, ids.count)
+            uploaded = (o.id, before + sizes[ids.count - 1], all)
             guard outgoing.contains(where: { $0.id == o.id }) else { return }   // taken back meanwhile
         }
         guard phase == .live, !Task.isCancelled else { return }
@@ -1166,7 +1196,25 @@ final class AmboModel {
         outgoing[i].transmitted = true
         session.send(f)
         Outbox.save(drafts: drafts, outgoing: outgoing)
-        // The answer, or the link's end; a Mac that says nothing for 20 s is asked again (it takes an id once).
+        await answer(to: o)
+    }
+
+    /// Whether the Mac ever had a message whose `sent` never came: `takenBack` puts it into its field, `sent` says that it is there.
+    private func askBack(_ o: Outgoing) async {
+        guard phase == .live, !Task.isCancelled else { return }
+        // Paired since with a Mac that cannot be asked: it goes on as before.
+        guard session.macTakes.contains("takeBack") else {
+            if let i = outgoing.firstIndex(where: { $0.id == o.id }) { outgoing[i].cancel = nil }
+            return
+        }
+        var f = Frame(.takeBack)
+        f.req = o.id
+        session.send(f)
+        await answer(to: o)
+    }
+
+    /// The answer, or the link's end; a Mac that says nothing for 20 s is asked again (it takes an id once).
+    private func answer(to o: Outgoing) async {
         let waiting = Task { try? await Task.sleep(for: .seconds(20)); if !Task.isCancelled { self.answered(o.id) } }
         await withTaskCancellationHandler {
             await withCheckedContinuation { c in
@@ -1244,8 +1292,12 @@ final class AmboModel {
     }
 
     func takeBack(_ o: Outgoing) {
-        guard let now = outgoing.first(where: { $0.id == o.id }), canTakeBack(now) else { return }
-        refused(o.id, nil)
+        guard let i = outgoing.firstIndex(where: { $0.id == o.id }), canTakeBack(outgoing[i]) else { return }
+        guard outgoing[i].transmitted == true, isForThisMac(o) else { refused(o.id, nil); return }
+        outgoing[i].cancel = true
+        // Waiting for its answer now: asked at once.
+        answered(o.id)
+        pump()
     }
 
     /// A key in the field takes back the Send that waits for a photo.
@@ -1323,9 +1375,9 @@ final class AmboModel {
     func attach(_ urls: [URL], to route: Route, at moment: PhoneDictation.Moment? = nil) {
         for u in urls {
             // Here, not after everything beside it was sent to the Mac.
-            if ((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > RemoteWire.maxUpload {
+            if ((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > session.largest {
                 try? FileManager.default.removeItem(at: u.deletingLastPathComponent())
-                show(Text.tooBig)
+                show(Text.tooBig(session.largest))
                 hold(route)
                 continue
             }

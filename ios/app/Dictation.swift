@@ -129,7 +129,7 @@ final class PhoneDictation {
             recorder = r
             levels = []; stopped = nil; since = Date()
             now = said
-            UIApplication.shared.isIdleTimerDisabled = true   // the screen going dark would hide that it records
+            ScreenAwake.set(.dictation, true)   // the screen going dark would hide that it records
             Haptic.tap()
             pump()
         }
@@ -153,7 +153,7 @@ final class PhoneDictation {
         recorder = nil
         waiting.append(s)
         if !live || !there { setAway(waiting.count - 1) }
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.set(.dictation, false)
         let id = s.id
         Task {
             let count = await r.stop()   // a little later: the last word's sound comes after the tap
@@ -179,7 +179,7 @@ final class PhoneDictation {
         guard let s = now, let r = recorder else { return }
         now = nil
         recorder = nil
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.set(.dictation, false)
         var f = Frame(.soundDrop); f.upload = s.id; send(f)
         sentTo[s.id] = nil
         Task { await r.stop(late: false); PhoneAudio.shared.held = now != nil; s.delete() }

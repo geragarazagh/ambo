@@ -25,6 +25,7 @@ struct Composer: View {
         static let connecting = "Connecting…"
         static let takeBack = "Edit"
         static let sendNow = "Send Now"
+        static let cancel = "Cancel"
         static let unreadable = "Some items could not be read."
         static let dictate = "Dictate"
         static let stopDictation = "Stop Dictation"
@@ -82,9 +83,14 @@ struct Composer: View {
             ForEach(waiting) { o in
                 let files = o.draft.attachments.count
                 let here = model.isForThisMac(o)
+                let up = model.uploaded.flatMap { $0.id == o.id && files > 0 ? $0 : nil }
                 PendingRow(symbol: live && here ? "arrow.up.circle" : "wifi.slash", text: o.draft.whole.isEmpty ? o.draft.attachments.map(\.name).joined(separator: ", ") : o.draft.whole,
-                           note: !here ? "For Another Mac" : !live ? "Waits for the Mac" : model.uploaded?.id == o.id ? "\(model.uploaded?.done ?? 0) of \(files)" : "Sending…",
-                           action: model.canTakeBack(o) ? Text.takeBack : nil) { model.takeBack(o) }
+                           note: !here ? "For Another Mac" : o.cancel == true ? (live ? "Cancelling…" : "Cancels When Connected") : !live ? "Waits for the Mac"
+                               : up.map { $0.all >= AmboModel.long ? Self.part($0.done, $0.all) : "Sending…" } ?? "Sending…",
+                           action: model.canTakeBack(o) ? up == nil ? Text.takeBack : Text.cancel : nil) { model.takeBack(o) }
+            }
+            ForEach(model.receiving.values.sorted { $0.name < $1.name }) { r in
+                PendingRow(symbol: "arrow.down.circle", text: r.name, note: Self.part(r.got, r.all), action: Text.cancel) { model.stopReceiving(r.id) }
             }
             ForEach(model.dictation.away(route)) { s in
                 // With Send it took the field's words and files along: they are seen here.
@@ -269,6 +275,12 @@ struct Composer: View {
 
     /// A quote's two lines stay in sight however long the text.
     private static let leastAbove: CGFloat = 60
+
+    /// «12.4 MB of 310 MB».
+    private static func part(_ done: Int, _ all: Int) -> String {
+        func size(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
+        return size(done) + " of " + size(all)
+    }
 
     private static func length(_ samples: Int) -> String {
         let s = samples / 16000

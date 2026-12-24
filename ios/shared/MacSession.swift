@@ -19,7 +19,7 @@ final class MacSession {
 
     private enum Text {
         static let notConnected = "Not Connected"
-        static let tooBig = "The file is larger than 200 MB."
+        static func tooBig(_ limit: Int) -> String { limit > RemoteWire.maxUpload ? "The file is larger than 2 GB." : "The file is larger than 200 MB." }
         static let noFile = "The Mac did not send the file."
         static let unreadable = "The file can’t be read."
         static let notKept = "The pairing could not be saved on this device. Make a new code in Ambo on your Mac and pair again."
@@ -36,10 +36,18 @@ final class MacSession {
     }
     private let link = MacLink()
     private var waiters: [UUID: CheckedContinuation<Void, Error>] = [:]
+    /// What the Mac takes beyond the version (RemoteWire.swift, `caps`), as last heard: asked also while it is out of reach.
+    private(set) var macTakes: Set<String> = Set(Vault.defaults.stringArray(forKey: "macTakes") ?? [])
+    var largest: Int { macTakes.contains("parts") ? RemoteWire.maxInParts : RemoteWire.maxUpload }
+    /// Files going in pieces: what the Mac said to each last, and who waits for it to say something.
+    private struct Going { var said: Result<Int, Error>?; var waiter: CheckedContinuation<Int, Error>? }
+    private var going: [UUID: Going] = [:]
+    /// A file coming from the Mac: its request, name, bytes here and in all; nil bytes: over.
+    var onFile: ((UUID, String, (got: Int, all: Int)?) -> Void)?
     /// Files asked for (`fetch`), by request; the Mac sends them one after another.
     private var fetches: [UUID: CheckedContinuation<Fetched, Error>] = [:]
     /// The file coming in now: its header said how many bytes follow; they are written to `url` as they arrive.
-    private var incoming: (req: UUID, url: URL, handle: FileHandle, left: Int, stamp: String?)?
+    private var incoming: (req: UUID, url: URL, handle: FileHandle, left: Int, all: Int, stamp: String?)?
 
     /// A file from the Mac, written to a file of its own here.
     struct Fetched: Sendable {
@@ -108,11 +116,13 @@ final class MacSession {
         return await withCheckedContinuation { liveWaiters.append($0) }
     }
 
-    /// Sends a file and waits for the Mac's `uploaded`; the id goes into `send` or `new`.
-    func upload(_ url: URL, name: String) async throws -> UUID {
+    /// Sends a file and waits for the Mac's `uploaded`; the id goes into `send` or `new`. In pieces where the Mac takes them: `file` is
+    /// the file's own id, by which it goes on after a lost link; `progress` hears the bytes sent and says whether to go on.
+    func upload(_ url: URL, name: String, file: UUID = UUID(), progress: (Int) -> Bool = { _ in true }) async throws -> UUID {
         guard phase == .live else { throw Failure(text: Text.notConnected) }
+        if macTakes.contains("parts") { return try await inPieces(url, name: name, id: file, progress: progress) }
         guard let data = try? Data(contentsOf: url, options: .mappedIfSafe) else { throw Failure(text: Text.unreadable) }
-        guard data.count <= RemoteWire.maxUpload else { throw Failure(text: Text.tooBig) }
+        guard data.count <= RemoteWire.maxUpload else { throw Failure(text: Text.tooBig(RemoteWire.maxUpload)) }
         let id = UUID()
         var f = Frame(.upload)
         f.upload = id
@@ -126,6 +136,68 @@ final class MacSession {
             }
         }
         return id
+    }
+
+    private func inPieces(_ url: URL, name: String, id: UUID, progress: (Int) -> Bool) async throws -> UUID {
+        guard let size = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.size] as? Int, let h = try? FileHandle(forReadingFrom: url) else {
+            throw Failure(text: Text.unreadable)
+        }
+        defer { try? h.close() }
+        guard size <= RemoteWire.maxInParts else { throw Failure(text: Text.tooBig(RemoteWire.maxInParts)) }
+        var f = Frame(.upload)
+        f.upload = id
+        f.name = name
+        f.size = size
+        f.index = 0
+        going[id] = Going()
+        defer { going[id] = nil }
+        link.send(f)
+        // From where the Mac has it; -1: all of it.
+        var at = try await said(id)
+        guard at >= 0 else { return id }
+        try h.seek(toOffset: UInt64(at))
+        let handle = h   // read by one piece's task at a time
+        while at < size {
+            guard progress(at) else { stop(id); throw Failure(text: "") }
+            let piece = await Task.detached(priority: .userInitiated) { (try? handle.read(upToCount: RemoteWire.fileChunk)) ?? Data() }.value
+            guard !piece.isEmpty else { stop(id); throw Failure(text: Text.unreadable) }
+            // The Mac could not write it, or the link went.
+            if case .failure(let e)? = going[id]?.said { throw e }
+            guard phase == .live else { throw Failure(text: Text.notConnected) }
+            try await withCheckedThrowingContinuation { (c: CheckedContinuation<Void, Error>) in
+                link.sendBinary(piece) { e in if e != nil { c.resume(throwing: Failure(text: Text.notConnected)) } else { c.resume() } }
+            }
+            at += piece.count
+        }
+        guard progress(at) else { stop(id); throw Failure(text: "") }
+        _ = try await said(id)
+        return id
+    }
+
+    /// The Mac's next word about a file going in pieces: from which byte it wants it, or -1 when it has it.
+    private func said(_ id: UUID) async throws -> Int {
+        if let r = going[id]?.said { going[id]?.said = nil; return try r.get() }
+        guard phase == .live else { throw Failure(text: Text.notConnected) }
+        return try await withCheckedThrowingContinuation { going[id]?.waiter = $0 }
+    }
+
+    private func say(_ r: Result<Int, Error>, of id: UUID) {
+        guard let w = going[id]?.waiter else { going[id]?.said = r; return }
+        going[id]?.waiter = nil
+        w.resume(with: r)
+    }
+
+    private func stop(_ id: UUID) {
+        var f = Frame(.uploadDrop)
+        f.upload = id
+        send(f)
+    }
+
+    /// A file asked for is not wanted any more. An older Mac sends it to its end, and the bytes are passed over.
+    func stopFetch(_ req: UUID) {
+        guard fetches[req] != nil else { return }
+        if macTakes.contains("parts") { var f = Frame(.fetchStop); f.req = req; send(f) }
+        finishFetch(req, error: Failure(text: ""))
     }
 
     /// Asks the Mac for one of a chat's files (a picture's preview of at most `px` pixels, or the file itself) and waits
@@ -175,7 +247,7 @@ final class MacSession {
             finishFetch(req, error: Failure(text: Text.unreadable))
             return
         }
-        incoming = (req, url, h, max(0, f.size ?? 0), f.stamp)
+        incoming = (req, url, h, max(0, f.size ?? 0), max(0, f.size ?? 0), f.stamp)
         if incoming?.left == 0 { completeIncoming() }
     }
 
@@ -189,6 +261,7 @@ final class MacSession {
         }
         i.left -= d.count
         incoming = i
+        onFile?(i.req, i.url.lastPathComponent, (i.all - i.left, i.all))
         if i.left <= 0 { completeIncoming() }
     }
 
@@ -196,6 +269,7 @@ final class MacSession {
         guard let i = incoming else { return }
         incoming = nil
         try? i.handle.close()
+        onFile?(i.req, i.url.lastPathComponent, nil)
         fetchDirs[i.req] = nil
         fetches.removeValue(forKey: i.req)?.resume(returning: Fetched(url: i.url, name: i.url.lastPathComponent, stamp: i.stamp))
     }
@@ -205,6 +279,7 @@ final class MacSession {
             incoming = nil
             try? i.handle.close()
             try? FileManager.default.removeItem(at: i.url.deletingLastPathComponent())
+            onFile?(req, i.url.lastPathComponent, nil)
         }
         fetchDirs[req] = nil
         fetches.removeValue(forKey: req)?.resume(throwing: error)
@@ -255,12 +330,17 @@ final class MacSession {
                 link.send(h)
                 return
             case .welcome:
+                let takes = f.caps ?? []
+                if Set(takes) != macTakes { macTakes = Set(takes); Vault.defaults.set(takes, forKey: "macTakes") }
                 phase = .live
                 let w = liveWaiters
                 liveWaiters = []
                 for c in w { c.resume(returning: true) }
             case .uploaded:
-                if let id = f.upload, let w = waiters.removeValue(forKey: id) { w.resume() }
+                if let id = f.upload, let w = waiters.removeValue(forKey: id) { w.resume() } else if let id = f.upload { say(.success(-1), of: id) }
+                return
+            case .uploadMore:
+                if let id = f.upload { say(.success(max(0, f.index ?? 0)), of: id) }
                 return
             case .file:
                 began(f)
@@ -271,6 +351,7 @@ final class MacSession {
                 if let id = f.upload, let w = waiters.removeValue(forKey: id) {
                     w.resume(throwing: Failure(text: f.text ?? Text.notConnected))
                 }
+                if let id = f.upload { say(.failure(Failure(text: f.text ?? Text.notConnected)), of: id) }
                 // A file the Mac could not send (not in the chat, gone, too big, cut off): its request fails with the
                 // Mac's words, and it is not shown as a notice of the chat.
                 // Only a file's request: a refused message names its request too, and taken here it was never told (the draft
@@ -295,6 +376,7 @@ final class MacSession {
         let w = waiters
         waiters = [:]
         for (_, c) in w { c.resume(throwing: Failure(text: Text.notConnected)) }
+        for id in Array(going.keys) { say(.failure(Failure(text: Text.notConnected)), of: id) }
         if let i = incoming { finishFetch(i.req, error: Failure(text: Text.notConnected)) }
         for req in Array(fetches.keys) { finishFetch(req, error: Failure(text: Text.notConnected)) }
         let l = liveWaiters

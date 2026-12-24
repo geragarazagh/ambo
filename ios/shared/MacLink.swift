@@ -37,6 +37,9 @@ final class MacLink {
     /// lost during an upload is still found. Moved on while bytes leave (watchUpload): a longer upload is not cut.
     private var binarySince: Date?
     private static let uploadQuiet: TimeInterval = 300
+    /// The same for a file going in pieces: a megabyte nobody takes for so long means the Mac is gone.
+    private static let pieceQuiet: TimeInterval = 40
+    private var quiet = uploadQuiet
 
     /// How long all attempts together may take before the link says closed (the caller retries later).
     private static let attemptTimeout: TimeInterval = 8
@@ -108,6 +111,7 @@ final class MacLink {
         guard let c = connection else { done(.posix(.ENOTCONN)); return }
         let md = NWProtocolWebSocket.Metadata(opcode: .binary)
         if binaryOut == 0 { binarySince = Date() }
+        quiet = data.count > RemoteWire.fileChunk ? Self.uploadQuiet : Self.pieceQuiet
         binaryOut += 1
         c.send(content: data, contentContext: .init(identifier: "b", metadata: [md]), completion: .contentProcessed { [weak self] e in
             MainActor.assumeIsolated {
@@ -246,7 +250,7 @@ final class MacLink {
                 guard let self, self.connection === c else { return }
                 if self.binaryOut > 0 { self.watchUpload(c) } else { self.report = nil }
                 // An upload on its way: no ping now (it would wait behind the upload's bytes); the next tick after it.
-                if self.binaryOut > 0, let since = self.binarySince, Date().timeIntervalSince(since) < Self.uploadQuiet {
+                if self.binaryOut > 0, let since = self.binarySince, Date().timeIntervalSince(since) < self.quiet {
                     self.pongWaiting = false; return
                 }
                 if self.pongWaiting { self.dropped(); return }
