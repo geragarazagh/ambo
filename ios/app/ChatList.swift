@@ -263,7 +263,7 @@ struct ChatList: View {
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .contentShape(Rectangle())
-                .simultaneousGesture(TapGesture().onEnded { model.showAgain(hit) })
+                .modifier(TapAgain(on: beside && model.selection == .chat(hit.id)) { model.showAgain(hit) })
                 .tag(Route.chat(hit.id))
                 .accessibilityIdentifier("hit-\(hit.title)")
             }
@@ -394,6 +394,15 @@ struct ChatList: View {
     }
 }
 
+/// A tap on a row that is chosen already. Only there: on a row still to be chosen the gesture took the tap from the list.
+private struct TapAgain: ViewModifier {
+    let on: Bool
+    let action: () -> Void
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.onTapGesture(perform: action) } else { content }
+    }
+}
+
 /// A chat's actions, the same in the list's long press and the chat's title menu (everything in
 /// the title menu is also on the long press): Rename, the two copies, Pin.
 struct ChatActions: View {
@@ -511,6 +520,9 @@ struct UndoAnchor: UIViewRepresentable {
     final class AnchorView: UIView {
         weak var manager: UndoManager?
         private var token: NSObjectProtocol?
+        /// Something to take back was just registered with no field in use: a shake must find this view.
+        static let wanted = Notification.Name("ambo.undo.wanted")
+        private var asked: NSObjectProtocol?
         override var canBecomeFirstResponder: Bool { true }
         override var undoManager: UndoManager? { manager ?? super.undoManager }
         /// No keyboard for this responder: an empty input view of no height. Without it, opening any menu of the list
@@ -522,8 +534,12 @@ struct UndoAnchor: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if let t = token { NotificationCenter.default.removeObserver(t); token = nil }
+            if let t = asked { NotificationCenter.default.removeObserver(t); asked = nil }
             guard window != nil else { return }
             claim()
+            asked = NotificationCenter.default.addObserver(forName: Self.wanted, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.claim() }
+            }
             token = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil,
                                                            queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.claim() }

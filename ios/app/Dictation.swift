@@ -202,6 +202,7 @@ final class PhoneDictation {
         let id = s.id
         undo.registerUndo(withTarget: self) { d in MainActor.assumeIsolated { d.bringBack(id) } }
         undo.setActionName(Text.undo)
+        NotificationCenter.default.post(name: UndoAnchor.AnchorView.wanted, object: nil)
     }
 
     /// Undo: its words come into the field of the chat in front, as if it had been ended with «stop». Under a new id, since the Mac was
