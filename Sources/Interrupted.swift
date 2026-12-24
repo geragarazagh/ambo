@@ -59,8 +59,16 @@ enum InterruptedText {
 
     /// The message a continue of `c` sends: the user's last message again when no session was saved, else nil (the app's own).
     static func resend(_ c: Chat) -> Message? {
-        // A chat handed over from another provider: his last message was answered there; the app's own goes, with the conversation.
-        guard c.sessionId == nil, c.handover != true else { return nil }
-        return c.messages.last { $0.role == .user && $0.auto != true }
+        guard c.sessionId == nil else { return nil }
+        return lastAsked(c)
+    }
+
+    /// The last message the engine was given: his own, or the app's continue where a session or a handed-over conversation gives it
+    /// a meaning. His last one alone was, after a continue that did not start, a request answered long ago, asked again. Never
+    /// «/compact».
+    static func lastAsked(_ c: Chat) -> Message? {
+        c.messages.last { m in
+            m.role == .user && (m.auto != true || (m.text == AutoResumeText.message && (c.sessionId != nil || c.handover == true)))
+        }
     }
 }

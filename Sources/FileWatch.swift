@@ -139,6 +139,7 @@ final class FileWatch {
     }
     /// By the system's own list of mounts, which asks no disk anything.
     nonisolated static func onNetwork(_ path: String) -> Bool {
+        guard path.hasPrefix("/Volumes/") else { return false }   // where they are mounted; asked for every file of a chat
         let n = getfsstat(nil, 0, MNT_NOWAIT)
         guard n > 0 else { return false }
         var all = Array(repeating: Darwin.statfs(), count: Int(n))

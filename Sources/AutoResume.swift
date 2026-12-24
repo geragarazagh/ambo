@@ -72,9 +72,9 @@ enum AutoResumeText {
                                                                       queue: nil) { _ in
             MainActor.assumeIsolated { AutoResume.shared.fireDue() }
         })
-        // Due while the internet was down: they go now.
+        // Due while the internet was down: they go once it is back, a few seconds in, when names resolve again.
         tokens.append(NotificationCenter.default.addObserver(forName: Reachability.didChange, object: nil, queue: .main) { _ in
-            MainActor.assumeIsolated { if Reachability.shared.online { AutoResume.shared.fireDue() } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { MainActor.assumeIsolated { AutoResume.shared.fireDue() } }
         })
         // Fresh limits may show a reset a notice gave no time for.
         tokens.append(NotificationCenter.default.addObserver(forName: UsageLimits.didChange, object: nil, queue: nil) { _ in
@@ -124,7 +124,7 @@ enum AutoResumeText {
     /// these many minutes, and then left to him.
     static let again: [TimeInterval] = [5, 10, 20, 40].map { $0 * 60 }
     nonisolated static func isConnection(_ error: String) -> Bool {
-        error.range(of: #"unable to connect|connection (error|refused|reset|failed|closed|timed out)|network|offline|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|fetch failed|no such host|dial tcp"#,
+        error.range(of: #"unable to connect|connection (error|refused|reset|failed|closed|timed out)|timed out|network|offline|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|fetch failed|no such host|dial tcp"#,
                     options: [.regularExpression, .caseInsensitive]) != nil
     }
 

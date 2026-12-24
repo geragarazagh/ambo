@@ -52,6 +52,7 @@ import Foundation
 
     private var turnId: String?                 // the running turn, once Codex named it
     private var turnStarting = false            // turn/start sent, not answered yet
+    private var cut = false                     // stopped, or its turn failed: what is still unread waits for his next message
     private var starting = 0                    // how many messages the unanswered turn/start carries
     private var queued: [String] = []           // steers sent while turn/start was unanswered, or refused by the running turn
     private var steering = 0                    // turn/steer requests not answered yet
@@ -87,6 +88,7 @@ import Foundation
             pieces.markBoundary()
         } else {
             busy = true
+            cut = false
             pieces.newTurn()
             post(.busy(true))
         }
@@ -103,6 +105,7 @@ import Foundation
 
     func interrupt() {
         guard busy else { return }
+        cut = true
         // Sent and not yet in a turn: Stop lets them go here, and the chat hands them again with its next message.
         if waiting.count + queued.count > 0 { emit(.dropped(waiting.count + queued.count)) }
         waiting.removeAll()
@@ -319,12 +322,12 @@ import Foundation
             self.steering -= 1
             if response.error != nil {
                 // The turn ended before the message reached it: the message starts the next turn (or joins it).
-                if self.turnId != expected {
+                if self.turnId != expected, !self.cut {
                     self.submit(content)
                     return
                 }
                 // This turn takes no message (a review, a compaction): it starts the next one, as it would from the queue.
-                self.queued.append(content)
+                if self.cut { self.emit(.dropped(1)) } else { self.queued.append(content) }
             }
             self.finishIfIdle()
         }
@@ -449,12 +452,13 @@ import Foundation
         case .turnCompleted(let turn, let status, let error):
             guard turnId == nil || turn == turnId else { break }
             turnId = nil
+            if status != "completed" { cut = true }
             if status == "failed", !errorShown { emit(.error(error ?? "The Codex turn failed.")) }
             errorShown = false
             if !queued.isEmpty, !turnStarting, phase == .ready {
                 let rest = queued
                 queued.removeAll()
-                startTurn(rest)
+                if cut { emit(.dropped(rest.count)) } else { startTurn(rest) }
             }
             finishIfIdle()
         case .itemStarted(let item):

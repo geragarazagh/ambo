@@ -510,7 +510,7 @@ struct RemoteDevice: Codable, Sendable {
         debugWaiters = [:]
         waiters.forEach { $0(nil) }
         discard(Array(uploads.keys))
-        connection.cancel()
+        out.async { [connection] in connection.cancel() }   // after what was already said
         RemoteServer.shared.ended(self)
     }
 

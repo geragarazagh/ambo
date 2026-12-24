@@ -360,7 +360,7 @@ extension Updates: NSMenuItemValidation {
         if now { now = false; return false }
         guard installer else { return false }
         let n = working()
-        guard n > 0 else { return false }
+        guard n > 0 || Dictation.shared.active else { return false }
         held += 1
         if !waiting {
             waiting = true
@@ -369,7 +369,7 @@ extension Updates: NSMenuItemValidation {
             }
         }
         // Said after this quit has been answered (the alert runs a loop of its own when no window shows).
-        if person { DispatchQueue.main.async { MainActor.assumeIsolated { self.say(n) } } }
+        if person, n > 0 { DispatchQueue.main.async { MainActor.assumeIsolated { self.say(n) } } }
         return true
     }
 

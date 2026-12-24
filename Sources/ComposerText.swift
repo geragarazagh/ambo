@@ -161,8 +161,10 @@ final class ComposerTextView: NSTextView {
 
     /// Paste while a dictation has the text: a locked text view refuses it, but whatever is pasted is taken as a file (`take`). nil: not asked here.
     private func takesFiles(_ a: Selector?) -> Bool? {
-        guard onDictationKey != nil, let a, [#selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:))].contains(a) else { return nil }
+        guard let a, [#selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:))].contains(a) else { return nil }
         let pb = NSPasteboard.general
+        // Otherwise only what the text view knows nothing of: a picture or a PDF alone.
+        if onDictationKey == nil { return pb.availableType(from: [.png, .tiff] + Intake.whole.map(\.type)) != nil ? true : nil }
         return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.availableType(from: [.png, .tiff, .string] + Intake.whole.map(\.type)) != nil
     }
 

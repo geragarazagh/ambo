@@ -183,6 +183,11 @@ extension Harness {
         check("no letter in the field yet", tv.string, "")
         d.take(["is": "text", "text": "Слова.", "marked": "Слова."])
         check("typed meanwhile, after the words", tv.string, "Слова. и")
+        // Send pressed first: what is typed after it is the next message's.
+        composer.draft = ComposerDraft(); sent = nil
+        d.take(["is": "recording"]); press(keyCode: 36, []); press(keyCode: 0, [], "и")
+        d.take(["is": "text", "text": "Отправь.", "marked": "Отправь."])
+        check("typed after Send stays for the next message", sent?.text == "Отправь." && tv.string == "и", true)
         // ⌘W while speaking: the recording ends, and its words go to the chat of that window.
         composer.draft = ComposerDraft(); went = nil
         let closed = here

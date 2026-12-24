@@ -58,7 +58,7 @@ enum ChatStatus: Equatable {
         case .writing: return Words.writing
         case .working: return Words.working
         case .waiting: return Words.waiting
-        case .paused(let until): return String(format: Words.pausedTill, ChatStatus.when(until))
+        case .paused(let until): return until > Date() ? String(format: Words.pausedTill, ChatStatus.when(until)) : Words.paused
         }
     }
 
@@ -77,6 +77,8 @@ enum ChatStatus: Equatable {
         static let working = "Working"
         static let waiting = "Waiting"
         static let pausedTill = "Paused till %@"
+        /// Its time has come and there is no network.
+        static let paused = "Paused"
         /// The words the sidebar's time column may show in place of a time (its width is measured over them).
         static let all = [thinking, running, writing, working, waiting]
     }
@@ -240,6 +242,8 @@ struct ComposerDraft {
     private var errorThisTurn = false
     /// Stop was pressed in the running turn: its end sends nothing from the queue.
     private var stopAsked = false
+    /// The error on the line is a failed compaction's: Try Again asks for the compaction again.
+    private var compactFailed = false
     /// The running turn is an automatic continue, and how many of them in a row met no connection.
     private var continuesItself = false
     private var continueTries = 0
@@ -379,7 +383,8 @@ struct ComposerDraft {
         if let e = lastError, let c = chat {
             let line = statusActions.map(\.title)
             if let paused = ChatStatus.paused(c) {
-                return TranscriptView.status(paused.word + " · " + AutoResume.shown(e, reset: nil), actions: line)
+                let why = (c.autoResume ?? .distantFuture) <= Date() ? Text.offline : AutoResume.shown(e, reset: nil)
+                return TranscriptView.status(paused.word + " · " + why, actions: line)
             }
             if let at = resumeTime(c) {
                 let reset = AutoResume.noticeReset(c) ?? at.addingTimeInterval(-AutoResume.delay)
@@ -529,10 +534,9 @@ struct ComposerDraft {
     /// message answered nothing, and the message stayed in the transcript as if it had been read.
     private func tryAgain() {
         guard let c = chat else { return }
-        let asked = c.messages.last { $0.role == .user }
-        if let asked, asked.auto == true, asked.text == Compaction.command(c.provider) {
-            compact()   // a compaction failed: «Continue…» began a turn nobody asked for
-        } else if let asked, c.undelivered == true || c.sessionId == nil || Compaction.isCommand(asked.text) {
+        if compactFailed { compact(); return }   // «Continue…» began a turn nobody asked for
+        let asked = Interrupted.lastAsked(c)
+        if let asked, c.undelivered == true || c.sessionId == nil || Compaction.isCommand(asked.text) {
             // Ambo's own «Continue…» that reached nobody too: his message before it was answered already.
             resend(asked)
         } else {
@@ -603,7 +607,7 @@ struct ComposerDraft {
         if c.interrupted == true { nextTurnContinues = true }
         if c.interrupted == true, let his = Interrupted.resend(c) {
             resend(his)
-        } else if c.undelivered == true, let last = c.messages.last(where: { $0.role == .user }) {
+        } else if c.undelivered == true, let last = Interrupted.lastAsked(c) {
             resend(last)   // as Try Again: the session never saw it
         } else {
             send(text: AutoResumeText.message, attachments: [], quote: nil, auto: true)
@@ -616,6 +620,7 @@ struct ComposerDraft {
         Chats.shared.recover(id)
         endAssistantIfOpen()
         openThinking = nil
+        compactFailed = false
         store.update(id) {
             $0.undelivered = nil
             $0.lastError = nil
@@ -646,6 +651,7 @@ struct ComposerDraft {
         // Before the call: an engine that cannot start says so from within it.
         compactTurn = true
         guard e.compact() else { compactTurn = false; return false }
+        if compactFailed { compactFailed = false; lastError = nil }
         idleNotice = nil
         compactNext = false
         store.update(id) {
@@ -705,6 +711,7 @@ struct ComposerDraft {
     func clearResetNotice() {
         guard lastError != nil || chat?.lastError != nil else { return }
         lastError = nil
+        compactFailed = false
         store.update(id) { $0.lastError = nil }
         notifyStatus()
     }
@@ -734,9 +741,11 @@ struct ComposerDraft {
               elsewhere: Bool = false, dictated: Bool = false) {
         guard let c = chat else { return }
         if !auto { continuesItself = false; continueTries = 0 }
+        wentOnIn = nil   // the work goes on here: Continue on Codex begins anew
         // Written to, a chat in Recently Deleted is back in the list (his word 2026-12-19: nothing goes on out of sight).
         Chats.shared.recover(id)
-        if busy, !auto, !fromQueue, FollowUp.current == .queue {
+        // A compaction is no talk to join: the message goes after it, or its answer was taken for the compaction's.
+        if busy, !auto, !fromQueue, FollowUp.current == .queue || compactTurn {
             // Typed right after Stop, while the turn is still ending: the user goes on, so the queue does too.
             if stopAsked { goOnAfterStop = true }
             enqueue(QueuedMessage(id: UUID(), text: text, attachments: attachments, quote: quote), elsewhere: elsewhere)
@@ -761,6 +770,7 @@ struct ComposerDraft {
         if !busy { m.model = Catalog.canonical(c.model); m.provider = c.provider }
         let first = c.messages.isEmpty && c.title.isEmpty
         compactDeclined = false
+        compactFailed = false
         store.update(id) {
             if !busy { $0.undelivered = nil }
             if first {
@@ -1358,9 +1368,15 @@ struct ComposerDraft {
             notice = nil
             if busy { errorThisTurn = true }
             AutoResume.shared.failed(id)
-            // A compaction's limit asks for no continue, now or from the limits fetched after it (AutoResume.armFromLimits).
-            if compactTurn, let c = chat { AutoResume.shared.neverArm(c) }
-            var resume = !AutoResume.on || compactTurn ? nil : AutoResume.time(for: e, provider: chat?.provider ?? .claude,
+            if compactTurn {
+                // On the line for now, and not in the chat's file: read after a relaunch, it was taken for a failed turn. A limit it met
+                // asks for no continue, now or from the limits fetched after it (AutoResume.armFromLimits).
+                compactFailed = true
+                if let c = chat { AutoResume.shared.neverArm(c) }
+                notifyStatus()
+                return
+            }
+            var resume = !AutoResume.on ? nil : AutoResume.time(for: e, provider: chat?.provider ?? .claude,
                                                                           model: chat.map { Catalog.info($0.model, provider: $0.provider).name }, limits: UsageLimits.of(chat?.provider ?? .claude).current)
             if resume == nil, AutoResume.on, continuesItself, !stopAsked, chat?.autoResume == nil, continueTries < AutoResume.again.count, unreached || AutoResume.isConnection(e) {
                 resume = Date().addingTimeInterval(AutoResume.again[continueTries])
@@ -1417,7 +1433,7 @@ struct ComposerDraft {
         // error (a usage limit would only fail it again; the automatic continue or the user's message goes first).
         // A compaction that failed («Not enough messages to compact.») is no reason to hold the message it was chosen for.
         let compactionFailed = compactTurn && errorThisTurn && c.undelivered != true
-            && !(c.lastError.map { AutoResume.isLimit($0, provider: c.provider) } ?? false)
+            && !(lastError.map { AutoResume.isLimit($0, provider: c.provider) } ?? false)
         compactTurn = false
         let goesOn = (!stopAsked || goOnAfterStop) && (!errorThisTurn || compactionFailed) && !queued.isEmpty
         // Unread means «your turn»: not while a command, a helper, a wake-up or a queued message keeps the chat at work

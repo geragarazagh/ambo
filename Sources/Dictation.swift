@@ -17,8 +17,9 @@ import Security
     func dictationChanged()
     /// The words, to be put where the person was typing; `send`: and sent at once.
     func dictated(_ text: String, send: Bool)
-    /// Nothing will come: STT is recording for another app (`busy`), or it failed or ended.
-    func dictationFailed(busy: Bool)
+    /// Nothing will come: STT is recording for another app (`busy`), or it failed or ended. `kept`: STT said so itself of a
+    /// recording it has.
+    func dictationFailed(busy: Bool, kept: Bool)
     /// The chat in the composer now.
     var dictationChat: UUID? { get }
 }
@@ -287,7 +288,7 @@ import Security
 
     private func lost() {
         let f = field, open = state != .off && state != .ready
-        defer { if open { Diag.log("dictation.lost", [:]); f?.dictationFailed(busy: false) } }
+        defer { if open { Diag.log("dictation.lost", [:]); f?.dictationFailed(busy: false, kept: false) } }
         source?.cancel()
         source = nil
         fd = -1
@@ -396,6 +397,7 @@ import Security
             added = []
             sendAfter = false
             stopped = nil
+            late = nil
             askedAt = .distantPast
             // Begun before it came to Ambo: its first minutes are counted too.
             let begun = Date().addingTimeInterval(-(d["seconds"] as? Double ?? 0))
@@ -416,7 +418,8 @@ import Security
             ended()
             show(.reading)
         case "text":
-            let text = d["text"] as? String ?? "", f = field, chat = self.chat, send = sendAfter
+            let text = d["text"] as? String ?? "", f = field, chat = self.chat ?? late, send = sendAfter
+            late = nil
             keep(text: text, marked: d["marked"] as? String ?? text, added: added, chat: chat)
             over()
             if let f, f.dictationChat == chat {
@@ -430,22 +433,25 @@ import Security
             let busy = d["why"] as? String == "busy", f = field ?? front()
             // Busy with a dictation already running here is the answer to a second «start».
             if since != nil, busy { return }
+            let kept = !busy && since != nil
             over()
-            f?.dictationFailed(busy: busy)
+            f?.dictationFailed(busy: busy, kept: kept)
         default: break
         }
     }
 
     /// An STT that hangs while it reads held the field for good. It has a minute, or as long as was spoken; the words that
-    /// come later all the same go to the composer in front.
+    /// come later all the same go into the draft of the chat they were said in.
+    private var late: UUID?
     private func waitForWords() {
         let turn = stopped, spoken = Double(levels.count) * 0.05
         DispatchQueue.main.asyncAfter(deadline: .now() + max(60, spoken)) { [weak self] in
             guard let self, self.state == .reading, self.stopped == turn else { return }
             Diag.log("dictation.failed", ["why": "no answer"])
-            let f = self.field
+            let f = self.field, chat = self.chat
             self.over()
-            f?.dictationFailed(busy: false)
+            self.late = chat
+            f?.dictationFailed(busy: false, kept: false)
         }
     }
 

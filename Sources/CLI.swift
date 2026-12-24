@@ -1215,8 +1215,9 @@ enum CommandSocket {
                 guard app.main != nil else { return .error("Ambo is still starting.") }
                 if !TestShot.offscreen { NSApp.activate() }   // a test copy off every screen never takes the user's focus
                 guard let id = app.startNewChat(model: model, effort: effort) else { return .none }
-                // At the drafts' limit it is the person's oldest draft: it keeps its folder, as its model.
-                if let folder, Store.shared.chat(id)?.isDraftWithText != true { Chats.shared.controller(id).moveTo(folder: folder) }
+                // At the drafts' limit New Chat is the person's oldest draft: no chat for a script to write into.
+                guard Store.shared.chat(id)?.isDraftWithText != true else { return .error("There are \(Store.maxDrafts) drafts: send or delete one first.") }
+                if let folder { Chats.shared.controller(id).moveTo(folder: folder) }
                 return .line(id.uuidString.lowercased())
             }
             let c = Store.shared.newDraft(model: model, effort: effort ?? Catalog.effort(Catalog.lastUsed.effort, for: model))
