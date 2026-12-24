@@ -347,13 +347,14 @@ struct Transcript: View {
         if route != .new, c?.loaded != true {
             Waiting(live: model.phase == .live)
         } else {
-            let rows = c.map {
+            let all = c.map {
                 builder.rows($0, openRuns: model.openRuns, openSteps: model.openSteps, live: model.phase == .live,
                              helpers: model.helpersChat == $0.id && !model.helpers.isEmpty)
             } ?? []
+            let (rows, place) = FeedPlace.mark(all, model.found.flatMap { $0.chat == c?.id ? $0 : nil })
             let jump = feedJump
             GeometryReader { g in
-                Feed(rows: rows, route: route, chat: c?.id, insets: EdgeInsets(top: g.safeAreaInsets.top, leading: 0, bottom: g.safeAreaInsets.bottom, trailing: 0), jumps: jump.taps, sends: model.sends, model: model,
+                Feed(rows: rows, route: route, chat: c?.id, insets: EdgeInsets(top: g.safeAreaInsets.top, leading: 0, bottom: g.safeAreaInsets.bottom, trailing: 0), jumps: jump.taps, sends: model.sends, place: place, model: model,
                      // A moment later: the feed may say it while SwiftUI updates this very screen.
                      away: { on in DispatchQueue.main.async { jump.set(on) } },
                      // Once per open, after open.shown (AmboModel): the feed's end was drawn in sight.
@@ -371,11 +372,13 @@ struct Transcript: View {
 struct UserPill: View {
     let message: RemoteMessage
     var onQuote: ((String) -> Void)?
+    @Environment(\.foundWords) private var words
     static let stampFont = Font.caption2.monospacedDigit()
 
     /// The user's words as typed, the web addresses in them as links.
-    private static func linked(_ text: String) -> AttributedString {
+    private static func linked(_ text: String, _ words: SearchWords?) -> AttributedString {
         var out = AttributedString(text)
+        out.mark(words)
         guard text.contains("http") || text.contains("www."), let detector else { return out }
         for m in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let url = m.url, let r = Range(m.range, in: text), let at = Range(r, in: out) else { continue }
@@ -418,12 +421,12 @@ struct UserPill: View {
                             switch p {
                             case .quote(let q): QuoteBar(text: q)
                             case .text(let t):
-                                if i < pieces.count - 1 { SwiftUI.Text(Self.linked(t)) } else {
+                                if i < pieces.count - 1 { SwiftUI.Text(Self.linked(t, words)) } else {
                                     // The user's send time inside the bubble at its bottom right (MessageTimes, MarkdownBlocks.swift),
                                     // Telegram's way: an invisible copy of the time ends the user's last line and keeps its room (on a
                                     // full line it takes a line of its own), the time itself stands in the corner. The space
                                     // before it, widened, is the least gap and the one place the line may break.
-                                    SwiftUI.Text("\(SwiftUI.Text(Self.linked(t)))\(SwiftUI.Text(verbatim: " ").kerning(8))\(SwiftUI.Text(verbatim: stamp).font(Self.stampFont).foregroundStyle(.clear))")
+                                    SwiftUI.Text("\(SwiftUI.Text(Self.linked(t, words)))\(SwiftUI.Text(verbatim: " ").kerning(8))\(SwiftUI.Text(verbatim: stamp).font(Self.stampFont).foregroundStyle(.clear))")
                                         .accessibilityLabel(SwiftUI.Text(verbatim: t))   // the user's words; the time is its own element
                                 }
                             }

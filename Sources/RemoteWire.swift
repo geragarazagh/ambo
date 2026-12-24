@@ -312,6 +312,8 @@ struct RemoteHit: Codable, Sendable, Equatable, Identifiable {
     var snippet: String      // one line around the first match (or the chat's last message when only the title matched)
     var archived: Bool       // always false, as RemoteChat's
     var updated: Date
+    // Added within version 2.
+    var message: UUID? = nil // the message (or the step of work) that holds the words: the phone opens the chat there; nil: the title or a draft
 }
 
 /// A file added to the message while a dictation was being said, and the second of it.

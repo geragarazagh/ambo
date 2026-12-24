@@ -422,14 +422,19 @@ struct ProseView: UIViewRepresentable {
     }
 
     /// Whether the text changed.
-    @discardableResult static func fill(_ v: UITextView, _ c: Coordinator, text: String, color: UIColor?, size: DynamicTypeSize) -> Bool {
-        let key = "\(size)|\(color.map { "\($0)" } ?? "")|" + text
+    @discardableResult static func fill(_ v: UITextView, _ c: Coordinator, text: String, color: UIColor?, size: DynamicTypeSize, marks: String? = nil) -> Bool {
+        let key = "\(marks ?? "")|\(size)|\(color.map { "\($0)" } ?? "")|" + text
         guard c.key != key else { return false }
         c.key = key
         var s = rendered(text, size)
         if let color {
             let m = NSMutableAttributedString(attributedString: s)
             m.addAttribute(.foregroundColor, value: color, range: NSRange(location: 0, length: m.length))
+            s = m
+        }
+        if let marks {
+            let m = NSMutableAttributedString(attributedString: s)
+            for r in SearchWords(marks).ranges(in: s.string) { m.addAttribute(.backgroundColor, value: UIColor.foundMark, range: NSRange(r, in: s.string)) }
             s = m
         }
         v.attributedText = s
@@ -445,6 +450,18 @@ struct ProseView: UIViewRepresentable {
         let h = ceil(ruler.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height)
         heights.setObject(NSNumber(value: Double(h)), forKey: key, cost: key.length)
         return h
+    }
+
+    /// How far down the text the words begin.
+    static func place(_ words: SearchWords, in text: String, size: DynamicTypeSize, width: CGFloat) -> CGFloat? {
+        let s = rendered(text, size)
+        return words.best(in: s.string).flatMap { place(NSRange($0, in: s.string), in: s, width: width) }
+    }
+    static func place(_ r: NSRange, in s: NSAttributedString, width: CGFloat) -> CGFloat {
+        ruler.attributedText = s
+        // The height down to the words' line: that of the text cut after them.
+        ruler.attributedText = s.attributedSubstring(from: NSRange(location: 0, length: r.location + r.length))
+        return max(0, ruler.sizeThatFits(CGSize(width: width, height: .greatestFiniteMagnitude)).height - 22)
     }
 
     private static func rendered(_ text: String, _ size: DynamicTypeSize) -> NSAttributedString {
@@ -538,6 +555,7 @@ struct ProseView: UIViewRepresentable {
 
 struct CodeView: View {
     let code: String
+    @Environment(\.foundWords) private var words
     @State private var copied = false
     @State private var uncopy: Task<Void, Never>?
 
@@ -567,7 +585,7 @@ struct CodeView: View {
 
     private var block: some View {
         ScrollView(.horizontal) {
-            Text(code)
+            Text({ var a = AttributedString(code); a.mark(words); return a }())
                 .font(.system(.callout, design: .monospaced))
                 .textSelection(.enabled)
                 .fixedSize(horizontal: true, vertical: false)

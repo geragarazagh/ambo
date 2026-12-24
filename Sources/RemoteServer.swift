@@ -1495,15 +1495,17 @@ enum RemoteSearch {
 
     static func hits(_ q: String, in chats: [Chat]) -> [RemoteHit] {
         var out: [RemoteHit] = []
-        for c in chats where c.matches(q) {
-            out.append(RemoteHit(id: c.id, title: c.listTitle.isEmpty ? "New Chat" : c.listTitle, snippet: snippet(q, c), archived: false, updated: c.updated))
+        for c in chats {
+            guard let h = c.hit(q) else { continue }
+            out.append(RemoteHit(id: c.id, title: c.listTitle.isEmpty ? "New Chat" : c.listTitle, snippet: snippet(q, h) ?? c.preview, archived: false,
+                                 updated: c.updated, message: h.message))
             if out.count >= limit { break }
         }
         return out
     }
 
-    static func snippet(_ q: String, _ c: Chat) -> String {
-        guard let h = c.hit(q), let text = h.text else { return c.preview }
+    static func snippet(_ q: String, _ h: ChatSearch.Hit) -> String? {
+        guard let text = h.text else { return nil }
         guard !h.file, let r = SearchWords(q).best(in: text) else { return text }
         return around(r, in: text)
     }

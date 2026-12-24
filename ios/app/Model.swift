@@ -217,6 +217,22 @@ final class AmboModel {
     private(set) var hitsQuery = ""
     private(set) var hits: [RemoteHit] = []
 
+    /// The place a search found in the chat now open: the feed goes to it, and the words stay marked until the chat is left or
+    /// written to.
+    struct Found: Equatable {
+        let chat: UUID
+        let query: String
+        /// Tells one opening from the next.
+        let count: Int
+        /// As the Mac named it (nil from an older Mac, or when only the title has the words), then as the chat itself has it.
+        var message: UUID?
+        /// The run of work whose step it is.
+        var run: UUID?
+        var settled = false
+    }
+    private(set) var found: Found?
+    @ObservationIgnored private var founds = 0
+
     @ObservationIgnored private let session = MacSession()
     let dictation = PhoneDictation()
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -601,6 +617,7 @@ final class AmboModel {
             c.queued = f.queued ?? []
             c.commands = f.commands ?? []
             c.loaded = true
+            if let f = found, f.chat == id, !f.settled { found = settled(f, in: c) }
             if c.busy { working = id } else if working == id { working = nil; sayAnswer(c) }
             current = c
             if let o = opening, o.id == id {
@@ -739,9 +756,14 @@ final class AmboModel {
         // A sound of the chat left behind stops, as on leaving the app (Audio.swift).
         let shown: UUID? = if case .chat(let id)? = selection { id } else { nil }
         PhoneAudio.shared.left(for: shown)
+        found = nil
         guard case .chat(let id)? = selection else {
             if selection == nil { current = nil }
             return
+        }
+        if !searchQuery.isEmpty, hitsQuery == searchQuery, let h = hits.first(where: { $0.id == id }) {
+            founds += 1
+            found = Found(chat: id, query: searchQuery, count: founds, message: h.message)
         }
         guard current?.id != id else { return }
         let row = chat(id)
@@ -751,6 +773,26 @@ final class AmboModel {
         c.pinned = row?.pinned ?? false
         current = c
         open(id, why: "select")
+    }
+
+    /// Where the words stand in the chat as it came: the message the Mac named, else the newest that holds them, what was said before
+    /// what was thought or done (the Mac's ChatSearch.hit). A step's run is opened, or its words would stay hidden.
+    private func settled(_ f: Found, in c: OpenChat) -> Found {
+        var f = f
+        f.settled = true
+        let all = SearchWords(f.query), left = all.missing(from: c.title), wanted = left.isEmpty ? all.words : left
+        func has(_ t: String) -> Bool { wanted.allSatisfy { t.range(of: $0, options: SearchWords.options) != nil } }
+        if f.message == nil || !c.messages.contains(where: { $0.id == f.message }) {
+            func step(_ s: RemoteStep) -> Bool { f.message.map { $0 == s.id } ?? has([s.detail, s.input ?? "", s.output ?? ""].joined(separator: "\n")) }
+            if f.message == nil { f.message = c.messages.last { has(([$0.text, $0.quote ?? ""] + $0.files).joined(separator: "\n")) }?.id }
+            if f.message == nil || !c.messages.contains(where: { $0.id == f.message }), let r = c.runs.last(where: { $0.steps.contains(where: step) }),
+               let s = r.steps.last(where: step) {
+                (f.run, f.message) = (r.id, s.id)
+                openRuns.insert(r.id)
+                openSteps.insert(s.id)
+            }
+        }
+        return f
     }
 
     private func open(_ id: UUID, why: String) { send(open: id, why: why) }
@@ -1027,6 +1069,7 @@ final class AmboModel {
         outgoing.append(o)
         if route == .new, newAsked == nil { newAsked = o.id }
         sends += 1
+        found = nil
         // Written to, a chat in Recently Deleted is back: the Mac does it as the message comes, shown here at once.
         if case .chat(let id) = route { restoreShown(id) }
         pump()

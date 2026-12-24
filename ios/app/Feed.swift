@@ -35,6 +35,53 @@ struct FeedRow: Equatable {
     var gap: CGFloat
     var kind: Kind
     var live = Live.no
+    /// The words of the search that led here, in the rows of the message it found.
+    var marks: String? = nil
+}
+
+/// Where the feed goes when the chat was opened from a search.
+struct FeedPlace: Equatable {
+    let count: Int
+    let row: String
+    let query: String
+
+    /// The found message's rows marked, and the one of them that holds the most of the words.
+    @MainActor static func mark(_ rows: [FeedRow], _ found: AmboModel.Found?) -> ([FeedRow], FeedPlace?) {
+        guard let f = found, f.settled, let m = f.message else { return (rows, nil) }
+        let words = SearchWords(f.query), whole = f.run.map { "run-\($0)" } ?? "\(m)", part = whole + "-"
+        var out = rows, best: (row: String, words: Int)?
+        for i in rows.indices where rows[i].id == whole || rows[i].id.hasPrefix(part) || rows[i].id == "files-\(m)" {
+            out[i].marks = f.query
+            let n = words.words.count - words.missing(from: text(rows[i].kind)).count
+            if n > best?.words ?? -1 { best = (rows[i].id, n) }
+        }
+        return (out, best.map { FeedPlace(count: f.count, row: $0.row, query: f.query) })
+    }
+
+    static func text(_ k: FeedRow.Kind) -> String {
+        switch k {
+        case .pill(let m): ([m.quote ?? "", m.text] + m.files).joined(separator: "\n")
+        case .prose(let t, _), .auto(let t), .block(.code(let t), _, _): t
+        case .block(.table(let r), _, _): r.map { $0.joined(separator: " ") }.joined(separator: "\n")
+        case .files(let f): f.map(\.name).joined(separator: "\n")
+        default: ""
+        }
+    }
+}
+
+extension EnvironmentValues {
+    @Entry var foundWords: SearchWords? = nil
+}
+extension UIColor {
+    /// The system's yellow of a found word, as Notes and Safari mark it, faint enough for the text over it in both appearances.
+    static let foundMark = UIColor.systemYellow.withAlphaComponent(0.45)
+}
+extension AttributedString {
+    mutating func mark(_ words: SearchWords?) {
+        guard let words else { return }
+        let s = String(characters)
+        for r in words.ranges(in: s) { if let at = Range(r, in: self) { self[at].backgroundColor = Color(uiColor: .foundMark) } }
+    }
 }
 
 /// The chat as rows. What is settled is made again only when it changes: the answer being written comes many times a second.
@@ -200,6 +247,8 @@ struct Feed: UIViewRepresentable {
     /// Counts: a tap on the jump button, a message sent. Either brings the user to the end.
     let jumps: Int
     let sends: Int
+    /// What a search found, gone to once.
+    let place: FeedPlace?
     let model: AmboModel
     let away: (Bool) -> Void
     let reachedEnd: () -> Void
@@ -228,6 +277,7 @@ struct Feed: UIViewRepresentable {
         v.update(rows, size: size, insets: UIEdgeInsets(top: insets.top, left: flip ? insets.trailing : insets.leading, bottom: insets.bottom,
                                                         right: flip ? insets.leading : insets.trailing), animation: context.transaction.animation)
         v.bringToEnd(jumps: jumps, sends: sends)
+        v.go(to: place)
     }
 }
 
@@ -241,6 +291,7 @@ private struct FeedRowView: View {
 
     var body: some View {
         content.opacity(row.live == .cut ? FeedView.cutOpacity : 1)
+            .environment(\.foundWords, row.marks.map { SearchWords($0) })
     }
 
     @ViewBuilder private var content: some View {
@@ -537,6 +588,7 @@ private struct FeedRowView: View {
             }
             keepFilling()
         }
+        goToPlace()
         guard !tops.isEmpty else { return }
         // The user came near the first row that stands here before the rest was measured.
         let above = bounds.minY - top(first)
@@ -660,6 +712,53 @@ private struct FeedRowView: View {
         return false
     }
 
+    private var target: FeedPlace?, placed = 0
+    /// To what a search found, once for each opening: before the first frame, so the chat is never seen at its end first.
+    func go(to p: FeedPlace?) {
+        guard let p, p.count != placed else { return }
+        target = p
+        goToPlace()
+    }
+    private func goToPlace() {
+        guard let p = target, bounds.width > 0, !tops.isEmpty, let i = rows.firstIndex(where: { $0.id == p.row }) else { return }
+        target = nil
+        placed = p.count
+        follows = false
+        // The row and a screen over it.
+        while first > 0, first > i || top(i) < bounds.height { fill(bounds.height, seconds: 0) }
+        // The words a third down from the bar, where the eye is, with what led to them above.
+        let y = top(i) + rows[i].gap + down(rows[i], SearchWords(p.query), height: bottom(i) - top(i) - rows[i].gap)
+        move(to: min(max(y - bars.top - window_ * 0.3, lowest), highest))
+        arrange()
+        if gap > max(240, bounds.height / 3) { onAway?(true) }
+        Diag.log("feed.found", ["row": p.row, "rows": rows.count])
+        if let v = shown[p.row]?.view { UIAccessibility.post(notification: .layoutChanged, argument: v) }
+    }
+
+    /// How far down its row the words stand. Prose is laid out for it; the rest is reckoned by lines, exact enough for a place a third
+    /// down the screen.
+    private func down(_ r: FeedRow, _ words: SearchWords, height: CGFloat) -> CGFloat {
+        let w = column.width
+        switch r.kind {
+        case .prose(let t, _): return ProseView.place(words, in: t, size: size, width: w) ?? 0
+        case .pill(let m):
+            guard let at = words.best(in: m.text) else { return 0 }
+            // The bubble's text ends the row; its width is the column's less the room at its left and its sides (UserPill).
+            let s = NSAttributedString(string: m.text, attributes: [.font: UIFont.preferredFont(forTextStyle: .body)])
+            let all = ProseView.place(NSRange(location: 0, length: s.length), in: s, width: w - 48 - 28)
+            return max(0, height - 40 - all + ProseView.place(NSRange(at, in: m.text), in: s, width: w - 48 - 28))
+        case .run(let run, _, _, _):
+            // One line a step until the open one.
+            let lines = run.steps.firstIndex { s in words.missing(from: [s.detail, s.input ?? "", s.output ?? ""].joined(separator: "\n")).isEmpty } ?? 0
+            return min(CGFloat(lines) * 28, height)
+        default:
+            let t = FeedPlace.text(r.kind)
+            guard let at = words.best(in: t) else { return 0 }
+            let before = t[..<at.lowerBound].count { $0 == "\n" }, all = t.count { $0 == "\n" } + 1
+            return height * CGFloat(before) / CGFloat(all)
+        }
+    }
+
     func bringToEnd(jumps: Int, sends: Int) {
         defer { counts = (jumps, sends) }
         guard let counts, counts != (jumps, sends) else { return }
@@ -709,7 +808,7 @@ private struct FeedRowView: View {
 
     private func fill(_ r: FeedRow, in feed: FeedView) {
         guard let prose, let v = view as? UITextView, case .prose(let t, let quiet) = r.kind else { return }
-        ProseView.fill(v, prose, text: t, color: quiet ? .secondaryLabel : nil, size: feed.typeSize)
+        ProseView.fill(v, prose, text: t, color: quiet ? .secondaryLabel : nil, size: feed.typeSize, marks: r.marks)
         prose.onQuote = feed.quote
         prose.openMacFile = feed.opener
         v.alpha = r.live == .cut ? FeedView.cutOpacity : 1
