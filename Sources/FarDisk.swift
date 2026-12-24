@@ -31,7 +31,8 @@ enum FarDisk {
             return unknown
         }
     }
-    static func exists(_ path: String) -> Bool { ask(path, false) { FileManager.default.fileExists(atPath: path) } }
+    /// `unknown`: true where a wrong «gone» would stop the person (Send, with a disk that is only slow to wake).
+    static func exists(_ path: String, unknown: Bool = false) -> Bool { ask(path, unknown) { FileManager.default.fileExists(atPath: path) } }
 
     /// The network disk a path is on, by the system's own list of mounts, which asks no disk anything.
     static func disk(of path: String) -> String? {

@@ -160,10 +160,10 @@ import AppKit
         if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
         // A file gone from the disk stops the message, as in the composer: it stays a draft.
         // Deleted meanwhile, a chat is not brought back by a Send pressed before.
-        guard send, Store.shared.deleted[chat] == nil, !(d.text.isEmpty && d.attachments.isEmpty), d.attachments.allSatisfy({ FileManager.default.fileExists(atPath: $0) }) else {
+        guard send, Store.shared.deleted[chat] == nil, !(d.text.isEmpty && d.attachments.isEmpty), d.attachments.allSatisfy({ FarDisk.exists($0, unknown: true) }) else {
             c.draftEdited(d, by: nil)
             c.saveDraft(d)
-            let gone = d.attachments.filter { !FileManager.default.fileExists(atPath: $0) }
+            let gone = d.attachments.filter { !FarDisk.exists($0, unknown: true) }
             if send, !gone.isEmpty { (NSApp.delegate as? AppDelegate)?.main?.pane.composer.tellGone(gone) }
             return
         }

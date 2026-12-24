@@ -192,6 +192,11 @@ final class PhoneDictation {
         forget(s.id)
     }
 
+    /// Send pressed, and a file meant for the message could not be taken: the words come into the field unsent.
+    func unsend(_ route: Route) {
+        for i in waiting.indices where waiting[i].route == route && waiting[i].send && !waiting[i].away { waiting[i].send = false; waiting[i].save() }
+    }
+
     func mine(_ s: Spoken) -> Bool { s.mac == nil || s.mac == model?.macPin }
 
     private func setAway(_ i: Int) {

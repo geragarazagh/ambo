@@ -422,7 +422,7 @@ private enum Text {
             i.representedObject = c.path
             i.state = c.path == own ? .on : .off
             i.toolTip = WorkingFolder.display(c.path)
-            let icon = NSWorkspace.shared.icon(forFile: c.path)
+            let icon = FinderPictures.shared.icon(for: c.path).copy() as! NSImage   // sized here, and the system's is one for all
             icon.size = NSSize(width: 16, height: 16)
             i.image = icon
             m.addItem(i)
@@ -652,7 +652,7 @@ private enum Text {
             let files = chips.paths
             // A file that left the disk since it was attached (its chip is the faded one): nothing goes, or the model
             // was told of a file it cannot open and the person of nothing. `ambo-cli send` refuses the same.
-            let gone = files.filter { !FileThumbnails.exists($0) }
+            let gone = files.filter { !FarDisk.exists($0, unknown: true) }
             if !gone.isEmpty { tellGone(gone); return }
             sentAt = Date()
             slash.hide()

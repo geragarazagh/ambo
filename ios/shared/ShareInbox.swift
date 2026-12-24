@@ -103,8 +103,10 @@ enum ShareInbox {
     static func sweep() {
         let fm = FileManager.default
         let named = Set(waiting().flatMap { $0.item.files.map { $0.deletingLastPathComponent().lastPathComponent } })
-        for u in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
-        where u.pathExtension != "json" && !named.contains(u.lastPathComponent) {
+        let all = (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
+        // A record that could not be read names its files all the same: they stay as long as it does.
+        let aside = all.filter { $0.pathExtension == "unread" }.compactMap { try? Data(contentsOf: $0) }.map { String(decoding: $0, as: UTF8.self) }
+        for u in all where u.pathExtension != "json" && !named.contains(u.lastPathComponent) && !aside.contains(where: { $0.contains(u.lastPathComponent) }) {
             guard let at = try? u.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate,
                   at < Date().addingTimeInterval(-7 * 86_400) else { continue }
             try? fm.removeItem(at: u)

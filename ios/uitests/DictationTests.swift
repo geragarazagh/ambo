@@ -158,6 +158,27 @@ final class DictationTests: XCTestCase {
         }
     }
 
+    /// Send with the Mac out of reach takes the field along: its row shows the words, and what is typed after stays for the next message.
+    func testAwayTakesItsFieldAlone() throws {
+        app.showChatRow("Timed chat").tap()
+        XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        field.tap(); field.typeText("Before.")
+        mic.tap()
+        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        pause(2)
+        try ask("freeze")
+        pause(1)
+        app.buttons["send"].tap()
+        wait(50, "it waits in a line") { self.pending.count > 0 }
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Before.' AND label CONTAINS 'Dictation'")).firstMatch.exists, "the row says what it took")
+        shot("10-away")
+        field.tap(); field.typeText("Next")
+        try ask("thaw")
+        wait(60, "sent with its own words") { self.pending.count == 0 && self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Before. " , self.word)).count > 0 }
+        XCTAssertEqual(words, "Next")
+        shot("11-away-sent")
+    }
+
     /// The Mac stops answering while one speaks, and iOS ends the app: the sound is kept, and the words come when both are back.
     func testNothingLost() throws {
         app.showChatRow("Long chat").tap()

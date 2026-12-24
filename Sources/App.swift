@@ -178,6 +178,7 @@ import AppKit
 
     func applicationWillTerminate(_ notification: Notification) {
         // What is typed and not sent stays with its chat.
+        Dictation.shared.putTypedThere()
         main?.pane.saveDraftNow()
         standalone.forEach { $0.pane.saveDraftNow() }
         RemoteServer.shared.stop()

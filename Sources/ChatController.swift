@@ -532,7 +532,7 @@ struct ComposerDraft {
     private var wentOnIn: UUID?
 
     /// The chat's folder is not there (renamed, moved, its disk unplugged): nothing can start in it until it is back or another is chosen.
-    private var folderGone: Bool { chat.map { !WorkingFolder.isFolder($0.runFolder) } ?? false }
+    private var folderGone: Bool { chat.map { !WorkingFolder.isFolder($0.runFolder, unknown: true) } ?? false }
 
     /// After an error: the user's last message again when no engine ever had it (the CLI not installed, the folder gone, no
     /// session made), else the app's own continue. «Continue from where you left off.» to a session that never saw the
@@ -540,6 +540,9 @@ struct ComposerDraft {
     private func tryAgain() {
         guard let c = chat else { return }
         if compactFailed { compact(); return }   // «Continue…» began a turn nobody asked for
+        // Pressed beside a retry that waits: failed again, it is tried by itself as before, from the first wait on.
+        let itself = c.autoResume != nil
+        defer { if itself { continuesItself = true; continueTries = 0 } }
         let asked = Interrupted.lastAsked(c)
         if let asked, c.undelivered == true || c.sessionId == nil || Compaction.isCommand(asked.text) {
             // Ambo's own «Continue…» that reached nobody too: his message before it was answered already.

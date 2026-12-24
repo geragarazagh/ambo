@@ -203,6 +203,25 @@ extension Harness {
         d.take(["is": "failed", "why": "x"])
         check("no words came: the letters are kept", all2, ["в"])
         d.deliver = { went = ($0, $1, $2) }
+        // A second one begun by STT's key before the first one's words came: each keeps its own chat, files and Send.
+        here = old; all2 = []
+        composer.draft = ComposerDraft()
+        d.deliver = { all2.append(($0 == old ? "" : "wrong chat ") + $1 + ($2 ? " >" : "")) }
+        d.take(["is": "recording"]); d.added(["/a/1.png"]); press(keyCode: 36, []); d.take(["is": "reading"])
+        d.take(["is": "recording"]); d.added(["/a/2.png"])
+        d.take(["is": "text", "text": "Первая.", "marked": "Первая. [+1]"])
+        check("the first one's words go with its Send", all2, ["Первая. >"])
+        check("and its file", d.heard("Первая.", in: old, files: ["/a/1.png"])?.hasPrefix("Первая. [+1.png]") ?? false, true)
+        check("the second one runs on", { if case .recording = d.state { return true } else { return false } }(), true)
+        d.take(["is": "reading"]); d.take(["is": "text", "text": "Вторая.", "marked": "Вторая. [+1]"])
+        check("its words are its own", composer.draft.text, "Вторая.")
+        check("and its file too", d.heard("Вторая.", in: old, files: ["/a/2.png"])?.hasPrefix("Вторая. [+2.png]") ?? false, true)
+        composer.draft = ComposerDraft()
+        d.take(["is": "recording"]); d.take(["is": "reading"]); d.take(["is": "recording"])
+        d.take(["is": "failed", "why": "x"])
+        check("the first one failed, the second runs on", { if case .recording = d.state { return true } else { return false } }(), true)
+        d.take(["is": "cancelled"])
+        d.deliver = { went = ($0, $1, $2) }
         // Send pressed first: what is typed after it is the next message's.
         composer.draft = ComposerDraft(); sent = nil
         d.take(["is": "recording"]); press(keyCode: 36, []); press(keyCode: 0, [], "и")

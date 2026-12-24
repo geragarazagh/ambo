@@ -561,7 +561,7 @@ final class MarkdownRenderer {
                 paras.append(p)
             case .text:
                 // The stamp before the size: a change between the two then shows as a newer stamp, which re-reads the size.
-                if let url = run.imageURL, let path = localPath(url), case let stamp = FileStamp.of(path),
+                if let url = run.imageURL, let path = localPath(url), let stamp = FileStamp.of(path),
                    let size = ImageInfo.pointSize(ofImageAt: path) {
                     let continuation = Para(kind: p.kind, wraps: p.wraps, listItem: p.listItem)
                     if p.content.length > 0 || p.marker != nil { paras.append(p) }

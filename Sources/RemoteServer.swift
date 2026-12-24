@@ -227,13 +227,17 @@ struct RemoteDevice: Codable, Sendable {
         RemoteServer.shared.drop(devices: ids)
         // The last one gone: nothing listens on the network until the next is paired.
         // A minute later: until then it is told that it is not paired any more, or it looked for this Mac for ever.
-        if all.isEmpty, !TestBuild.on {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
-                // Nor while a code made meanwhile may still be scanned.
-                MainActor.assumeIsolated { if self.all.isEmpty, !self.secrets.values.contains(where: { $0 > Date() }) { RemoteServer.shared.stop() } }
+        if all.isEmpty, !TestBuild.on { stopLater(60) }
+        return gone.map(\.name)
+    }
+    private func stopLater(_ seconds: TimeInterval) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) {
+            MainActor.assumeIsolated {
+                guard self.all.isEmpty else { return }
+                // Not while a code made meanwhile may still be scanned: after it.
+                if let code = self.secrets.values.max(), code > Date() { self.stopLater(code.timeIntervalSinceNow + 1) } else { RemoteServer.shared.stop() }
             }
         }
-        return gone.map(\.name)
     }
 }
 

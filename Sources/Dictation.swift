@@ -249,7 +249,8 @@ import Security
         guard fd < 0 else { return }
         var dir = [CChar](repeating: 0, count: Int(PATH_MAX))
         guard confstr(_CS_DARWIN_USER_TEMP_DIR, &dir, dir.count) > 0 else { return }
-        let path = String(decoding: dir.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self) + Self.sttID + ".sock"
+        // A test copy may be given a stand-in's (ios/uitests/DictationTests).
+        let path = TestBuild.env("AMBO_STT_SOCKET") ?? String(decoding: dir.prefix { $0 != 0 }.map(UInt8.init(bitPattern:)), as: UTF8.self) + Self.sttID + ".sock"
         var a = sockaddr_un()
         a.sun_family = sa_family_t(AF_UNIX)
         guard path.utf8.count < MemoryLayout.size(ofValue: a.sun_path) else { return }
@@ -298,6 +299,7 @@ import Security
         chat = nil
         since = nil; stopped = nil; levels = []
         rested()
+        before = []
         putTypedThere()
         for id in far.keys { far[id]?.ended = false }   // STT forgot them: the phone is asked for them again
     }
@@ -392,6 +394,12 @@ import Security
             let model = d["model"] as? Bool ?? false
             if state == .off || state == .ready { show(model ? .ready : .off) }
         case "recording":
+            // Begun by STT's key while the words of the one before are read: that one keeps its chat, its files and its Send.
+            if state == .reading {
+                before.append(Take(chat: chat, added: added, send: sendAfter))
+                chat = nil
+                field = front() ?? field
+            }
             // By STT's key: the composer in front takes it.
             if field == nil { field = front() }
             levels = []
@@ -418,16 +426,15 @@ import Security
             ended()
             show(.reading)
         case "text":
-            // The words given up on, while the next recording runs: they end nothing of it.
-            if case .recording = state, let l = late {
-                late = nil
-                let t = d["text"] as? String ?? ""
-                keep(text: t, marked: d["marked"] as? String ?? t, chat: l)
-                if !t.isEmpty { deliver(l, t, false) }
+            let text = d["text"] as? String ?? ""
+            // STT reads them one after another: the words are the oldest one's, and end nothing of the one that runs now.
+            if !before.isEmpty {
+                let t = before.removeFirst()
+                keep(text: text, marked: d["marked"] as? String ?? text, added: t.added, chat: t.chat)
+                if let c = t.chat, !text.isEmpty || t.send { deliver(c, text, t.send) } else if !text.isEmpty { front()?.dictated(text, send: false) }
                 return
             }
-            let text = d["text"] as? String ?? "", f = field, chat = self.chat ?? late, send = sendAfter
-            late = nil
+            let f = field, chat = self.chat, send = sendAfter
             keep(text: text, marked: d["marked"] as? String ?? text, added: added, chat: chat)
             // What was typed there before he left that chat: after the words, and what followed Send after the message.
             let more = typedThere.flatMap { $0.chat == chat ? $0 : nil }
@@ -444,6 +451,12 @@ import Security
         case "failed":
             Diag.log("dictation.failed", ["why": d["why"] as? String ?? ""])
             let busy = d["why"] as? String == "busy", f = field ?? front()
+            // Said of a recording, not of a start STT refused: the oldest one's, as its words would be.
+            if !before.isEmpty, !["busy", "no model", "no microphone", "not recording"].contains(d["why"] as? String) {
+                let t = before.removeFirst()
+                if !t.givenUp { f?.dictationFailed(busy: false, kept: true) }
+                return
+            }
             // Busy with a dictation already running here is the answer to a second «start».
             if since != nil, busy { return }
             let kept = !busy && since != nil
@@ -455,23 +468,26 @@ import Security
 
     /// An STT that hangs while it reads held the field for good. It has a minute, or as long as was spoken; the words that
     /// come later all the same go into the draft of the chat they were said in.
-    private var late: UUID?
     private func waitForWords() {
         let turn = stopped, spoken = Double(levels.count) * 0.05
         DispatchQueue.main.asyncAfter(deadline: .now() + max(60, spoken)) { [weak self] in
             guard let self, self.state == .reading, self.stopped == turn else { return }
             Diag.log("dictation.failed", ["why": "no answer"])
-            let f = self.field, chat = self.chat
+            let f = self.field, t = Take(chat: self.chat, added: self.added, send: false, givenUp: true)
             self.over()
-            self.late = chat
+            self.before.append(t)
             f?.dictationFailed(busy: false, kept: false)
         }
     }
 
+    /// Dictations whose words are still to come though another runs, or could: the oldest first.
+    private struct Take { let chat: UUID?, added: [String], send: Bool; var givenUp = false }
+    private var before: [Take] = []
+
     /// Typed into a composer while the last words are read, and its chat left before they came: `next`, after Send was pressed.
     var typedThere: (chat: UUID, now: String, next: String)?
     /// No words will come: it goes into its chat's draft by itself.
-    private func putTypedThere() {
+    func putTypedThere() {
         guard let t = typedThere else { return }
         typedThere = nil
         deliver(t.chat, t.now + t.next, false)
