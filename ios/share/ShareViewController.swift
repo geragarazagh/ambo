@@ -12,7 +12,9 @@ final class ShareViewController: UIViewController {
     override func viewDidLoad() {
         super.viewDidLoad()
         let providers = (extensionContext?.inputItems as? [NSExtensionItem] ?? []).flatMap { $0.attachments ?? [] }
-        let host = UIHostingController(rootView: ShareSheet(providers: providers) { [weak self] in
+        let host = UIHostingController(rootView: ShareSheet(providers: providers, typed: { [weak self] in
+            self?.isModalInPresentation = $0   // a swipe down threw away what was typed; Cancel is there
+        }) { [weak self] in
             self?.extensionContext?.completeRequest(returningItems: nil)
         })
         addChild(host)
@@ -43,6 +45,7 @@ private struct ShareSheet: View {
     }
 
     let providers: [NSItemProvider]
+    let typed: (Bool) -> Void
     let done: () -> Void
     @State private var text = ""
     /// nil: a new chat. The top one was an unrelated agent's as often as not, and Send there cannot be taken back.
@@ -66,6 +69,7 @@ private struct ShareSheet: View {
                 Section {
                     TextField(Text.message, text: $text, axis: .vertical)
                         .lineLimit(3...8)
+                        .onChange(of: text) { typed(!text.isEmpty) }
                         .accessibilityIdentifier("shareText")
                     ForEach(Array(loaded.enumerated()), id: \.offset) { _, item in
                         switch item {

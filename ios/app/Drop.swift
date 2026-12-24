@@ -111,9 +111,10 @@ extension AmboModel {
         Task { @MainActor in
             let r = await DropIntake.load(providers)
             let route = load.route
-            defer { endLoading(load) }
+            let lost = r.files.count + r.text.count < providers.count
+            defer { endLoading(load, lost: lost) }
             attach(r.files, load)
-            if r.files.count + r.text.count < providers.count { say("Some items could not be read.") }
+            if lost { say("Some items could not be read.") }
             for t in r.text {
                 let d = Data(t.utf8)
                 if LongText.isLong(d) { attachText(d, to: route); continue }

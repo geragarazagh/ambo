@@ -77,7 +77,9 @@ enum ShareInbox {
             guard let d = try? Data(contentsOf: u) else { continue }
             guard var item = try? JSONDecoder().decode(SharedItem.self, from: d) else {
                 // Set aside for the week sweep() gives: the only copy of what was shared.
-                try? fm.moveItem(at: u, to: u.appendingPathExtension("unread"))
+                let aside = u.appendingPathExtension("unread")
+                try? fm.moveItem(at: u, to: aside)
+                try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: aside.path)   // its week begins now
                 continue
             }
             // By their place in the folder: whole paths name nothing once the system has moved the container (a restore).

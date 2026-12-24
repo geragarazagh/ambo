@@ -84,7 +84,9 @@ struct Composer: View {
                            action: model.canTakeBack(o) ? Text.takeBack : nil) { model.takeBack(o) }
             }
             ForEach(model.dictation.away(route)) { s in
-                PendingRow(symbol: "waveform", text: Text.dictation + " " + Self.length(s.count ?? 0), note: !model.dictation.mine(s) ? "For Another Mac" : live ? "Recognizing…" : "Waits for the Mac",
+                // With Send it took the field's words and files along: they are seen here.
+                PendingRow(symbol: "waveform", text: ([Text.dictation + " " + Self.length(s.count ?? 0), s.draft?.whole ?? ""] + (s.draft?.attachments.map(\.name) ?? [])).filter { !$0.isEmpty }.joined(separator: " · "),
+                           note: !model.dictation.mine(s) ? "For Another Mac" : live && model.dictation.there ? "Recognizing…" : live ? "Waits for STT" : "Waits for the Mac",
                            action: Text.delete) { model.dictation.drop(s) }
             }
             let rows = slashRows(draft)
@@ -174,7 +176,7 @@ struct Composer: View {
                 for item in items {
                     if let f = try? await item.loadTransferable(type: PickedFile.self) { model.attach([f.url], load) } else { lost = true }
                 }
-                model.endLoading(load)
+                model.endLoading(load, lost: lost)
                 if lost { model.say(Text.unreadable) }
             }
         }
@@ -189,7 +191,7 @@ struct Composer: View {
                     if await JPEGCopy.write(u, to: jpg) { try? FileManager.default.removeItem(at: u); copied[i] = jpg }
                 }
                 model.attach(copied, load)
-                model.endLoading(load)
+                model.endLoading(load, lost: copied.count < urls.count)
                 if copied.count < urls.count { model.say(Text.unreadable) }
             }
         }

@@ -91,10 +91,10 @@ final class PhoneDictation {
         // A call or Siri takes the microphone: what was said so far is a dictation.
         tokens.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let began = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue
-            MainActor.assumeIsolated { if began { self?.end(send: false, lost: true) } }
+            MainActor.assumeIsolated { if began, let id = self?.now?.id { self?.lost(id) } }
         })
         tokens.append(nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.end(send: false, lost: true) }
+            MainActor.assumeIsolated { if let id = self?.now?.id { self?.lost(id) } }
         })
     }
 
