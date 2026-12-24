@@ -20,6 +20,7 @@ final class MacSession {
     private enum Text {
         static let notConnected = "Not Connected"
         static let tooBig = "The file is larger than 200 MB."
+        static let noFile = "The Mac did not send the file."
         static let unreadable = "The file can’t be read."
         static let notKept = "The pairing could not be saved on this device. Make a new code in Ambo on your Mac and pair again."
     }
@@ -139,13 +140,31 @@ final class MacSession {
         f.req = req
         fetchDirs[req] = dir
         link.send(f)
+        fileHeard = Date()
+        watchFetches()
         return try await withCheckedThrowingContinuation { fetches[req] = $0 }
     }
 
     private var fetchDirs: [UUID: URL] = [:]
 
+    /// When a file was last asked for or a piece of one came. A Mac whose app hangs still answers the pings, and «Opening…» stood for
+    /// ever: a minute without a byte ends what is asked for.
+    private var fileHeard = Date(), watching = false
+    private func watchFetches() {
+        guard !watching else { return }
+        watching = true
+        Task { [weak self] in
+            while let self, !self.fetches.isEmpty {
+                if Date().timeIntervalSince(self.fileHeard) > 60 { for r in Array(self.fetches.keys) { self.finishFetch(r, error: Failure(text: Text.noFile)) } }
+                try? await Task.sleep(for: .seconds(5))
+            }
+            self?.watching = false
+        }
+    }
+
     /// A `file` header: a new file in its own folder, then the bytes; an empty file is done at once.
     private func began(_ f: Frame) {
+        fileHeard = Date()
         guard let req = f.req, fetches[req] != nil, let dir = fetchDirs[req] else { return }
         if let old = incoming { finishFetch(old.req, error: Failure(text: Text.notConnected)) }
         let name = (f.name ?? "File").replacingOccurrences(of: "/", with: "-")
@@ -161,6 +180,7 @@ final class MacSession {
     }
 
     private func chunk(_ d: Data) {
+        fileHeard = Date()
         guard var i = incoming else { return }
         do { try i.handle.write(contentsOf: d) } catch {
             // finishFetch closes it and removes the part written with its folder; set to nil first, it left both behind.

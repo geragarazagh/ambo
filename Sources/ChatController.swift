@@ -794,7 +794,9 @@ struct ComposerDraft {
             $0.interrupted = nil
             if !auto, !fromQueue, !elsewhere { $0.draft = nil }
         }
-        Catalog.remember(model: c.model, effort: chosenEffort ?? c.effort)
+        // After a relaunch only the lowered level is known: where it is what the last chosen one comes to on this model, that one stays.
+        let last = Catalog.lastEffort, lowered = Catalog.model(c.model, provider: c.provider).map { Catalog.effort(last, for: $0) == c.effort } ?? false
+        Catalog.remember(model: c.model, effort: chosenEffort ?? (lowered ? last : c.effort))
         live.forEach { $0.chatAppendedUser(m); $0.chatModelChanged() }
         lastError = nil
         notice = nil
