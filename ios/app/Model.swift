@@ -63,6 +63,12 @@ struct Draft: Equatable, Codable {
         func join(_ b: String) -> String { [above, b].filter { !$0.isEmpty }.joined(separator: "\n") }
         if i < quotes.count { quotes[i].above = join(quotes[i].above) } else { text = join(text) }
     }
+    /// For the chat's row; nil when there is nothing.
+    var line: String? {
+        guard !isEmpty else { return nil }
+        let words = ([text] + quotes.map(\.above)).map { $0.prefix(300).split(whereSeparator: \.isWhitespace).joined(separator: " ") }.first { !$0.isEmpty }
+        return words ?? quotes.first.map { String($0.quote.prefix(300)) } ?? attachments.map(\.name).joined(separator: ", ")
+    }
     var isEmpty: Bool { quotes.isEmpty && text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && attachments.isEmpty }
 }
 
@@ -95,6 +101,8 @@ struct OpenChat: Equatable {
     var tasks = 0
     /// His messages that wait on the Mac for the running reply to end (Follow-up behavior: Queue).
     var queued: [String] = []
+    /// Their ids; empty from an older Mac, which takes no Send Now.
+    var queuedIDs: [UUID] = []
     /// A session of an agent that a search found: read and copied, nothing is sent into it.
     var reads = false
 }
@@ -114,7 +122,8 @@ final class AmboModel {
         static let lostFile = "A file is gone. Attach it again."
         static let pastedText = "Pasted Text"
         static let pasteLost = "The text could not be saved on this device."
-        static let tooBig = "The file is larger than 200 MB."
+        static func tooBig(_ limit: Int) -> String { limit > RemoteWire.maxUpload ? "The file is larger than 2 GB." : "The file is larger than 200 MB." }
+        static let cameAnyway = "The message had already reached the Mac."
         static let setAside = "Unsent messages from before could not be read."
         static let shareGone = "A shared file is gone."
         static let rename = "Rename"
@@ -153,6 +162,10 @@ final class AmboModel {
     private(set) var refusal: String?
     /// The refusal is the two versions, not the pairing.
     private(set) var otherVersion = false
+    /// There is something to read without the Mac.
+    var hasSomething: Bool { !chats.isEmpty || !outgoing.isEmpty || drafts.contains { !$0.value.isEmpty } }
+    /// Counts ⌘F.
+    var finds = 0
     /// The certificate pin of the Mac paired now: whose an unsent message is (Outgoing.mac).
     private(set) var macPin = Vault.payload?.pin
     /// Attempts a new pairing has made with no answer.
@@ -219,6 +232,22 @@ final class AmboModel {
     private(set) var hitsQuery = ""
     private(set) var hits: [RemoteHit] = []
 
+    /// The place a search found in the chat now open: the feed goes to it, and the words stay marked until the chat is left or
+    /// written to.
+    struct Found: Equatable {
+        let chat: UUID
+        let query: String
+        /// Tells one opening from the next.
+        let count: Int
+        /// As the Mac named it (nil from an older Mac, or when only the title has the words), then as the chat itself has it.
+        var message: UUID?
+        /// The run of work whose step it is.
+        var run: UUID?
+        var settled = false
+    }
+    private(set) var found: Found?
+    @ObservationIgnored private var founds = 0
+
     @ObservationIgnored private let session = MacSession()
     let dictation = PhoneDictation()
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -254,11 +283,17 @@ final class AmboModel {
                                                       preview: "", status: nil, pinned: false, draft: false, archived: false) } : []
         Outbox.trouble = { [weak self] in self?.show(Text.notKept) }
         session.onPhase = { [weak self] p in self?.phaseChanged(p) }
+        session.onFile = { [weak self] req, name, part in
+            guard let self else { return }
+            // A preview or a small file is here before it could be read.
+            if let part, part.all >= Self.long { self.receiving[req] = Receiving(id: req, name: name, got: part.got, all: part.all) } else { self.receiving[req] = nil }
+            ScreenAwake.set(.receiving, !self.receiving.isEmpty)
+        }
         session.onFrame = { [weak self] f in self?.handle(f) }
         // The agents' debugging commands (DebugTree.swift) are answered by this app.
-        session.caps = ["dictation"]
+        session.caps = ["dictation", "long"]
         #if DEBUG || PHONE_DEBUG
-        session.caps = ["dictation", "debug"]
+        session.caps = ["dictation", "long", "debug"]
         #endif
         dictation.model = self
         dictation.send = { [weak self] in self?.session.send($0) }
@@ -273,6 +308,13 @@ final class AmboModel {
     }
 
     // MARK: - The Mac's files
+
+    /// From this size on a transfer shows its megabytes.
+    static let long = 5_000_000
+    struct Receiving: Identifiable, Equatable { let id: UUID, name: String, got: Int, all: Int }
+    /// Long files on their way from the Mac.
+    private(set) var receiving: [UUID: Receiving] = [:]
+    func stopReceiving(_ id: UUID) { session.stopFetch(id) }
 
     nonisolated static var filesDir: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent("Mac Files", isDirectory: true)
@@ -421,6 +463,7 @@ final class AmboModel {
         macName = p.mac
         keptChats = nil
         chats = []
+        seen = []
         deleted = []
         showsDeleted = false
         current = nil
@@ -452,6 +495,7 @@ final class AmboModel {
         actions = []
         macName = ""
         chats = []
+        seen = []
         deleted = []
         showsDeleted = false
         current = nil
@@ -601,9 +645,14 @@ final class AmboModel {
             c.restartable = f.restartable ?? false
             c.tasks = f.tasks ?? 0
             c.queued = f.queued ?? []
+            c.queuedIDs = f.queuedIDs ?? []
             c.commands = f.commands ?? []
             c.reads = f.reads ?? false
             c.loaded = true
+            seen.removeAll { $0.id == id }
+            seen.append(c)
+            if seen.count > 20 { seen.removeFirst() }
+            if let f = found, f.chat == id, !f.settled { found = settled(f, in: c) }
             if c.busy { working = id } else if working == id { working = nil; sayAnswer(c) }
             current = c
             if let o = opening, o.id == id {
@@ -615,6 +664,8 @@ final class AmboModel {
                     Diag.log("open.shown", ["chat": id.uuidString, "why": o.why, "ms": Diag.ms(Date().timeIntervalSince(o.sent))])
                 }
             }
+        case .commands:
+            newCommands = (f.model ?? "", f.folder, f.commands ?? [])
         case .delta:
             guard let id = f.chat, id == current?.id, let t = f.text else { return }
             let soFar = current?.streaming ?? ""   // read apart: reading inside the write is an exclusivity trap
@@ -668,7 +719,12 @@ final class AmboModel {
             if f.req == nil, let id = f.chat, id == current?.id, chat(id) == nil { chatGone(id, f.text); return }
             if f.upload == nil { show(f.text ?? "") }
         case .sent:
-            if let r = f.req { arrived(r) }
+            if let r = f.req {
+                if outgoing.first(where: { $0.id == r })?.cancel == true { show(Text.cameAnyway) }
+                arrived(r)
+            }
+        case .takenBack:
+            if let r = f.req { refused(r, nil) }
         case .copied:
             if let t = f.text { UIPasteboard.general.string = t; Haptic.done(); show(Text.copied) }
         case .limits:
@@ -691,6 +747,9 @@ final class AmboModel {
             break
         }
     }
+
+    /// The chats opened last, as they stood then; in memory alone, as everything of the chats here.
+    @ObservationIgnored private var seen: [OpenChat] = []
 
     /// The open chat whose turn was seen running.
     @ObservationIgnored private var working: UUID?
@@ -719,6 +778,16 @@ final class AmboModel {
 
     // MARK: - Commands
 
+    /// New Chat's «/» list, for the model and folder it was asked for (`folder` nil: the Mac's working one).
+    private(set) var newCommands: (model: String, folder: String?, list: [SlashEntry]) = ("", nil, [])
+    func askCommands(model: String, folder: String?) {
+        guard phase == .live, !model.isEmpty else { return }
+        var f = Frame(.commands)
+        f.model = model
+        f.folder = folder
+        session.send(f)
+    }
+
     private func selectionChanged() {
         dictation.moved(to: selection)
         // A Quick Action's ask belongs to the New Chat it opened: once the user leaves it untaken (the Mac's models not in
@@ -730,11 +799,19 @@ final class AmboModel {
         // A sound of the chat left behind stops, as on leaving the app (Audio.swift).
         let shown: UUID? = if case .chat(let id)? = selection { id } else { nil }
         PhoneAudio.shared.left(for: shown)
+        found = nil
         guard case .chat(let id)? = selection else {
             if selection == nil { current = nil }
             return
         }
-        guard current?.id != id else { return }
+        if !searchQuery.isEmpty, hitsQuery == searchQuery, let h = hits.first(where: { $0.id == id }) {
+            founds += 1
+            found = Found(chat: id, query: searchQuery, count: founds, message: h.message)
+        }
+        guard current?.id != id else {
+            if let c = current, c.loaded, let f = found { found = settled(f, in: c) }
+            return
+        }
         let row = chat(id)
         var c = OpenChat(id: id, title: row?.title ?? "", model: row?.model ?? "", effort: row?.effort ?? "")
         c.modelName = row?.modelName ?? ""
@@ -742,8 +819,41 @@ final class AmboModel {
         c.pinned = row?.pinned ?? false
         // Known from the search before the Mac's own word: no field that then goes with what was typed in it.
         c.reads = row == nil && hits.contains { $0.id == id && $0.place == "session" }
+        // Read earlier in this run, it is there to read while the Mac is not reached.
+        if phase != .live, let k = seen.last(where: { $0.id == id }) { c = k; c.busy = false; c.line = nil; c.actions = []; c.restartable = false }
+        // Now, not when the Mac is back: the feed would jump from under the reader.
+        if c.loaded, let f = found { found = settled(f, in: c) }
         current = c
         open(id, why: "select")
+    }
+
+    /// A result tapped again, or that of the chat open beside the list: the selection does not change, the feed goes there all the same.
+    func showAgain(_ h: RemoteHit) {
+        guard selection == .chat(h.id), let c = current, c.id == h.id, c.loaded, found == nil || found?.settled == true else { return }
+        founds += 1
+        found = settled(Found(chat: h.id, query: hitsQuery, count: founds, message: h.message), in: c)
+    }
+
+    /// Where the words stand in the chat as it came: the message the Mac named, else the newest that holds them, what was said before
+    /// what was thought or done (the Mac's ChatSearch.hit). A step's run is opened, or its words would stay hidden.
+    private func settled(_ f: Found, in c: OpenChat) -> Found {
+        var f = f
+        f.settled = true
+        let all = SearchWords(f.query), left = all.missing(from: c.title), wanted = left.isEmpty ? all.words : left
+        func has(_ t: String) -> Bool { wanted.allSatisfy { t.range(of: $0, options: SearchWords.options) != nil } }
+        // Named by the Mac and not here (a session read anew has new ids): looked for by its words.
+        if let m = f.message, !c.messages.contains(where: { $0.id == m }), !c.runs.contains(where: { $0.steps.contains { $0.id == m } }) { f.message = nil }
+        if f.message == nil || !c.messages.contains(where: { $0.id == f.message }) {
+            func step(_ s: RemoteStep) -> Bool { f.message.map { $0 == s.id } ?? has([s.detail, s.input ?? "", s.output ?? ""].joined(separator: "\n")) }
+            if f.message == nil { f.message = c.messages.last { has(([$0.text, $0.quote ?? ""] + $0.files).joined(separator: "\n")) }?.id }
+            if f.message == nil || !c.messages.contains(where: { $0.id == f.message }), let r = c.runs.last(where: { $0.steps.contains(where: step) }),
+               let s = r.steps.last(where: step) {
+                (f.run, f.message) = (r.id, s.id)
+                openRuns.insert(r.id)
+                openSteps.insert(s.id)
+            }
+        }
+        return f
     }
 
     private func open(_ id: UUID, why: String) { send(open: id, why: why) }
@@ -796,7 +906,7 @@ final class AmboModel {
         for a in lost {
             // Meant for what ran then: later it would stop another turn, or press another line.
             // Anything else is good for ten minutes: a Delete repeated in the evening took a chat worked in since morning.
-            if Date().timeIntervalSince(a.made) > ([.stop, .statusAction].contains(a.frame.t) ? 45 : 600) {
+            if Date().timeIntervalSince(a.made) > ([.stop, .statusAction, .sendNow].contains(a.frame.t) ? 45 : 600) {
                 if a.frame.t == .rename, let id = a.frame.chat { renames[id] = nil }
                 show(Text.changeLost)
                 continue
@@ -1005,6 +1115,15 @@ final class AmboModel {
         act(f)
     }
 
+    /// Send Now on a message queued on the Mac.
+    func sendNow(_ queued: UUID) {
+        guard let c = current, reached() else { return }
+        var f = Frame(.sendNow)
+        f.chat = c.id
+        f.req = queued
+        act(f)
+    }
+
     /// Counts the user's sends, so the transcript goes to its end the moment the user sends (ChatScreen), not when the Mac's echo of
     /// the user's message arrives, which can come after the user has already scrolled up to read.
     private(set) var sends = 0
@@ -1023,6 +1142,7 @@ final class AmboModel {
         outgoing.append(o)
         if route == .new, newAsked == nil { newAsked = o.id }
         sends += 1
+        found = nil
         // Written to, a chat in Recently Deleted is back: the Mac does it as the message comes, shown here at once.
         if case .chat(let id) = route { restoreShown(id) }
         pump()
@@ -1042,14 +1162,15 @@ final class AmboModel {
 
     func isForThisMac(_ o: Outgoing) -> Bool { o.mac == nil || o.mac == macPin }
 
-    /// Edit: not once the Mac may have it, or the agent acts on both the first and the edited one.
-    func canTakeBack(_ o: Outgoing) -> Bool { o.transmitted != true || !isForThisMac(o) }
+    /// Edit. One the Mac may have goes back to the field only when the Mac says that it never came, or the agent acted on both the
+    /// first and the edited one; an older Mac cannot be asked.
+    func canTakeBack(_ o: Outgoing) -> Bool { !isForThisMac(o) || o.cancel != true && (o.transmitted != true || session.macTakes.contains("takeBack")) }
 
     /// The one to go now: this Mac's, and not waiting for its chat to be made.
     private var next: Outgoing? { outgoing.first { isForThisMac($0) && $0.follows == nil } }
 
-    /// The message going now, and how many of its files the Mac has: (2 of 5).
-    private(set) var uploaded: (id: UUID, done: Int)?
+    /// The message whose files are going now, and how much of them the Mac has, in bytes.
+    private(set) var uploaded: (id: UUID, done: Int, all: Int)? { didSet { ScreenAwake.set(.sending, uploaded != nil) } }
     @ObservationIgnored private var pumping: Task<Void, Never>?
     @ObservationIgnored private var answers: [UUID: CheckedContinuation<Void, Never>] = [:]
 
@@ -1071,22 +1192,34 @@ final class AmboModel {
     @ObservationIgnored private var uploadedOnLink: (id: UUID, link: Int, ids: [UUID])?
 
     private func deliver(_ o: Outgoing) async {
+        if o.cancel == true { await askBack(o); return }
         let d = o.draft
         var ids: [UUID] = []
-        uploaded = d.attachments.isEmpty ? nil : (o.id, 0)
+        let sizes = d.attachments.map { ((try? FileManager.default.attributesOfItem(atPath: $0.url.path))?[.size] as? Int) ?? 0 }, all = sizes.reduce(0, +)
+        uploaded = d.attachments.isEmpty ? nil : (o.id, 0, all)
         defer { uploaded = nil }
         if let u = uploadedOnLink, u.id == o.id, u.link == links, u.ids.count == d.attachments.count { ids = u.ids }
         for a in d.attachments where ids.count < d.attachments.count {
             guard FileManager.default.fileExists(atPath: a.url.path) else { _ = refused(o.id, Text.lostFile); return }
-            do { ids.append(try await session.upload(a.url, name: a.name)) } catch {
+            let before = sizes.prefix(ids.count).reduce(0, +)
+            do {
+                ids.append(try await session.upload(a.url, name: a.name, file: a.id) { sent in
+                    // Taken back meanwhile: no further piece goes.
+                    guard !Task.isCancelled, let now = outgoing.first(where: { $0.id == o.id }), now.cancel != true else { return false }
+                    uploaded = (o.id, before + sent, all)
+                    return true
+                })
+            } catch {
+                // Taken back while its files went again after a lost link: the Mac is asked whether it had it before.
+                if outgoing.first(where: { $0.id == o.id })?.cancel == true { return }
                 // The link went: it stays, and goes on the next one. The Mac could not take the file: back to the field.
                 if phase == .live, !Task.isCancelled { _ = refused(o.id, error.localizedDescription) }
                 return
             }
-            uploaded = (o.id, ids.count)
+            uploaded = (o.id, before + sizes[ids.count - 1], all)
             guard outgoing.contains(where: { $0.id == o.id }) else { return }   // taken back meanwhile
         }
-        guard phase == .live, !Task.isCancelled else { return }
+        guard phase == .live, !Task.isCancelled, outgoing.first(where: { $0.id == o.id })?.cancel != true else { return }
         var f: Frame
         switch o.route {
         case .chat(let id):
@@ -1107,7 +1240,25 @@ final class AmboModel {
         outgoing[i].transmitted = true
         session.send(f)
         Outbox.save(drafts: drafts, outgoing: outgoing)
-        // The answer, or the link's end; a Mac that says nothing for 20 s is asked again (it takes an id once).
+        await answer(to: o)
+    }
+
+    /// Whether the Mac ever had a message whose `sent` never came: `takenBack` puts it into its field, `sent` says that it is there.
+    private func askBack(_ o: Outgoing) async {
+        guard phase == .live, !Task.isCancelled else { return }
+        // Paired since with a Mac that cannot be asked: it goes on as before.
+        guard session.macTakes.contains("takeBack") else {
+            if let i = outgoing.firstIndex(where: { $0.id == o.id }) { outgoing[i].cancel = nil }
+            return
+        }
+        var f = Frame(.takeBack)
+        f.req = o.id
+        session.send(f)
+        await answer(to: o)
+    }
+
+    /// The answer, or the link's end; a Mac that says nothing for 20 s is asked again (it takes an id once).
+    private func answer(to o: Outgoing) async {
         let waiting = Task { try? await Task.sleep(for: .seconds(20)); if !Task.isCancelled { self.answered(o.id) } }
         await withTaskCancellationHandler {
             await withCheckedContinuation { c in
@@ -1185,8 +1336,12 @@ final class AmboModel {
     }
 
     func takeBack(_ o: Outgoing) {
-        guard let now = outgoing.first(where: { $0.id == o.id }), canTakeBack(now) else { return }
-        refused(o.id, nil)
+        guard let i = outgoing.firstIndex(where: { $0.id == o.id }), canTakeBack(outgoing[i]) else { return }
+        guard outgoing[i].transmitted == true, isForThisMac(o) else { refused(o.id, nil); return }
+        outgoing[i].cancel = true
+        // Waiting for its answer now: asked at once.
+        answered(o.id)
+        pump()
     }
 
     /// A key in the field takes back the Send that waits for a photo.
@@ -1265,9 +1420,9 @@ final class AmboModel {
     func attach(_ urls: [URL], to route: Route, at moment: PhoneDictation.Moment? = nil) {
         for u in urls {
             // Here, not after everything beside it was sent to the Mac.
-            if ((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > RemoteWire.maxUpload {
+            if ((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > session.largest {
                 try? FileManager.default.removeItem(at: u.deletingLastPathComponent())
-                show(Text.tooBig)
+                show(Text.tooBig(session.largest))
                 hold(route)
                 continue
             }

@@ -26,6 +26,8 @@ struct Spoken: Codable, Identifiable, Equatable {
     var draft: Draft?
     /// The Mac it was said to, by its certificate's pin (nil: by an older build): its words go to no other.
     var mac: String?
+    /// Thrown away: kept beside its sound only for Undo in the same run.
+    var thrown: Bool?
 
     var sound: URL { Self.folder.appendingPathComponent(id.uuidString + ".pcm") }
     private var about: URL { Self.folder.appendingPathComponent(id.uuidString + ".json") }
@@ -54,6 +56,7 @@ final class PhoneDictation {
         static let noSound = "Nothing was heard."
         static let notHeard = "The dictation was not recognised. The recording is in STT’s history on the Mac."
         static let stopped = "The recording stopped."
+        static let undo = "Delete Dictation"
     }
 
     /// STT is on the Mac; as last known while the Mac is out of reach.
@@ -81,7 +84,7 @@ final class PhoneDictation {
         // Left by a run that iOS ended, some of them in the middle of a word: what was said until then goes too.
         for var s in Spoken.all() {
             let size = ((try? FileManager.default.attributesOfItem(atPath: s.sound.path))?[.size] as? Int) ?? 0
-            guard size > 2 * 8000 else { s.delete(); continue }   // half a second
+            guard size > 2 * 8000, s.thrown != true else { s.delete(); continue }   // half a second
             s.count = s.count ?? size / 2
             s.away = true
             s.save()
@@ -129,7 +132,7 @@ final class PhoneDictation {
             recorder = r
             levels = []; stopped = nil; since = Date()
             now = said
-            UIApplication.shared.isIdleTimerDisabled = true   // the screen going dark would hide that it records
+            ScreenAwake.set(.dictation, true)   // the screen going dark would hide that it records
             Haptic.tap()
             pump()
         }
@@ -153,7 +156,7 @@ final class PhoneDictation {
         recorder = nil
         waiting.append(s)
         if !live || !there { setAway(waiting.count - 1) }
-        UIApplication.shared.isIdleTimerDisabled = false
+        ScreenAwake.set(.dictation, false)
         let id = s.id
         Task {
             let count = await r.stop()   // a little later: the last word's sound comes after the tap
@@ -168,28 +171,76 @@ final class PhoneDictation {
             waiting[i].count = count
             waiting[i].save()
             pump()
-            // A Mac that says nothing for half a minute (asleep, a link that died unseen) does not hold the field.
+            awaySoon(id)
+        }
+    }
+
+    /// The × beside the wave: what was said is thrown away, here and on the Mac, and the field is as it was. A shake brings it back.
+    func cancel(undo: UndoManager?) {
+        guard let s = now, let r = recorder else { return }
+        now = nil
+        recorder = nil
+        ScreenAwake.set(.dictation, false)
+        var f = Frame(.soundDrop); f.upload = s.id; send(f)
+        sentTo[s.id] = nil
+        Task {
+            let count = await r.stop(late: false)
+            PhoneAudio.shared.held = now != nil
+            if count > 8000, r.heardAnything { throwAway(s, count: count, undo: undo) } else { s.delete() }
+        }
+    }
+
+    /// The last few thrown away in this run, the oldest first.
+    @ObservationIgnored private var thrown: [Spoken] = []
+    private func throwAway(_ s: Spoken, count: Int, undo: UndoManager?) {
+        guard let undo else { s.delete(); return }
+        var s = s
+        s.count = count; s.thrown = true; s.draft = nil; s.send = false
+        s.save()
+        thrown.append(s)
+        while thrown.count > 5 { thrown.removeFirst().delete() }
+        let id = s.id
+        undo.registerUndo(withTarget: self) { d in MainActor.assumeIsolated { d.bringBack(id) } }
+        undo.setActionName(Text.undo)
+        NotificationCenter.default.post(name: UndoAnchor.AnchorView.wanted, object: nil)
+    }
+
+    /// Undo: its words come into the field of the chat in front, as if it had been ended with «stop». Under a new id, since the Mac was
+    /// told to forget the old one.
+    private func bringBack(_ id: UUID) {
+        guard let i = thrown.firstIndex(where: { $0.id == id }) else { return }
+        let old = thrown.remove(at: i)
+        var s = old
+        s.id = UUID()
+        guard (try? FileManager.default.moveItem(at: old.sound, to: s.sound)) != nil else { old.delete(); return }
+        old.delete()
+        s.thrown = nil; s.away = false
+        s.route = model?.selection ?? s.route
+        s.save()
+        if now == nil {
+            stopped = Date()
+            since = Date().addingTimeInterval(-Double(s.count ?? 0) / 16000)
+        }
+        waiting.append(s)
+        if !live || !there { setAway(waiting.count - 1) }
+        pump()
+        awaySoon(s.id)
+    }
+
+    /// A Mac that says nothing for half a minute (asleep, a link that died unseen) does not hold the field.
+    private func awaySoon(_ id: UUID) {
+        Task {
             try? await Task.sleep(for: .seconds(30))
             if let i = waiting.firstIndex(where: { $0.id == id }), !waiting[i].away { setAway(i) }
         }
     }
 
-    /// The × beside the wave: what was said is thrown away, here and on the Mac, and the field is as it was.
-    func cancel() {
-        guard let s = now, let r = recorder else { return }
-        now = nil
-        recorder = nil
-        UIApplication.shared.isIdleTimerDisabled = false
-        var f = Frame(.soundDrop); f.upload = s.id; send(f)
-        sentTo[s.id] = nil
-        Task { await r.stop(late: false); PhoneAudio.shared.held = now != nil; s.delete() }
-    }
-
-    /// Thrown away from its line over the field.
-    func drop(_ s: Spoken) {
+    /// Thrown away from its line over the field; a shake brings its words back, too.
+    func drop(_ s: Spoken, undo: UndoManager?) {
         if mine(s) { var f = Frame(.soundDrop); f.upload = s.id; send(f) }
         if let d = s.draft { model?.putBack(d, into: s.route) }
-        forget(s.id)
+        forget(s.id, keeping: true)
+        throwAway(s, count: s.count ?? 0, undo: undo)
     }
 
     /// Send pressed, and a file meant for the message could not be taken: the words come into the field unsent.

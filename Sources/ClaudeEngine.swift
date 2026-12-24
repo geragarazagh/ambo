@@ -117,7 +117,24 @@ import Foundation
 
     // MARK: Engine
 
-    func send(text: String, attachments: [String], quote: String?) {
+    /// The terminal's «Enter to send them now» and the Send now of Claude's own apps: the message goes to the CLI, then a request that
+    /// it reach the model now. The CLI chooses how the turn makes way: it moves what the turn waits on (a long command) to the background
+    /// and takes the message in, or ends the turn, and the message begins the next one (the request's own description in 2.1.357,
+    /// `interrupt_send_now_v1` among the init line's capabilities). A CLI without it takes the older way to the same: priority «now».
+    func sendNow(text: String, attachments: [String], quote: String?) {
+        guard busy, child != nil else { send(text: text, attachments: attachments, quote: quote); return }
+        guard sendsNow else { post(text, attachments, quote, extra: ["priority": "now"]); return }
+        let id = UUID().uuidString.lowercased()
+        post(text, attachments, quote, extra: ["uuid": id])
+        control(["subtype": "interrupt", "send_now": true, "message_uuid": id]) { [weak self] error in
+            if let error { self?.emit(.notice("Send Now failed: \(error)")) }
+        }
+    }
+    private var sendsNow = false
+
+    func send(text: String, attachments: [String], quote: String?) { post(text, attachments, quote, extra: [:]) }
+
+    private func post(_ text: String, _ attachments: [String], _ quote: String?, extra: [String: Any]) {
         guard !isShutDown else { return }
         let content = PromptText.compose(text: text, attachments: attachments, quote: quote)
         guard !content.isEmpty else { return }
@@ -142,6 +159,7 @@ import Foundation
             "message": ["role": "user", "content": [["type": "text", "text": content]]],
         ]
         if steering, let priority = Self.steeringPriority { message["priority"] = priority }
+        message.merge(extra) { _, new in new }
         if !initSeen { unconfirmed.append(message) }
         awaited.append(content)
         write(message)
@@ -439,8 +457,9 @@ import Foundation
         switch wire.kind {
         case .ignore:
             break
-        case .initialized(let skills, let terminal):
+        case .initialized(let skills, let terminal, let capabilities):
             initSeen = true
+            sendsNow = capabilities.contains("interrupt_send_now_v1")
             unconfirmed = []
             if let skills { initSkills = skills }
             if let terminal { initTerminal = terminal }
@@ -605,7 +624,7 @@ struct ClaudeWire: Sendable {
 
     enum Kind: Sendable {
         case ignore
-        case initialized(skills: [String]?, terminal: [String]?)
+        case initialized(skills: [String]?, terminal: [String]?, capabilities: [String])
         /// The «/» list: the initialize answer's `commands`, or `commands_changed`.
         case commandList([SlashRaw])
         /// What a command the CLI ran by itself printed (`local_command_run`).
@@ -762,7 +781,8 @@ struct ClaudeWire: Sendable {
         case "system":
             switch object["subtype"] as? String {
             case "init":
-                return .initialized(skills: object["skills"] as? [String], terminal: object["terminal_slash_commands"] as? [String])
+                return .initialized(skills: object["skills"] as? [String], terminal: object["terminal_slash_commands"] as? [String],
+                                    capabilities: object["capabilities"] as? [String] ?? [])
             case "commands_changed":
                 return SlashParse.claudeRaw(object["commands"]).map { .commandList($0) } ?? .ignore
             case "session_state_changed":

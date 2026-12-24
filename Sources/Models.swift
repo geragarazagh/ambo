@@ -38,6 +38,22 @@ struct Message: Codable, Identifiable, Sendable {
     var compacted: Int? = nil
     /// A dictated message as the model gets it: `text` with the marks of Dictation.swift. nil: as `text`.
     var heard: String? = nil
+    /// The device the model takes the user to be writing from since this message («iPhone», «iPad»); nil: the Mac. The model is told
+    /// only when it changes (WrittenOn).
+    var device: String? = nil
+}
+
+/// The model has to know where the user reads its answer: a page, a file or a window it opens on the Mac is not seen by one who writes
+/// from the iPhone (his choice 2026-12-24).
+enum WrittenOn {
+    /// The command line's message, which says nothing of where the user is: as the chat has it when it goes (QueuedMessage.device).
+    static let unsaid = ""
+    /// `forgotten`: what the model reads now may hold no note of before (a compaction, a new session).
+    static func note(_ device: String?, before: String?, forgotten: Bool) -> String? {
+        guard device != before || forgotten && device != nil else { return nil }
+        guard let device else { return "(Written at the Mac again.)" }
+        return "(Written on the user's \(device), in Ambo there, not at the Mac: what is opened on the Mac's screen is not seen. Give a web page as a link, and a file in the answer itself: ![name](/absolute/path) for a picture, a sound or a film, [name](/absolute/path) for any other.)"
+    }
 }
 
 extension Message {

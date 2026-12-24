@@ -25,7 +25,8 @@ home folder.
   (Tests/shell-stubs/Engine.swift: canned streamed answers that obey Steer and Stop) instead of the real CLIs, unless
   `LIVE=1`. Use it for every check; it never touches the person's real chats or subscriptions.
 - iOS: `ios/make` generates Ambo.xcodeproj with XcodeGen; build with `xcodebuild` (the head of ios/make shows how).
-  The wire between Mac and phone is one file both compile: Sources/RemoteWire.swift.
+  The wire between Mac and phone is one file both compile: Sources/RemoteWire.swift. Released builds of both sides meet newer ones: what
+  a side takes beyond the version it says in `caps`, and a field or kind the other does not know must be passed over.
 
 ## Where things are
 

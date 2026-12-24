@@ -48,6 +48,7 @@ It spends the user's own subscription: start one only when the user asked for it
 
 ## Window, settings, state
 
+`queue CHAT` lists the messages waiting behind a running reply (`--clear` takes them off, `--send` sends the oldest now, as its agent's own Send Now does).
 `show`, `hide`, `open CHAT`, `status [--json]`. Each setting prints its value without an argument and sets it with one: `folder PATH`, `send-with return|command-return`, `follow-up steer|queue`, `compact-long automatic|ask|never`, `auto-continue on|off`, `keep-awake off|on|lid`, `text-size 125`, `models show|hide|order`, `tools auto on|off`. `tree` prints the windows as text, `shot FILE.png` draws them.
 
 ## Rules

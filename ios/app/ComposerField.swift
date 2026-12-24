@@ -22,6 +22,8 @@ import UniformTypeIdentifiers
     fileprivate func arrived() { if wanted { take() } }
 }
 
+enum MenuKey { case up, down, take }
+
 struct ComposerField: UIViewRepresentable {
     @Binding var text: String
     var placeholder = ""
@@ -30,6 +32,8 @@ struct ComposerField: UIViewRepresentable {
     var label: String?
     var identifier: String?
     var focus: FieldFocus?
+    /// The list open over the field: a keyboard's arrows and Return are its. nil: they are the text's.
+    var menu: ((MenuKey) -> Void)?
     var onEditing: (Bool) -> Void = { _ in }
     /// Text too long for the field, as UTF-8.
     let onLongText: (Data) -> Void
@@ -62,6 +66,7 @@ struct ComposerField: UIViewRepresentable {
         v.accessibilityLabel = label ?? placeholder
         v.placeholder.text = placeholder
         v.focus = focus
+        v.menu = menu
         if focus?.view !== v { focus?.view = v }
         // Changed by the app, not by the hand on it: sent, a dictation's words, a «/» row. The caret goes after it.
         if v.text != text {
@@ -121,6 +126,19 @@ final class PasteTextView: UITextView {
     var onLongText: (Data) -> Void = { _ in }
     var onItems: ([NSItemProvider]) -> Void = { _ in }
     weak var focus: FieldFocus?
+    var menu: ((MenuKey) -> Void)?
+    override var keyCommands: [UIKeyCommand]? {
+        // Not while an input method composes: the keys choose its candidate.
+        guard menu != nil, markedTextRange == nil else { return super.keyCommands }
+        return [(UIKeyCommand.inputUpArrow, #selector(menuUp)), (UIKeyCommand.inputDownArrow, #selector(menuDown)), ("\r", #selector(menuTake))].map {
+            let k = UIKeyCommand(input: $0.0, modifierFlags: [], action: $0.1)
+            k.wantsPriorityOverSystemBehavior = true
+            return k
+        }
+    }
+    @objc private func menuUp() { menu?(.up) }
+    @objc private func menuDown() { menu?(.down) }
+    @objc private func menuTake() { menu?(.take) }
     fileprivate(set) var pasting = false
     fileprivate var showsEnd = false
 
@@ -146,6 +164,7 @@ final class PasteTextView: UITextView {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
+        if action == #selector(menuUp) || action == #selector(menuDown) || action == #selector(menuTake) { return menu != nil }
         // Pictures and files too, which a text view does not offer to paste. Asking the count shows no «Allow Paste».
         if action == #selector(paste(_:)) { return isEditable && UIPasteboard.general.numberOfItems > 0 }
         return super.canPerformAction(action, withSender: sender)

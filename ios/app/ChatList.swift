@@ -48,6 +48,7 @@ struct ChatList: View {
     @Environment(AmboModel.self) private var model
     @Environment(\.undoManager) private var undo
     @State private var query = ""
+    @FocusState private var searching: Bool
     @State private var renaming: UUID?
     @State private var newName = ""
     @Environment(\.dynamicTypeSize) private var typeSize
@@ -95,6 +96,11 @@ struct ChatList: View {
             }
         }
         .searchable(text: $query, prompt: Text.search)
+        .searchFocused($searching)
+        .onChange(of: model.finds) { _, _ in
+            if !beside { model.selection = nil }
+            searching = true
+        }
         .onChange(of: query) { _, new in model.search(new) }
         .onChange(of: model.showsDeleted) { _, _ in query = "" }
         .onChange(of: model.selection) { _, new in if new == .new { model.showsDeleted = false } }   // a new chat stands among the chats
@@ -148,6 +154,12 @@ struct ChatList: View {
     }
 
     @ViewBuilder private var content: some View {
+        if let why = model.refusal {
+            SwiftUI.Text([why, model.otherVersion ? nil : RootView.Text.howToPair].compactMap { $0 }.joined(separator: "\n\n"))
+                .font(.footnote).foregroundStyle(grey)
+                .selectionDisabled()
+                .accessibilityIdentifier("listRefusal")
+        }
         if q.isEmpty { sections } else { results(q) }
     }
 
@@ -249,6 +261,9 @@ struct ChatList: View {
                         .lineLimit(2)
                 }
                 .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                .modifier(TapAgain(on: beside && model.selection == .chat(hit.id)) { model.showAgain(hit) })
                 .tag(Route.chat(hit.id))
                 .accessibilityIdentifier("hit-\(hit.title)")
             }
@@ -257,13 +272,16 @@ struct ChatList: View {
     private var subtitle: String {
         switch model.phase {
         case .live: model.macName
-        case .connecting: model.unreached ? Text.notConnected : Text.connecting
+        case .connecting: model.unreached || model.refusal != nil ? Text.notConnected : Text.connecting
         case .idle: Text.notConnected
         }
     }
 
     private func row(_ c: RemoteChat) -> some View {
         let title = c.title.isEmpty ? Text.newChat : c.title
+        // Words left unsent here in a chat that is not open: «Draft: …» in place of the last answer, as on the Mac.
+        let unsent = c.deleted == nil && model.selection != .chat(c.id) ? model.drafts[.chat(c.id)].flatMap(\.line) : nil
+        let preview = unsent.map { Text.draft + ": " + $0 } ?? c.preview
         // What it does now, or «Draft», stands where the time stands (the Mac's sidebar, Mail's way).
         let when = c.deleted.map { $0.isEmpty ? Self.when(c.updated) : $0 } ?? (c.status ?? (c.draft ? Text.draft : Self.when(c.updated)))
         return VStack(alignment: .leading, spacing: 3) {
@@ -282,7 +300,7 @@ struct ChatList: View {
                     .foregroundStyle(grey)
                     .lineLimit(1)
             }
-            SwiftUI.Text(c.preview)
+            SwiftUI.Text(preview)
                 .font(.subheadline)
                 .foregroundStyle(grey)
                 .lineLimit(2)
@@ -306,7 +324,7 @@ struct ChatList: View {
         // VoiceOver reads a row as one element, as Mail's list and the Mac's sidebar do (Sidebar.swift): the title,
         // the time or what it does, the last words; Unread as its value. Four stops per row before.
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([title, when, c.preview].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel([title, when, preview].filter { !$0.isEmpty }.joined(separator: ", "))
         .accessibilityValue(c.unread == true ? Text.unread : "")
         .tag(Route.chat(c.id))
         .accessibilityIdentifier("chat-\(c.title)")
@@ -373,6 +391,15 @@ struct ChatList: View {
             return d.formatted(.dateTime.weekday(.wide))
         }
         return d.formatted(date: .numeric, time: .omitted)
+    }
+}
+
+/// A tap on a row that is chosen already. Only there: on a row still to be chosen the gesture took the tap from the list.
+private struct TapAgain: ViewModifier {
+    let on: Bool
+    let action: () -> Void
+    @ViewBuilder func body(content: Content) -> some View {
+        if on { content.onTapGesture(perform: action) } else { content }
     }
 }
 
@@ -493,6 +520,9 @@ struct UndoAnchor: UIViewRepresentable {
     final class AnchorView: UIView {
         weak var manager: UndoManager?
         private var token: NSObjectProtocol?
+        /// Something to take back was just registered with no field in use: a shake must find this view.
+        static let wanted = Notification.Name("ambo.undo.wanted")
+        private var asked: NSObjectProtocol?
         override var canBecomeFirstResponder: Bool { true }
         override var undoManager: UndoManager? { manager ?? super.undoManager }
         /// No keyboard for this responder: an empty input view of no height. Without it, opening any menu of the list
@@ -504,8 +534,12 @@ struct UndoAnchor: UIViewRepresentable {
         override func didMoveToWindow() {
             super.didMoveToWindow()
             if let t = token { NotificationCenter.default.removeObserver(t); token = nil }
+            if let t = asked { NotificationCenter.default.removeObserver(t); asked = nil }
             guard window != nil else { return }
             claim()
+            asked = NotificationCenter.default.addObserver(forName: Self.wanted, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.claim() }
+            }
             token = NotificationCenter.default.addObserver(forName: UIResponder.keyboardDidHideNotification, object: nil,
                                                            queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.claim() }

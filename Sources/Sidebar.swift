@@ -90,7 +90,17 @@ enum ChatFilter: String, CaseIterable {
     let table = NSTableView()
     private let scroll = NSScrollView()
     private(set) var rows: [Row] = []
-    private(set) var selectedID: UUID? { didSet { if selectedID != freshID { freshID = nil } } }
+    private(set) var selectedID: UUID? {
+        didSet {
+            if selectedID != freshID { freshID = nil }
+            guard selectedID != oldValue else { return }
+            // The row left behind may say «Draft: …» now, the opened one no longer.
+            for (i, r) in rows.enumerated() {
+                guard case .chat(let id) = r, id == oldValue || id == selectedID, table.numberOfRows == rows.count else { continue }
+                (table.view(atColumn: 0, row: i, makeIfNecessary: false) as? ChatRowView).map { configure($0, row: i) }
+            }
+        }
+    }
     /// The chat New Chat opened in this window, while the user stays in it and it has no message: drawn at the top of «Chats»
     /// as «New Chat», never under «Drafts». Leaving it ends this (selectedID's didSet).
     private(set) var freshID: UUID?
@@ -535,7 +545,7 @@ enum ChatFilter: String, CaseIterable {
     private func configure(_ v: ChatRowView, row: Int) {
         guard case .chat(let id) = rows[row], let c = Store.shared.chat(id) else { return }
         v.chatID = id
-        v.show(c, status: Chats.shared.status(id)?.word, searching: !query.isEmpty, query: query, fresh: id == freshID && c.messages.isEmpty)
+        v.show(c, status: Chats.shared.status(id)?.word, searching: !query.isEmpty, query: query, fresh: id == freshID && c.messages.isEmpty, open: id == selectedID)
     }
 
     /// Only chats are selected, also by a Shift run or ⌘A across the headings.
@@ -828,14 +838,16 @@ final class ChatRowView: NSTableCellView {
     /// A search's words and the line it found them in; the preview shows that line with the words in bold.
     private var found: (line: String, query: String)?
 
-    func show(_ c: Chat, status: String?, searching: Bool, query: String = "", fresh: Bool = false) {
+    func show(_ c: Chat, status: String?, searching: Bool, query: String = "", fresh: Bool = false, open: Bool = false) {
         if title.currentEditor() == nil {
             title.stringValue = fresh || c.listTitle.isEmpty ? Text.newChat : String(c.listTitle.prefix(300))
         }
         // A new chat left with text in it says «Draft» where a chat says when it last spoke, as Mail marks a draft.
         time.stringValue = (c.isDeleted ? KeepDeleted.current.left(c) ?? Self.when(c.updated) : nil) ?? status ?? (fresh ? "" : c.isDraftWithText ? Text.draft : (c.messages.isEmpty ? "" : Self.when(c.updated)))
         found = searching && !query.isEmpty ? c.snippet(query).map { ($0, query) } : nil
-        preview.stringValue = fresh ? "" : (found?.line ?? Store.shared.preview(c))
+        // Words left unsent in a chat that is not open: «Draft: …» in place of the last answer, or they were forgotten there.
+        let unsent = open || c.isDeleted || c.messages.isEmpty ? nil : c.unsent.map { Text.draft + ": " + $0 }
+        preview.stringValue = fresh ? "" : (found?.line ?? unsent ?? Store.shared.preview(c))
         dot.isHidden = fresh || !c.isUnread
         setAccessibilityValue(c.isUnread ? Text.unread : nil)
         // VoiceOver reads a row as one thing, as Mail reads a message in its list: the title, when, what was said last;

@@ -281,6 +281,7 @@ struct RemoteDevice: Codable, Sendable {
             return
         }
         identity = id
+        RemoteParts.sweep()
         let tls = NWProtocolTLS.Options()
         sec_protocol_options_set_local_identity(tls.securityProtocolOptions, sec_identity_create(id.identity)!)
         sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv13)
@@ -446,6 +447,14 @@ struct RemoteDevice: Codable, Sendable {
     }
 }
 
+/// Said on the main actor, read by the queue that streams a file.
+private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
+    private let lock = NSLock()
+    private var value = false
+    var on: Bool { lock.withLock { value } }
+    func set() { lock.withLock { value = true } }
+}
+
 // MARK: one connection
 
 @MainActor final class RemoteSession: ChatObserver {
@@ -456,6 +465,8 @@ struct RemoteDevice: Codable, Sendable {
     let since = Date()
     /// The paired device's name, for the lines of its diagnostics this Mac keeps (`diag`).
     private var deviceName = ""
+    /// What it is, for the model (WrittenOn).
+    private var kind = "iPhone"
     private var open: ChatController?
     private var uploads: [UUID: String] = [:]
     private var pendingUpload: (id: UUID, name: String, size: Int)?
@@ -474,6 +485,7 @@ struct RemoteDevice: Codable, Sendable {
     /// Files the phone asked for, sent one after another (their binary frames must not interleave).
     private var fetches: [Frame] = []
     private var fetching = false
+    private var streaming: (req: UUID, flag: StopFlag)?
     /// A chat frame for a step's change waits a little longer than one for prose: a run of fast tool calls is one frame.
     private var workScheduled = false
     /// What the phone said in `hello` it answers beyond the version («debug»: the agents' commands, RemoteWire.swift).
@@ -571,8 +583,11 @@ struct RemoteDevice: Codable, Sendable {
                 guard let t = f.token, let d = RemoteDevices.shared.device(token: t) else { send(.error(Text.notPaired)); closeSoon(); return }
                 device = d.id
                 deviceName = d.name
+                // iOS gives an app the model for the name.
+                kind = f.device?.contains("iPad") == true ? "iPad" : "iPhone"
                 caps = Set(f.caps ?? [])
                 RemoteDevices.shared.seen(d.id)
+                RemoteParts.purge()
                 Diag.log("remote.hello", ["device": d.name])
                 welcome()
             default:
@@ -610,7 +625,7 @@ struct RemoteDevice: Codable, Sendable {
             used(f.uploads)
             let at = beforeTaking()
             let dictated = device.map { Dictation.shared.moved(from: $0, to: id, in: text) } ?? false
-            Chats.shared.controller(id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote, elsewhere: true, dictated: dictated)
+            Chats.shared.controller(id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote, elsewhere: true, dictated: dictated, device: kind)
             took(f, chat: id, at: at)
             // Only when nothing is open: a message that waited goes out while the user reads another chat, and showing its chat
             // here stopped that one's live frames.
@@ -630,7 +645,7 @@ struct RemoteDevice: Codable, Sendable {
             used(f.uploads)
             Catalog.remember(model: m.id, effort: effort)
             if let device { _ = Dictation.shared.moved(from: device, to: c.id, in: text) }
-            Chats.shared.controller(c.id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote)
+            Chats.shared.controller(c.id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote, device: kind)
             // Before `sent`: the phone sends what was written after this message into the chat named here.
             var r = Frame(.created)
             r.chat = c.id
@@ -647,8 +662,35 @@ struct RemoteDevice: Codable, Sendable {
             ctl.stop()
         case .upload:
             guard let id = f.upload, let name = f.name, let size = f.size else { return }
+            if f.index != nil, let device {
+                guard (0...RemoteWire.maxInParts).contains(size) else { send(.error(Text.tooBig, upload: id)); return }
+                coming = id
+                RemoteParts.begin(id, name: name, size: size, device: device, by: self) { [weak self] in self?.tell(id, $0) }
+                return
+            }
+            coming = nil
             guard size <= RemoteWire.maxUpload else { send(.error(Text.tooBig, upload: id)); return }
             pendingUpload = (id, name, size)
+        case .uploadDrop:
+            guard let id = f.upload else { return }
+            if coming == id { coming = nil }
+            RemoteParts.drop(id)
+        case .fetchStop:
+            guard let r = f.req else { return }
+            fetches.removeAll { $0.req == r }
+            if let s = streaming, s.req == r { s.flag.set() }
+        case .takeBack:
+            guard let r = f.req else { return }
+            if let t = Self.taken.last(where: { $0.req == r }) {
+                var c = Frame(.created)
+                c.chat = t.chat
+                c.req = r
+                send(c)
+                confirm(r)
+            } else {
+                Self.refused = Self.refused.suffix(200) + [r]
+                takenBack(r)
+            }
         case .rename:
             guard let c = saved(f) else { return }
             let name = (f.title ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
@@ -708,6 +750,9 @@ struct RemoteDevice: Codable, Sendable {
                 let i = f.index ?? 0
                 if offered.indices.contains(i) { ctl.statusAction(offered[i]) }
             }
+        case .sendNow:
+            // Gone from the queue meanwhile, it is on its way already.
+            if let id = f.chat, let q = f.req { Chats.shared.existing(id)?.sendQueuedNow(q) }
         case .restart:
             // The phone asked first when background tasks run (its own alert, as the Mac's sheet); the Mac restarts.
             guard let id = f.chat, let ctl = Chats.shared.existing(id), ctl.canRestart else { send(.error(Text.notWorking)); return }
@@ -734,6 +779,9 @@ struct RemoteDevice: Codable, Sendable {
             if f.text != "limits" { sendSpend() } else { sendModels() }
         case .search:
             search(f.text ?? "")
+        case .commands:
+            wantsCommands = f.model.map { ($0, f.folder) }
+            sendCommands()
         case .fetch:
             guard let req = f.req else { return }
             guard let id = f.chat, let c = Store.shared.chat(id) else { send(.error(Text.noChat, chat: f.chat, req: req)); return }
@@ -792,6 +840,27 @@ struct RemoteDevice: Codable, Sendable {
 
     /// The phone's presses of Stop heard already: one repeated on a new link counted as the second press.
     private static var stops: [UUID] = []
+
+    /// Messages the phone took back before they came: one still on its way over a dying link is not taken after that.
+    private static var refused: [UUID] = []
+    private func takenBack(_ r: UUID) {
+        var f = Frame(.takenBack)
+        f.req = r
+        send(f)
+    }
+
+    /// The file coming in parts now: the binary frames are its.
+    private var coming: UUID?
+    private func tell(_ id: UUID, _ r: RemoteParts.Reply) {
+        var f = Frame(.uploaded)
+        f.upload = id
+        switch r {
+        case .whole: if coming == id { coming = nil }
+        case .more(let from): f = Frame(.uploadMore); f.upload = id; f.index = from
+        case .failed: if coming == id { coming = nil }; f = .error(Text.uploadFailed, upload: id)
+        }
+        send(f)
+    }
 
     private func took(_ f: Frame, chat: UUID, at: Date) {
         guard let req = f.req else { return }
@@ -858,8 +927,10 @@ struct RemoteDevice: Codable, Sendable {
 
     /// A request already taken: answered as the first time, nothing done.
     private func again(_ f: Frame) -> Bool {
+        if let req = f.req, Self.refused.contains(req) { takenBack(req); return true }
         guard let req = f.req, let t = Self.taken.last(where: { $0.req == req }) else { return false }
         discard(f.uploads)
+        for id in f.uploads ?? [] { RemoteParts.drop(id) }
         if f.t == .new {
             var c = Frame(.created)
             c.chat = t.chat
@@ -874,6 +945,10 @@ struct RemoteDevice: Codable, Sendable {
     /// the message went to the model without its photo. nil after an error is sent.
     private func arrived(_ f: Frame) -> [String]? {
         let ids = f.uploads ?? []
+        // Those that came in parts get their place now, all or none: one missing, and the phone brings it.
+        let inParts = ids.filter { uploads[$0] == nil }
+        guard inParts.allSatisfy({ RemoteParts.has($0, of: device) }) else { send(.error(Text.filesLost, req: f.req)); return nil }
+        for id in inParts { uploads[id] = RemoteParts.settle(id) }
         let files = ids.compactMap { uploads[$0] }
         guard files.count == ids.count else { send(.error(Text.filesLost, req: f.req)); return nil }
         return files
@@ -896,6 +971,7 @@ struct RemoteDevice: Codable, Sendable {
     }
 
     private func received(file data: Data) {
+        if let id = coming { RemoteParts.take(data, for: id, from: self) { [weak self] in self?.tell(id, $0) }; return }
         guard let up = pendingUpload else { return }
         pendingUpload = nil
         guard data.count == up.size else { send(.error(Text.uploadFailed, upload: up.id)); return }
@@ -928,10 +1004,12 @@ struct RemoteDevice: Codable, Sendable {
         let f = fetches.removeFirst()
         guard let req = f.req, let path = f.path else { nextFetch(); return }
         fetching = true
-        let px = f.px, conn = connection
+        let flag = StopFlag()
+        streaming = (req, flag)
+        let px = f.px, conn = connection, most = caps.contains("long") ? RemoteFiles.maxFile : min(RemoteFiles.maxFile, RemoteWire.maxUpload)
         RemoteSession.reader.async { [weak self] in
             let stamp = FileStamp.of(path)?.description
-            let body = RemoteFiles.body(path: path, px: px)
+            let body = RemoteFiles.body(path: path, px: px, most: most)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, !self.closed else { return }
@@ -956,10 +1034,10 @@ struct RemoteDevice: Codable, Sendable {
                     Diag.log("remote.fetch", ["path": path, "bytes": size, "px": px ?? 0])
                     // After its header, which leaves through the same queue.
                     self.out.async { [weak self] in
-                        RemoteFiles.stream(body, on: conn, queue: RemoteSession.reader) { [weak self] ok in
+                        RemoteFiles.stream(body, on: conn, queue: RemoteSession.reader, stopped: { flag.on }) { [weak self] ok in
                             MainActor.assumeIsolated {
                                 guard let self, !self.closed else { return }
-                                if !ok { self.send(.error(RemoteFiles.Text.unreadable, chat: f.chat, req: req)) }
+                                if !ok, !flag.on { self.send(.error(RemoteFiles.Text.unreadable, chat: f.chat, req: req)) }
                                 self.fetching = false
                                 self.nextFetch()
                             }
@@ -976,6 +1054,9 @@ struct RemoteDevice: Codable, Sendable {
     /// « 2», « 3» when taken. In a test copy a name starting «FAIL-» fails, for the phone's error path.
     nonisolated static func write(_ data: Data, name: String) -> String? {
         if TestBuild.on, name.hasPrefix("FAIL-") { return nil }
+        return place(name: name) { try data.write(to: $0, options: [.atomic]) }
+    }
+    nonisolated static func place(name: String, _ put: (URL) throws -> Void) -> String? {
         let dir = Store.root.appendingPathComponent("pasted", isDirectory: true)   // Intake.dir, read off the main actor
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         var safe = (name as NSString).lastPathComponent.replacingOccurrences(of: ":", with: "-")
@@ -987,7 +1068,7 @@ struct RemoteDevice: Codable, Sendable {
             url = dir.appendingPathComponent(ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)")
             n += 1
         }
-        do { try data.write(to: url, options: .atomic) } catch { return nil }
+        do { try put(url) } catch { return nil }
         return url.path
     }
 
@@ -1044,9 +1125,13 @@ struct RemoteDevice: Codable, Sendable {
         send(f)
     }
 
+    /// What this Mac takes beyond the version (RemoteWire.swift, `caps`).
+    private static let takes = ["parts", "takeBack"]
+
     private func welcome() {
         var w = Frame(.welcome)
         w.v = RemoteWire.version
+        w.caps = Self.takes
         w.mac = RemoteServer.computerName
         w.models = models()
         w.pickerLayout = Catalog.prefs.layout.rawValue
@@ -1077,7 +1162,7 @@ struct RemoteDevice: Codable, Sendable {
         })
         // A provider's «/» list changed: the open chat goes again with it.
         tokens.append(nc.addObserver(forName: SlashCatalog.changed, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleChat() }
+            MainActor.assumeIsolated { self?.scheduleChat(); self?.sendCommands() }
         })
         tokens.append(nc.addObserver(forName: UsageLimits.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -1201,6 +1286,7 @@ struct RemoteDevice: Codable, Sendable {
     private func sendModels() {
         var w = Frame(.welcome)
         w.v = RemoteWire.version
+        w.caps = Self.takes
         w.mac = RemoteServer.computerName
         w.models = models()
         w.pickerLayout = Catalog.prefs.layout.rawValue
@@ -1245,6 +1331,19 @@ struct RemoteDevice: Codable, Sendable {
     }
     private var lastList: [RemoteChat]?
     private var lastKeep = ""
+
+    /// New Chat's «/» list on the phone: its model and folder, asked for by it.
+    private var wantsCommands: (model: String, folder: String?)?
+    private func sendCommands() {
+        guard let w = wantsCommands, let m = Catalog.model(w.model), w.folder == nil || WorkingFolder.choices().contains(where: { $0.path == w.folder }) else { return }
+        let folder = w.folder ?? WorkingFolder.current
+        SlashCatalog.shared.ensure(m.provider, folder: folder)
+        var f = Frame(.commands)
+        f.model = w.model
+        f.folder = w.folder
+        f.commands = SlashCatalog.shared.entries(m.provider, folder: folder)
+        send(f)
+    }
 
     /// The open chat's helpers and background commands, as the Mac's list behind its live line shows them (HelperList).
     private func sendHelpers() {
@@ -1357,6 +1456,7 @@ struct RemoteDevice: Codable, Sendable {
             q.text.isEmpty ? q.attachments.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") : q.text
         }
         f.queued = waiting.isEmpty ? nil : waiting
+        f.queuedIDs = waiting.isEmpty || !ctl.canSendNow ? nil : ctl.queued.map(\.id)
         f.streaming = snap.streaming
         let l = line(ctl)
         f.line = l.0
@@ -1510,15 +1610,17 @@ enum RemoteSearch {
 
     static func hits(_ q: String, in chats: [Chat]) -> [RemoteHit] {
         var out: [RemoteHit] = []
-        for c in chats where c.matches(q) {
-            out.append(RemoteHit(id: c.id, title: c.listTitle.isEmpty ? "New Chat" : c.listTitle, snippet: snippet(q, c), archived: false, updated: c.updated))
+        for c in chats {
+            guard let h = c.hit(q) else { continue }
+            out.append(RemoteHit(id: c.id, title: c.listTitle.isEmpty ? "New Chat" : c.listTitle, snippet: snippet(q, h) ?? c.preview, archived: false,
+                                 updated: c.updated, message: h.message))
             if out.count >= limit { break }
         }
         return out
     }
 
-    static func snippet(_ q: String, _ c: Chat) -> String {
-        guard let h = c.hit(q), let text = h.text else { return c.preview }
+    static func snippet(_ q: String, _ h: ChatSearch.Hit) -> String? {
+        guard let text = h.text else { return nil }
         guard !h.file, let r = SearchWords(q).best(in: text) else { return text }
         return around(r, in: text)
     }

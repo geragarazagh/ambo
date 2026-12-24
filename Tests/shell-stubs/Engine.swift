@@ -75,6 +75,9 @@ struct BackgroundTask: Sendable, Equatable {
     var acknowledges: Bool { get }
 }
 extension Engine {
+    func sendNow(text: String, attachments: [String], quote: String?) { send(text: text, attachments: attachments, quote: quote) }
+}
+extension Engine {
     var hasProcess: Bool { false }
     var acknowledges: Bool { false }
     func rename(_ title: String) {}

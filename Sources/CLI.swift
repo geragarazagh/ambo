@@ -92,8 +92,9 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
        \(cliName) send CHAT TEXT|- [--attach FILE]... [--quote TEXT] [--wait [--timeout SECONDS]]   sends a message; during a
                                                 turn it steers it, or waits in the chat's queue with follow-up at queue;
                                                 --wait waits for the turn's end and prints the answer, as wait does
-       \(cliName) queue CHAT [--clear]          the messages waiting for the chat's running reply, one per line (newlines as
-                                                \\n); --clear takes them all off
+       \(cliName) queue CHAT [--clear | --send]  the messages waiting for the chat's running reply, one per line (newlines as
+                                                \\n); --clear takes them all off; --send sends the oldest now, as its
+                                                agent's own Send Now does
        \(cliName) wait CHAT [--timeout SECONDS]  waits until the chat's turn ends; prints the answer to its last message
                                                 (the error, if the turn ended in one or was cut or stopped, to
                                                 standard error, exit 1)
@@ -286,7 +287,7 @@ struct CLICall {
         "compact-long": (0, 1, [], []),
         "auto-continue": (0, 1, [], []),
         "tools": (0, 2, [], []),
-        "queue": (1, 1, ["--clear"], []),
+        "queue": (1, 1, ["--clear", "--send"], []),
         "show": (0, 0, [], []), "hide": (0, 0, [], []), "start": (0, 0, [], []), "stop": (0, 0, ["--force"], []),
         "status": (0, 0, ["--json"], []),
         "update": (0, 0, ["--poll"], []),   // --poll: the command's own follow-up call for the check's next lines
@@ -401,7 +402,7 @@ struct CLICall {
         // `models group`, `providers` and `newer` with no value print.
         case "models": return words.count >= 2
         case "text-size", "work", "sidebar", "send-with", "keep-awake", "dock-bounce", "follow-up", "keep-deleted", "filter", "idle-compact", "compact-long", "auto-continue", "devices", "folder", "save-to": return !words.isEmpty
-        case "queue": return flags.contains("--clear")
+        case "queue": return !flags.isEmpty
         case "commands": return false
         case "tools": return !(words.isEmpty || words == ["auto"])
         case "helpers": return false
@@ -1138,6 +1139,9 @@ enum CommandSocket {
         case "continue": what = "continue"
         // It starts the chat's CLI and spends the plan.
         case "compact": what = "compact"
+        case "queue":
+            guard call.flags.contains("--send") else { return nil }
+            what = "queue --send"
         case "new":
             if call.value("--folder") != nil { what = "new --folder"; break }
             guard let first = w.first else { return nil }
@@ -1554,6 +1558,12 @@ enum CommandSocket {
             case .failure(let e): return .error(e.message)
             case .success(let c):
                 if call.flags.contains("--clear") { Chats.shared.controller(c.id).clearQueue(); return .none }
+                if call.flags.contains("--send") {
+                    guard let q = c.queued?.first else { return .error("No message waits in this chat.") }
+                    guard Chats.shared.controller(c.id).canSendNow else { return .error("The conversation is being compacted; the message goes right after.") }
+                    Chats.shared.controller(c.id).sendQueuedNow(q.id)
+                    return .none
+                }
                 return .ok(Commands.queued(c))
             }
         case "folder":

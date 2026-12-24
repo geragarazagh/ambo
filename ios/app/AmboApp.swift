@@ -31,6 +31,11 @@ struct AmboApp: App {
                 }
                 .onAppear { QuickActions.handler = { [model] in model.quickAction($0) } }
         }
+        // The Mac's keys on an iPad's keyboard, and its menu bar.
+        .commands {
+            CommandGroup(replacing: .newItem) { Button("New Chat") { model.newChat() }.keyboardShortcut("n").disabled(!model.paired) }
+            CommandGroup(after: .toolbar) { Button("Search Chats") { model.finds += 1 }.keyboardShortcut("f").disabled(!model.paired) }
+        }
         .onChange(of: scenePhase, initial: true) { _, p in
             switch p {
             case .active: model.becameActive()
@@ -42,7 +47,7 @@ struct AmboApp: App {
 }
 
 struct RootView: View {
-    private enum Text {
+    enum Text {
         static let notPaired = "Not Paired"
         static let otherVersion = "Versions Don’t Match"
         // The Mac's own words: its pane «iPhone & iPad» and its button (Sources/DevicesSettings.swift).
@@ -57,7 +62,8 @@ struct RootView: View {
 
     var body: some View {
         @Bindable var model = model
-        if model.paired, model.refusal == nil {
+        // Refused by the Mac, the chats and what was not sent stay to be read; the list says why (ChatList.refused).
+        if model.paired, model.refusal == nil || model.hasSomething {
             NavigationSplitView {
                 ChatList(beside: width == .regular)
             } detail: {

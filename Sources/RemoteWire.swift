@@ -64,6 +64,12 @@
 // endian) and keeps the whole of it until the Mac answers `heard`; `soundEnd` says how many samples there are (`size`) and
 // which files were added to the message while it was said (`added`; an older Mac passes over it). The Mac asks
 // for what it lacks with `soundMore` (`index`: from which sample). Everything may be said twice: the Mac recognises an id once.
+// Still version 2 (kinds only a side that knows them gets): what the Mac can do is in `caps` of its `welcome` («parts», «takeBack»; an
+// older phone passes over it, an older Mac sends none and gets none of these kinds). «parts»: a file goes in pieces: `upload` with
+// `index` asks how much of that id the Mac has; it answers `uploadMore` (`index`: from which byte) and gets the rest in binary
+// frames of fileChunk, nothing announced between them, then answers `uploaded`; the id is the file's own, so after a lost link it goes
+// on where it stopped. `uploadDrop` ends one; `fetchStop` ends a file on its way to the phone. «takeBack»: a message sent into a link
+// that broke is taken back by its id (`takeBack`): `takenBack` when the Mac never had it (and takes it no more), else `sent` as ever.
 import Foundation
 
 enum RemoteWire {
@@ -75,9 +81,11 @@ enum RemoteWire {
     static let defaultPort: UInt16 = 47631
     /// A photo or file from the phone may be this big at most (a long screen recording is not what the composer is for).
     static let maxUpload = 200 * 1024 * 1024
-    /// A file the Mac sends the phone may be this big at most (the same bound as an upload); larger ones are refused
+    /// In parts nothing of it stands in memory: two gigabytes, a long film.
+    static let maxInParts = 2 * 1024 * 1024 * 1024
+    /// A file the Mac sends the phone may be this big at most (a phone that says «long» in its `caps` shows the megabytes and can stop it; another gets maxUpload); larger ones are refused
     /// with an `error` naming the request.
-    static let maxFile = 200 * 1024 * 1024
+    static let maxFile = 2 * 1024 * 1024 * 1024
     /// A file comes in binary frames of this size (the last one shorter): the Mac reads and sends one at a time, so a
     /// big video never sits whole in either side's memory.
     static let fileChunk = 1024 * 1024
@@ -313,6 +321,8 @@ struct RemoteHit: Codable, Sendable, Equatable, Identifiable {
     var archived: Bool       // always false, as RemoteChat's
     var updated: Date
     var place: String? = nil // added within version 2. Not a chat of the list: "deleted" (in Recently Deleted), "session" (on the disk, only read)
+    // Added within version 2.
+    var message: UUID? = nil // the message (or the step of work) that holds the words: the phone opens the chat there; nil: the title or a draft
 }
 
 /// A file added to the message while a dictation was being said, and the second of it.
@@ -331,6 +341,9 @@ struct Frame: Codable, Sendable, Equatable {
         case new         // model, effort, text, uploads → created, sent (the phone then opens it)
         case stop        // chat
         case upload      // upload (id), name, size; the next binary frame is the file → uploaded | error (upload)
+        case uploadDrop  // upload: not wanted any more
+        case fetchStop   // req: the file asked for is not wanted any more
+        case takeBack    // req: a message whose `sent` never came → takenBack | sent (and created)
         case rename      // chat, title → chats (and chat for the open one)
         case pin         // chat, on
         case unread      // chat, on: true Mark as Unread, false Mark as Read (opening a chat with `open` reads it)
@@ -339,11 +352,14 @@ struct Frame: Codable, Sendable, Equatable {
         case erase       // chat, in Recently Deleted: for good (the phone asked first)
         case setModel    // chat, model and/or effort (another provider only while nothing of the chat runs) → chat
         case statusAction // chat, index: the live line's action at that index, as a click on the Mac's link
+        case sendNow     // chat, req (one of `queuedIDs`): Send Now on a queued message; only to a Mac that sent `queuedIDs`
         case restart     // chat: Restart Session, sent only while the Mac said `restartable`
         case copy        // chat, work: true everything (thinking, steps, paths), false the user's messages and the final answers
                          // → copied
         case usage       // → limits at once, spend once the logs are read
         case search      // text (`on`, the list shown, counts no more: every past chat is searched) → found (text echoed, so an answer to an older query is dropped)
+        case commands    // model, folder: New Chat's «/» list → commands (the same two, commands), again when it changes; an older
+                         // Mac or phone drops the frame
         case helpers     // chat → helpers for that chat (the open one) on every change; Mac → phone: chat, agents
         case fetch       // chat, path, req, px (a picture's preview of at most px pixels; none: the file itself)
                          // → file, then its bytes in binary frames | error (req)
@@ -363,6 +379,8 @@ struct Frame: Codable, Sendable, Equatable {
         case line        // chat, line, busy, limits: the live line («Running 0:42 · git status») and the limits line
         case created     // chat
         case uploaded    // upload (id), name
+        case uploadMore  // upload, index: the file's bytes from there on are wanted
+        case takenBack   // req: the Mac never had it and will not take it now
         case copied      // chat, work, text: the Markdown, for the phone's pasteboard
         case limits      // usage: both providers' limits (also sent by itself whenever they change)
         case spend       // periods: tokens and dollars per period and provider
@@ -418,6 +436,7 @@ struct Frame: Codable, Sendable, Equatable {
     var keepNote: String?    // the line over Recently Deleted: how long it keeps a chat
     // added within version 2; a phone that does not know them ignores them
     var queued: [String]?    // chat: the user's messages waiting for the running reply to end (Follow-up behavior: Queue)
+    var queuedIDs: [UUID]?   // chat: the same messages' ids, from a Mac that takes `sendNow`
     var runs: [RemoteRun]?   // chat: the model's work, run by run
     var req: UUID?           // fetch, file, error: which request
     var path: String?        // fetch, file
@@ -434,10 +453,10 @@ struct Frame: Codable, Sendable, Equatable {
     var tasks: Int?          // chat, line: its background tasks running now, which a restart ends (the phone asks first)
     var index: Int?          // statusAction: which of `actions`
     // added within version 2 (later, the «/» list)
-    var commands: [SlashEntry]? // chat: its provider's own skills and commands as the «/» list offers them
+    var commands: [SlashEntry]? // chat, commands: its provider's own skills and commands as the «/» list offers them
     var bytes: Data?         // debugged (not `data`: Frame.data() is the encoded frame)
     // added within version 2 (the agents' debugging commands)
-    var caps: [String]?      // hello: what this phone answers beyond the version («debug»)
+    var caps: [String]?      // hello: what this phone answers beyond the version («debug»); welcome: what this Mac takes («parts», «takeBack»)
 
     var added: [AddedFile]?  // soundEnd
 

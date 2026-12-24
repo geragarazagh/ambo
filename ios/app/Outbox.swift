@@ -22,6 +22,8 @@ struct Outgoing: Codable, Identifiable, Equatable {
     var transmitted: Bool?
     /// The first message of the New Chat this one was written after: it waits for that chat and goes into it.
     var follows: UUID?
+    /// Taken back after it went out: it waits for the Mac to say whether it came (RemoteWire.swift, `takeBack`).
+    var cancel: Bool?
 }
 
 enum Outbox {

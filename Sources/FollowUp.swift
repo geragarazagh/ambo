@@ -5,7 +5,7 @@
 // order they were written, as the Codex app's Queue sends «your message as the next turn» (several are not joined: each
 // pill is one turn to follow). A turn the user stops, or one that ends in an error (a usage limit), sends
 // nothing: the queue waits until a turn ends normally again (the next message, the automatic continue) or the user takes
-// the pills off. A click on a pill puts it back into the composer to edit; its × removes it. The words are the Codex
+// the pills off, or Send Now (its right click) sends one: into the running turn, or as a turn of its own. A click on a pill puts it back into the composer to edit; its × removes it. The words are the Codex
 // app's (Settings ▸ Chats ▸ Follow-up behavior: Steer / Queue); Claude Code queues by default, but Ambo defaults to steer.
 // The phone's sends go through the same ChatController.send, so they obey the same setting.
 import AppKit
@@ -26,6 +26,9 @@ final class QueueStrip: NSStackView {
     /// A click on a pill's text: back into the composer. Its ×: gone.
     var onEdit: ((UUID) -> Void)?
     var onRemove: ((UUID) -> Void)?
+    /// Send Now in its right click.
+    var onSendNow: ((UUID) -> Void)?
+    var canSendNow: (() -> Bool)?
     private(set) var shown: [QueuedMessage] = []
     /// The room under the last pill, before the composer's glass; none while nothing waits.
     static let gap: CGFloat = 8
@@ -49,6 +52,8 @@ final class QueueStrip: NSStackView {
             let p = QueuePill(q)
             p.onEdit = { [weak self] in self?.onEdit?(q.id) }
             p.onRemove = { [weak self] in self?.onRemove?(q.id) }
+            p.onSendNow = { [weak self] in self?.onSendNow?(q.id) }
+            p.canSendNow = { [weak self] in self?.canSendNow?() ?? true }
             addArrangedSubview(p)
             p.widthAnchor.constraint(equalTo: widthAnchor).isActive = true
         }
@@ -62,14 +67,19 @@ final class QueueStrip: NSStackView {
 
 /// One queued message: its first line in the secondary colour on a glass capsule, a clock before it (it waits), an ×
 /// after it.
-final class QueuePill: KeyTile {
+final class QueuePill: KeyTile, NSMenuItemValidation {
     override func keyOpen() { onEdit?() }
     override func keyRemove() { onRemove?() }
     override var keyRadius: CGFloat { 14 }
     private static let removeName = "Remove"   // the system's word for taking an item off a list
     private static let queued = "Queued"
+    private static let sendNow = "Send Now"
+    private static let edit = "Edit"
     var onEdit: (() -> Void)?
     var onRemove: (() -> Void)?
+    var onSendNow: (() -> Void)?
+    /// Not over a compaction: grey in the menu then.
+    var canSendNow: (() -> Bool)?
     let label = NSTextField(labelWithString: "")
     let remove = NSButton()
     private let glass = NSGlassEffectView()
@@ -119,7 +129,15 @@ final class QueuePill: KeyTile {
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
         setAccessibilityLabel(Self.queued + ": " + label.stringValue)
-        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: Self.removeName) { [weak self] in MainActor.assumeIsolated { self?.onRemove?() }; return true }])
+        let m = NSMenu()
+        for (title, action) in [(Self.sendNow, #selector(sendClicked)), (Self.edit, #selector(editClicked)), (Self.removeName, #selector(removeClicked))] {
+            let i = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            i.target = self
+            m.addItem(i)
+        }
+        menu = m
+        setAccessibilityCustomActions([NSAccessibilityCustomAction(name: Self.sendNow) { [weak self] in MainActor.assumeIsolated { self?.onSendNow?() }; return true },
+                                       NSAccessibilityCustomAction(name: Self.removeName) { [weak self] in MainActor.assumeIsolated { self?.onRemove?() }; return true }])
         toolTip = q.text.count > 400 ? String(q.text.prefix(400)) + "…" : q.text
     }
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -131,4 +149,7 @@ final class QueuePill: KeyTile {
     }
     override func accessibilityPerformPress() -> Bool { onEdit?(); return true }
     @objc private func removeClicked() { onRemove?() }
+    func validateMenuItem(_ i: NSMenuItem) -> Bool { i.action != #selector(sendClicked) || canSendNow?() ?? true }
+    @objc private func sendClicked() { onSendNow?() }
+    @objc private func editClicked() { onEdit?() }
 }

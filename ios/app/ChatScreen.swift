@@ -73,6 +73,9 @@ struct ChatScreen: View {
                 newEffort = AmboModel.effort(model.defaultEffort, for: model.model(newModel), fallback: model.defaultEffort)
             }
             .onChange(of: model.newChatAsk) { _, _ in takeAsk() }
+            .onChange(of: [newModel, newFolder ?? "", model.phase == .live ? "live" : ""], initial: true) { _, _ in
+                if route == .new { model.askCommands(model: newModel, folder: newFolder) }
+            }
             .onChange(of: [newModel, newEffort, newFolder ?? ""]) { _, p in if route == .new, !p[0].isEmpty { model.newPick = p } }
             // A folder the Mac no longer offers: back to its working folder, as the subtitle then showed none and the Mac
             // refused the message. An empty list is the Mac not heard yet, not every folder gone.
@@ -167,12 +170,14 @@ struct ChatScreen: View {
 /// A chat that is not here yet: nothing for the first second (it comes in a tenth of one), then the spinner, or why there is none.
 private struct Waiting: View {
     let live: Bool
+    /// The Mac's refusal, when that is why.
+    let why: String?
     @State private var late = false
 
     var body: some View {
         Group {
             if !late { Color.clear } else if live { ProgressView() } else {
-                ContentUnavailableView("Not Connected", systemImage: "wifi.slash", description: SwiftUI.Text("The chat is on the Mac. It opens when the Mac answers."))
+                ContentUnavailableView("Not Connected", systemImage: "wifi.slash", description: SwiftUI.Text(why ?? "The chat is on the Mac. It opens when the Mac answers."))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -347,15 +352,16 @@ struct Transcript: View {
         // The feed is made once the Mac's chat is here, so its first layout has its rows and stands at their end. A new chat has
         // nothing to wait for.
         if route != .new, c?.loaded != true {
-            Waiting(live: model.phase == .live)
+            Waiting(live: model.phase == .live, why: model.refusal)
         } else {
-            let rows = c.map {
+            let all = c.map {
                 builder.rows($0, openRuns: model.openRuns, openSteps: model.openSteps, live: model.phase == .live,
                              helpers: model.helpersChat == $0.id && !model.helpers.isEmpty)
             } ?? []
+            let (rows, place) = FeedPlace.mark(all, model.found.flatMap { $0.chat == c?.id ? $0 : nil })
             let jump = feedJump
             GeometryReader { g in
-                Feed(rows: rows, route: route, chat: c?.id, insets: EdgeInsets(top: g.safeAreaInsets.top, leading: 0, bottom: g.safeAreaInsets.bottom, trailing: 0), jumps: jump.taps, sends: model.sends, model: model,
+                Feed(rows: rows, route: route, chat: c?.id, insets: EdgeInsets(top: g.safeAreaInsets.top, leading: 0, bottom: g.safeAreaInsets.bottom, trailing: 0), jumps: jump.taps, sends: model.sends, place: place, model: model,
                      // A moment later: the feed may say it while SwiftUI updates this very screen.
                      away: { on in DispatchQueue.main.async { jump.set(on) } },
                      // Once per open, after open.shown (AmboModel): the feed's end was drawn in sight.
@@ -373,11 +379,13 @@ struct Transcript: View {
 struct UserPill: View {
     let message: RemoteMessage
     var onQuote: ((String) -> Void)?
+    @Environment(\.foundWords) private var words
     static let stampFont = Font.caption2.monospacedDigit()
 
     /// The user's words as typed, the web addresses in them as links.
-    private static func linked(_ text: String) -> AttributedString {
+    private static func linked(_ text: String, _ words: SearchWords?) -> AttributedString {
         var out = AttributedString(text)
+        out.mark(words)
         guard text.contains("http") || text.contains("www."), let detector else { return out }
         for m in detector.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             guard let url = m.url, let r = Range(m.range, in: text), let at = Range(r, in: out) else { continue }
@@ -420,12 +428,12 @@ struct UserPill: View {
                             switch p {
                             case .quote(let q): QuoteBar(text: q)
                             case .text(let t):
-                                if i < pieces.count - 1 { SwiftUI.Text(Self.linked(t)) } else {
+                                if i < pieces.count - 1 { SwiftUI.Text(Self.linked(t, words)) } else {
                                     // The user's send time inside the bubble at its bottom right (MessageTimes, MarkdownBlocks.swift),
                                     // Telegram's way: an invisible copy of the time ends the user's last line and keeps its room (on a
                                     // full line it takes a line of its own), the time itself stands in the corner. The space
                                     // before it, widened, is the least gap and the one place the line may break.
-                                    SwiftUI.Text("\(SwiftUI.Text(Self.linked(t)))\(SwiftUI.Text(verbatim: " ").kerning(8))\(SwiftUI.Text(verbatim: stamp).font(Self.stampFont).foregroundStyle(.clear))")
+                                    SwiftUI.Text("\(SwiftUI.Text(Self.linked(t, words)))\(SwiftUI.Text(verbatim: " ").kerning(8))\(SwiftUI.Text(verbatim: stamp).font(Self.stampFont).foregroundStyle(.clear))")
                                         .accessibilityLabel(SwiftUI.Text(verbatim: t))   // the user's words; the time is its own element
                                 }
                             }
@@ -483,9 +491,10 @@ struct UserPill: View {
 struct QuoteBar: View {
     let text: String
     var remove: (() -> Void)?
+    @Environment(\.foundWords) private var words
 
     var body: some View {
-        SwiftUI.Text(text)
+        SwiftUI.Text({ var a = AttributedString(text); a.mark(words); return a }())
             .accessibilityLabel("Quote: \(text)")
             .font(.subheadline)
             .foregroundStyle(.secondary)

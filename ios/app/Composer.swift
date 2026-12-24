@@ -6,6 +6,7 @@
 // The «/» list (Slash.swift, the Mac's SlashMenu.swift): a «/» that begins the field
 // shows, over it, the chat's provider's skills and commands as the Mac lists them, narrowed as the user types, in sections as
 // the Mac's; a tap puts «/name » into the field, nothing is sent. Nothing of Ambo's own is added.
+import GameController
 import PhotosUI
 import QuickLookThumbnailing
 import SwiftUI
@@ -24,6 +25,8 @@ struct Composer: View {
         static let notConnected = "Not Connected"
         static let connecting = "Connecting…"
         static let takeBack = "Edit"
+        static let sendNow = "Send Now"
+        static let cancel = "Cancel"
         static let unreadable = "Some items could not be read."
         static let dictate = "Dictate"
         static let stopDictation = "Stop Dictation"
@@ -51,13 +54,17 @@ struct Composer: View {
     @State private var justSent = false
     @ScaledMetric private var glyph: CGFloat = 30
     @State private var focus = FieldFocus()
+    @Environment(\.undoManager) private var undo
+    /// The row of the «/» list that a keyboard's Return takes.
+    @State private var chosen = 0
 
     var body: some View {
         @Bindable var model = model
         let draft = model.drafts[route] ?? Draft()
         let waiting = model.outgoing(in: route)
         let reading = (model.loadingFiles[route] ?? 0) > 0
-        let queued: [String] = { if case .chat(let id) = route, model.current?.id == id { return model.current?.queued ?? [] }; return [] }()
+        let open: OpenChat? = { if case .chat(let id) = route, model.current?.id == id { return model.current }; return nil }()
+        let queued = open?.queued ?? [], ids = open?.queuedIDs ?? []
         let busy: Bool = { if case .chat(let id) = route { return model.current?.id == id && model.current?.busy == true }; return false }()
         let live = model.phase == .live
         let dictating = model.dictation.has(route)
@@ -69,29 +76,38 @@ struct Composer: View {
             if let n = model.notice {
                 SwiftUI.Text(n).font(.footnote).foregroundStyle(.secondary).lineLimit(4).modifier(OnGlass())
                     .accessibilityIdentifier("notice")
+            } else if !live, let why = model.refusal {
+                SwiftUI.Text(why).font(.footnote).foregroundStyle(.secondary).lineLimit(4).modifier(OnGlass())
+                    .accessibilityIdentifier("refusal")
             } else if !live {
                 SwiftUI.Text(model.phase == .connecting && !model.unreached ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary).modifier(OnGlass())
             }
             // What has not reached the model yet: queued on the Mac behind the running reply, and what the Mac does not have.
-            ForEach(Array(queued.enumerated()), id: \.offset) { _, t in
-                PendingRow(symbol: "text.line.first.and.arrowtriangle.forward", text: t, note: "Queued")
+            ForEach(Array(queued.enumerated()), id: \.offset) { i, t in
+                PendingRow(symbol: "text.line.first.and.arrowtriangle.forward", text: t, note: "Queued",
+                           action: live && i < ids.count ? Text.sendNow : nil) { Haptic.tap(); model.sendNow(ids[i]) }
             }
             ForEach(waiting) { o in
                 let files = o.draft.attachments.count
                 let here = model.isForThisMac(o)
+                let up = model.uploaded.flatMap { $0.id == o.id && files > 0 ? $0 : nil }
                 PendingRow(symbol: live && here ? "arrow.up.circle" : "wifi.slash", text: o.draft.whole.isEmpty ? o.draft.attachments.map(\.name).joined(separator: ", ") : o.draft.whole,
-                           note: !here ? "For Another Mac" : !live ? "Waits for the Mac" : model.uploaded?.id == o.id ? "\(model.uploaded?.done ?? 0) of \(files)" : "Sending…",
-                           action: model.canTakeBack(o) ? Text.takeBack : nil) { model.takeBack(o) }
+                           note: !here ? "For Another Mac" : o.cancel == true ? (live ? "Cancelling…" : "Cancels When Connected") : !live ? "Waits for the Mac"
+                               : up.map { $0.all >= AmboModel.long ? Self.part($0.done, $0.all) : "Sending…" } ?? "Sending…",
+                           action: model.canTakeBack(o) ? up == nil ? Text.takeBack : Text.cancel : nil) { model.takeBack(o) }
+            }
+            ForEach(model.receiving.values.sorted { $0.name < $1.name }) { r in
+                PendingRow(symbol: "arrow.down.circle", text: r.name, note: Self.part(r.got, r.all), action: Text.cancel) { model.stopReceiving(r.id) }
             }
             ForEach(model.dictation.away(route)) { s in
                 // With Send it took the field's words and files along: they are seen here.
                 PendingRow(symbol: "waveform", text: ([Text.dictation + " " + Self.length(s.count ?? 0), s.draft?.whole ?? ""] + (s.draft?.attachments.map(\.name) ?? [])).filter { !$0.isEmpty }.joined(separator: " · "),
                            note: !model.dictation.mine(s) ? "For Another Mac" : live && model.dictation.there ? "Recognizing…" : live ? "Waits for STT" : "Waits for the Mac",
-                           action: Text.delete) { model.dictation.drop(s) }
+                           action: Text.delete) { model.dictation.drop(s, undo: undo) }
             }
             let rows = slashRows(draft)
             if !rows.isEmpty, !dictating {
-                SlashList(rows: rows) { put($0) }
+                SlashList(rows: rows, chosen: GCKeyboard.coalesced == nil ? nil : min(chosen, rows.count - 1)) { put($0) }
             }
             HStack(alignment: .bottom, spacing: 8) {
                 Menu {
@@ -136,7 +152,7 @@ struct Composer: View {
                     }
                     HStack(alignment: .bottom, spacing: 6) {
                         if dictating {
-                            DictationRow(voice: model.dictation) { Haptic.tap(); model.dictation.cancel() }
+                            DictationRow(voice: model.dictation) { Haptic.tap(); model.dictation.cancel(undo: undo) }
                                 .transition(Self.turn)
                         } else {
                         ComposerField(text: Binding(
@@ -144,7 +160,13 @@ struct Composer: View {
                             set: { model.typed($0, in: route) }
                         ), placeholder: Text.placeholder,
                                       lines: max(1, min(8, Int((most - (above ? min(aboveHeight, Self.leastAbove) + 8 : 0) - 24) / line))),
-                                      identifier: "composer", focus: focus,
+                                      identifier: "composer", focus: focus, menu: rows.isEmpty ? nil : { key in
+                                          switch key {
+                                          case .up: chosen = max(0, min(chosen, rows.count - 1) - 1)
+                                          case .down: chosen = min(rows.count - 1, chosen + 1)
+                                          case .take: put(rows[min(chosen, rows.count - 1)])
+                                          }
+                                      },
                                       onLongText: { model.attachText($0, to: route) }, onItems: { model.take($0, into: route) })
                         .transition(Self.turn)
                         }
@@ -166,6 +188,7 @@ struct Composer: View {
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 20,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
         .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old, !model.dictation.has(route) { focus.take() } }
+        .onChange(of: draft.text) { _, _ in chosen = 0 }
         .onAppear { if route == .new, model.drafts[.new]?.isEmpty ?? true { focus.take() } }
         .onChange(of: photoItems) { _, items in
             guard !items.isEmpty else { return }
@@ -267,6 +290,12 @@ struct Composer: View {
     /// A quote's two lines stay in sight however long the text.
     private static let leastAbove: CGFloat = 60
 
+    /// «12.4 MB of 310 MB».
+    private static func part(_ done: Int, _ all: Int) -> String {
+        func size(_ n: Int) -> String { ByteCountFormatter.string(fromByteCount: Int64(n), countStyle: .file) }
+        return size(done) + " of " + size(all)
+    }
+
     private static func length(_ samples: Int) -> String {
         let s = samples / 16000
         return "\(s / 60):" + String(format: "%02d", s % 60)
@@ -275,9 +304,13 @@ struct Composer: View {
     /// The «/» list's rows for the field as it is: the open chat's provider's own (a new chat has none until its first
     /// turn tells the Mac its provider's list). The caret is taken to be at the end.
     private func slashRows(_ draft: Draft) -> [SlashEntry] {
-        guard let q = SlashMenuLogic.query(draft.text, caret: (draft.text as NSString).length),
-              case .chat(let id) = route, model.current?.id == id else { return [] }
-        return SlashMenuLogic.filter(model.current?.commands ?? [], q)
+        guard let q = SlashMenuLogic.query(draft.text, caret: (draft.text as NSString).length) else { return [] }
+        switch route {
+        case .chat(let id): return model.current?.id == id ? SlashMenuLogic.filter(model.current?.commands ?? [], q) : []
+        case .new:
+            let n = model.newCommands
+            return n.model == newModel && n.folder == newFolder ? SlashMenuLogic.filter(n.list, q) : []
+        }
     }
 
     /// A row taken: «/name » into the field; never sent.
@@ -354,12 +387,25 @@ struct PendingRow: View {
     var action: String?
     var onAction: () -> Void = {}
     @Environment(\.dynamicTypeSize) private var typeSize
+    @State private var whole = false
 
     var body: some View {
         HStack(spacing: 8) {
             Image(systemName: symbol).font(.footnote).foregroundStyle(.secondary)
             SwiftUI.Text(verbatim: text.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? text)
                 .font(.footnote).lineLimit(typeSize.isAccessibilitySize ? 3 : 1).frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+                // All of it to read, and to copy: with the Mac gone for good it stands nowhere else.
+                .onTapGesture { whole = true }
+                .accessibilityAddTraits(.isButton)
+                .sheet(isPresented: $whole) {
+                    NavigationStack {
+                        ScrollView { SwiftUI.Text(verbatim: text).textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding() }
+                            .navigationTitle(note).navigationBarTitleDisplayMode(.inline)
+                            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close", systemImage: "xmark") { whole = false } } }
+                    }
+                    .presentationDetents([.medium, .large])
+                }
             SwiftUI.Text(note).font(.footnote.monospacedDigit()).foregroundStyle(.secondary)
             if let action {
                 Button(action, action: onAction).font(.footnote.weight(.medium)).foregroundStyle(Color.systemAccent)
@@ -408,6 +454,7 @@ struct AttachmentChip: View {
     let attachment: Attachment
     var removable = true
     var onRemove: () -> Void
+    @State private var opened: URL?
     @State private var thumbnail: UIImage?
     @Environment(\.displayScale) private var scale
 
@@ -426,6 +473,13 @@ struct AttachmentChip: View {
                 }
             }
             .frame(width: 56, height: 56)
+            .contentShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+            // Two screenshots look alike this small: a tap shows the one that will go.
+            .onTapGesture { opened = attachment.url }
+            .accessibilityElement()
+            .accessibilityAddTraits(.isButton)
+            .accessibilityLabel("Open \(attachment.name)")
+            .accessibilityAction { opened = attachment.url }
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             // As the Mac's chip: the name in label, the size in secondary label.
             SwiftUI.Text(attachment.name)
@@ -453,6 +507,7 @@ struct AttachmentChip: View {
             }
         }
         .accessibilityElement(children: .contain)
+        .modifier(FileOpener(url: $opened))
         .accessibilityIdentifier("attachment-\(attachment.name)")
         .task(id: attachment.url) {
             let r = QLThumbnailGenerator.Request(fileAt: attachment.url, size: CGSize(width: 56, height: 56),
@@ -509,6 +564,8 @@ struct CameraView: UIViewControllerRepresentable {
 /// field. At most about six rows show; more scroll.
 struct SlashList: View {
     let rows: [SlashEntry]
+    /// The one a keyboard's Return takes; nil without a keyboard.
+    var chosen: Int?
     let take: (SlashEntry) -> Void
 
     @ScaledMetric(relativeTo: .caption) private var heading: CGFloat = 34
@@ -524,7 +581,7 @@ struct SlashList: View {
     }
 
     var body: some View {
-        ScrollView {
+        ScrollViewReader { at in ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, e in
                     if i == 0 || rows[i - 1].kind != e.kind {
@@ -552,12 +609,17 @@ struct SlashList: View {
                         .padding(.horizontal, 16)
                         .padding(.vertical, 8)
                         .contentShape(Rectangle())
+                        .background { if i == chosen { RoundedRectangle(cornerRadius: 10, style: .continuous).fill(.quaternary).padding(.horizontal, 6) } }
                     }
                     .buttonStyle(.plain)
+                    .id(i)
+                    .accessibilityAddTraits(i == chosen ? .isSelected : [])
                     .accessibilityIdentifier("slashRow")
                 }
             }
             .padding(.vertical, 4)
+        }
+        .onChange(of: chosen) { _, i in if let i { at.scrollTo(i) } }
         }
         // As tall as its rows, up to about six (a ScrollView takes all the height it is offered otherwise).
         .frame(height: min(300, height))

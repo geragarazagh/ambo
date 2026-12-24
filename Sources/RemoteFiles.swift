@@ -18,7 +18,8 @@ enum RemoteFiles {
         static let notInChat = "That file is not in this chat."
         static let gone = "The file is not on the Mac any more."
         static let unreadable = "The file can’t be read on the Mac."
-        static let tooBig = "The file is larger than 200 MB."
+        static let tooBigThere = "The file is larger than 200 MB."
+        static let tooBig = "The file is larger than 2 GB."
     }
 
     /// The largest file sent; a test copy may lower it (AMBO_REMOTE_MAX_FILE, bytes) so the harness can try the refusal.
@@ -148,7 +149,7 @@ enum RemoteFiles {
 
     /// Off the main thread. A preview: the picture's longest side at most `px` (the original when it is already that
     /// small and light), JPEG, PNG for one with transparency.
-    nonisolated static func body(path: String, px: Int?) -> Body {
+    nonisolated static func body(path: String, px: Int?, most: Int = maxFile) -> Body {
         let name = (path as NSString).lastPathComponent
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else { return .failed(Text.gone) }
@@ -164,7 +165,7 @@ enum RemoteFiles {
             guard let d = frame(path: path, px: px) else { return .failed(Text.unreadable) }
             return .data(d, name: ((name as NSString).deletingPathExtension) + ".jpg")
         }
-        guard size <= maxFile else { return .failed(Text.tooBig) }
+        guard size <= most else { return .failed(most < RemoteWire.maxFile ? Text.tooBigThere : Text.tooBig) }
         guard let h = FileHandle(forReadingAtPath: path) else { return .failed(Text.unreadable) }
         return .file(h, size: size, name: name)
     }
@@ -223,9 +224,9 @@ enum RemoteFiles {
 
     /// The body's bytes as binary frames, one chunk read after the previous one left; `done` on the main thread with
     /// false when the connection failed under it or the file came out shorter than it was.
-    nonisolated static func stream(_ body: Body, on c: NWConnection, queue: DispatchQueue,
+    nonisolated static func stream(_ body: Body, on c: NWConnection, queue: DispatchQueue, stopped: @escaping @Sendable () -> Bool = { false },
                                    done: @escaping @Sendable (Bool) -> Void) {
-        Pump(body: body, connection: c, queue: queue, done: done).start()
+        Pump(body: body, connection: c, queue: queue, stopped: stopped, done: done).start()
     }
 
     /// One transfer's state, touched only on `queue`.
@@ -233,15 +234,17 @@ enum RemoteFiles {
         let body: Body
         let connection: NWConnection
         let queue: DispatchQueue
+        let stopped: @Sendable () -> Bool
         let done: @Sendable (Bool) -> Void
         var at = 0
         let total: Int
         let ctx = NWConnection.ContentContext(identifier: "file", metadata: [NWProtocolWebSocket.Metadata(opcode: .binary)])
 
-        init(body: Body, connection: NWConnection, queue: DispatchQueue, done: @escaping @Sendable (Bool) -> Void) {
+        init(body: Body, connection: NWConnection, queue: DispatchQueue, stopped: @escaping @Sendable () -> Bool, done: @escaping @Sendable (Bool) -> Void) {
             self.body = body
             self.connection = connection
             self.queue = queue
+            self.stopped = stopped
             self.done = done
             switch body {
             case .data(let d, _): total = d.count
@@ -259,7 +262,7 @@ enum RemoteFiles {
         }
 
         private func next() {
-            guard total >= 0 else { finish(false); return }
+            guard total >= 0, !stopped() else { finish(false); return }
             guard at < total else { finish(true); return }
             let piece: Data
             switch body {
