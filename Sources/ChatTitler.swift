@@ -50,6 +50,7 @@ enum ChatTitler {
     /// A title has this many words at most; a longer answer is no title (`named`).
     static let maxWords = 3
 
+    // Begins with PastSessions.ownRequest, by which the search over sessions knows and leaves out these.
     static let instructions = """
         You name chats in a narrow chat list. The name is the thing the chat is about, in one or two plain everyday words, \
         three at most, up to 32 characters, in the language the user writes in, whichever it is, first letter \

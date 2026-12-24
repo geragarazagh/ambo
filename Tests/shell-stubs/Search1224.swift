@@ -34,6 +34,8 @@ import AppKit
                ["type": "PLANNER_RESPONSE", "source": "MODEL", "model": "gemini-4-neon-medium", "created_at": "2026-12-02T10:01:00Z", "content": "Перезагрузить"]])
         write(agy + "/brain/" + helper.uuidString.lowercased() + "/.system_generated/logs/transcript_full.jsonl",
               [["type": "SYSTEM_MESSAGE", "source": "SYSTEM", "content": "роутер помощника"], ["type": "PLANNER_RESPONSE", "source": "MODEL", "content": "роутер помощника"]])
+        write(agy + "/brain/" + UUID().uuidString.lowercased() + "/.system_generated/logs/transcript_full.jsonl",
+              [["type": "USER_INPUT", "source": "USER_EXPLICIT", "content": "<USER_REQUEST>\n" + ChatTitler.instructions + " роутер\n</USER_REQUEST>"], ["type": "PLANNER_RESPONSE", "source": "MODEL", "content": "Роутер"]])
         write(codex + "/sessions/2026/12/03/rollout-2026-12-03T10-00-00-" + s3.uuidString.lowercased() + ".jsonl",
               [["type": "session_meta", "timestamp": "2026-12-03T10:00:00.000Z", "payload": ["id": s3.uuidString.lowercased(), "cwd": "/tmp/x", "source": "cli"]],
                ["type": "event_msg", "timestamp": "2026-12-03T10:00:01.000Z", "payload": ["type": "user_message", "message": "Роутер в Codex"]],
@@ -51,7 +53,7 @@ import AppKit
         let here = chat("Сеть", "Роутер из чата Ambo", session: held), gone = chat("Старое", "роутер продан"), other = chat("Обои", "Обои для Мака")
         Chats.shared.delete(gone)
         await Store.shared.freshSessions()
-        check(Set(Store.shared.sessionOrder) == [s1, s2, s3] && Store.shared.sessionOrder == [s3, s2, s1], "three sessions, the newest first; a chat's own and a helper's are none (\(Store.shared.sessionOrder.count))")
+        check(Set(Store.shared.sessionOrder) == [s1, s2, s3] && Store.shared.sessionOrder == [s3, s2, s1], "three sessions, the newest first; a chat's own, a helper's and Ambo's own question are none (\(Store.shared.sessionOrder.count))")
 
         func shot(_ n: String) {   // SEARCH1224=FOLDER draws the window there
             guard let dir = env["SEARCH1224"], let v = w.contentView?.superview, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }

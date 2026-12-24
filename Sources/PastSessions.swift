@@ -258,9 +258,9 @@ final class PastSessions: @unchecked Sendable { // safe: every access holds `loc
         if rename(new, file.path) != 0 { unlink(new) }
     }
 
-    /// nil for a transcript in which the person said nothing: a helper's, one begun and left.
+    /// nil for a transcript in which the person said nothing: a helper's, one begun and left, Ambo's own question.
     private static func chat(_ s: SaidInSession, id: String, provider: Provider) -> Chat? {
-        guard let uuid = UUID(uuidString: id), let first = s.said.first(where: { $0.role == .user }) else { return nil }
+        guard let uuid = UUID(uuidString: id), let first = s.said.first(where: { $0.role == .user }), !first.text.hasPrefix(ownRequest) else { return nil }
         // The same message has the same id at every reading: the place a search found is asked for later.
         let messages = s.said.enumerated().map { i, m in
             Message(id: place(uuid, i), role: m.role, text: m.text, attachments: [], quote: nil, date: m.date)
@@ -270,6 +270,10 @@ final class PastSessions: @unchecked Sendable { // safe: every access holds `loc
         c.folder = s.folder
         return c
     }
+
+    /// Ambo's own questions for a chat's name (ChatTitler.instructions, every wording of it so far): Antigravity keeps one now and
+    /// then after it was told to forget it (39 of 39 on a developer's Mac, 2026-12-24). Nobody's session.
+    private static let ownRequest = "You name chats in a "
 
     private static func place(_ id: UUID, _ i: Int) -> UUID {
         var u = id.uuid
