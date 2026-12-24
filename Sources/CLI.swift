@@ -90,7 +90,8 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
                                                 turn it steers it, or waits in the chat's queue with follow-up at queue;
                                                 --wait waits for the turn's end and prints the answer, as wait does
        \(cliName) queue CHAT [--clear | --send]  the messages waiting for the chat's running reply, one per line (newlines as
-                                                \\n); --clear takes them all off
+                                                \\n); --clear takes them all off; --send sends the oldest now, as its
+                                                agent's own Send Now does
        \(cliName) wait CHAT [--timeout SECONDS]  waits until the chat's turn ends; prints the answer to its last message
                                                 (the error, if the turn ended in one or was cut or stopped, to
                                                 standard error, exit 1)

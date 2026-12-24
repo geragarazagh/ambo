@@ -83,7 +83,7 @@ enum RemoteWire {
     static let maxUpload = 200 * 1024 * 1024
     /// In parts nothing of it stands in memory: two gigabytes, a long film.
     static let maxInParts = 2 * 1024 * 1024 * 1024
-    /// A file the Mac sends the phone may be this big at most (it goes in pieces too); larger ones are refused
+    /// A file the Mac sends the phone may be this big at most (a phone that says «long» in its `caps` shows the megabytes and can stop it; another gets maxUpload); larger ones are refused
     /// with an `error` naming the request.
     static let maxFile = 2 * 1024 * 1024 * 1024
     /// A file comes in binary frames of this size (the last one shorter): the Mac reads and sends one at a time, so a

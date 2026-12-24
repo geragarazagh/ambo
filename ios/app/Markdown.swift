@@ -614,6 +614,7 @@ private struct CappedCell: ViewModifier {
 
 struct TableView: View {
     let rows: [[String]]
+    @Environment(\.foundWords) private var words
     @Environment(\.openMacFile) private var openMacFile
 
     var body: some View {
@@ -631,7 +632,7 @@ struct TableView: View {
                 ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                            Text(Self.inline(cell))
+                            Text({ var a = Self.inline(cell); a.mark(words); return a }())
                                 .font(i == 0 ? .subheadline.weight(.semibold) : .subheadline)
                                 .modifier(CappedCell())
                         }

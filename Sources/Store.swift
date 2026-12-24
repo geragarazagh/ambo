@@ -169,7 +169,11 @@ struct Chat: Codable, Identifiable, Sendable {
         if d.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return d.attachments.count == 1 ? Text.attachment : String(format: Text.attachments, d.attachments.count)
         }
-        return PlainText.from(markdown: String(d.text.prefix(3000)), limit: 300)
+        // The quotes stand in the text between marks of their own (QuoteText): the user's words first, a quote alone when there are none.
+        let pieces = QuoteText.decode(d.text)
+        let own = pieces.compactMap { if case .text(let t) = $0 { t } else { nil } }.joined(separator: "\n")
+        let words = own.contains { !$0.isWhitespace } ? own : pieces.compactMap { if case .quote(let q) = $0 { q } else { nil } }.joined(separator: "\n")
+        return PlainText.from(markdown: String(words.prefix(3000)), limit: 300)
     }
 
     /// The question the last answer ends with (AskedQuestion.swift), for the row and `ambo-cli list --json`; nil once the

@@ -165,12 +165,14 @@ struct ChatScreen: View {
 /// A chat that is not here yet: nothing for the first second (it comes in a tenth of one), then the spinner, or why there is none.
 private struct Waiting: View {
     let live: Bool
+    /// The Mac's refusal, when that is why.
+    let why: String?
     @State private var late = false
 
     var body: some View {
         Group {
             if !late { Color.clear } else if live { ProgressView() } else {
-                ContentUnavailableView("Not Connected", systemImage: "wifi.slash", description: SwiftUI.Text("The chat is on the Mac. It opens when the Mac answers."))
+                ContentUnavailableView("Not Connected", systemImage: "wifi.slash", description: SwiftUI.Text(why ?? "The chat is on the Mac. It opens when the Mac answers."))
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -345,7 +347,7 @@ struct Transcript: View {
         // The feed is made once the Mac's chat is here, so its first layout has its rows and stands at their end. A new chat has
         // nothing to wait for.
         if route != .new, c?.loaded != true {
-            Waiting(live: model.phase == .live)
+            Waiting(live: model.phase == .live, why: model.refusal)
         } else {
             let all = c.map {
                 builder.rows($0, openRuns: model.openRuns, openSteps: model.openSteps, live: model.phase == .live,
@@ -484,9 +486,10 @@ struct UserPill: View {
 struct QuoteBar: View {
     let text: String
     var remove: (() -> Void)?
+    @Environment(\.foundWords) private var words
 
     var body: some View {
-        SwiftUI.Text(text)
+        SwiftUI.Text({ var a = AttributedString(text); a.mark(words); return a }())
             .accessibilityLabel("Quote: \(text)")
             .font(.subheadline)
             .foregroundStyle(.secondary)

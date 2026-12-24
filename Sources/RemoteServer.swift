@@ -586,6 +586,7 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
                 kind = f.device?.contains("iPad") == true ? "iPad" : "iPhone"
                 caps = Set(f.caps ?? [])
                 RemoteDevices.shared.seen(d.id)
+                RemoteParts.purge()
                 Diag.log("remote.hello", ["device": d.name])
                 welcome()
             default:
@@ -994,10 +995,10 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
         fetching = true
         let flag = StopFlag()
         streaming = (req, flag)
-        let px = f.px, conn = connection
+        let px = f.px, conn = connection, most = caps.contains("long") ? RemoteFiles.maxFile : min(RemoteFiles.maxFile, RemoteWire.maxUpload)
         RemoteSession.reader.async { [weak self] in
             let stamp = FileStamp.of(path)?.description
-            let body = RemoteFiles.body(path: path, px: px)
+            let body = RemoteFiles.body(path: path, px: px, most: most)
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     guard let self, !self.closed else { return }

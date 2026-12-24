@@ -18,6 +18,7 @@ enum RemoteFiles {
         static let notInChat = "That file is not in this chat."
         static let gone = "The file is not on the Mac any more."
         static let unreadable = "The file can’t be read on the Mac."
+        static let tooBigThere = "The file is larger than 200 MB."
         static let tooBig = "The file is larger than 2 GB."
     }
 
@@ -148,7 +149,7 @@ enum RemoteFiles {
 
     /// Off the main thread. A preview: the picture's longest side at most `px` (the original when it is already that
     /// small and light), JPEG, PNG for one with transparency.
-    nonisolated static func body(path: String, px: Int?) -> Body {
+    nonisolated static func body(path: String, px: Int?, most: Int = maxFile) -> Body {
         let name = (path as NSString).lastPathComponent
         var isDir: ObjCBool = false
         guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else { return .failed(Text.gone) }
@@ -164,7 +165,7 @@ enum RemoteFiles {
             guard let d = frame(path: path, px: px) else { return .failed(Text.unreadable) }
             return .data(d, name: ((name as NSString).deletingPathExtension) + ".jpg")
         }
-        guard size <= maxFile else { return .failed(Text.tooBig) }
+        guard size <= most else { return .failed(most < RemoteWire.maxFile ? Text.tooBigThere : Text.tooBig) }
         guard let h = FileHandle(forReadingAtPath: path) else { return .failed(Text.unreadable) }
         return .file(h, size: size, name: name)
     }

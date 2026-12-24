@@ -23,10 +23,17 @@ import Foundation
     private static let kept: TimeInterval = 24 * 3600
 
     /// What an earlier run left: the list of them went with it.
-    static func sweep() { try? FileManager.default.removeItem(at: folder) }
+    static func sweep() {
+        guard !swept else { return }   // the listener made anew in the same run: its parts are still wanted
+        swept = true
+        try? FileManager.default.removeItem(at: folder)
+    }
+    private static var swept = false
+
+    /// Those nobody came back for; at every phone's hello.
+    static func purge() { for (id, p) in parts where Date().timeIntervalSince(p.touched) > kept { _ = p; drop(id) } }
 
     static func begin(_ id: UUID, name: String, size: Int, device: UUID, by s: RemoteSession, reply: @escaping @MainActor (Reply) -> Void) {
-        for (old, p) in parts where Date().timeIntervalSince(p.touched) > kept { _ = p; drop(old) }
         if let p = parts[id], p.device == device, p.size == size, p.name == name {
             p.owner = s
             p.touched = Date()

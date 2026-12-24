@@ -289,9 +289,9 @@ final class AmboModel {
         }
         session.onFrame = { [weak self] f in self?.handle(f) }
         // The agents' debugging commands (DebugTree.swift) are answered by this app.
-        session.caps = ["dictation"]
+        session.caps = ["dictation", "long"]
         #if DEBUG || PHONE_DEBUG
-        session.caps = ["dictation", "debug"]
+        session.caps = ["dictation", "long", "debug"]
         #endif
         dictation.model = self
         dictation.send = { [weak self] in self?.session.send($0) }
@@ -813,8 +813,17 @@ final class AmboModel {
         c.pinned = row?.pinned ?? false
         // Read earlier in this run, it is there to read while the Mac is not reached.
         if phase != .live, let k = seen.last(where: { $0.id == id }) { c = k; c.busy = false; c.line = nil; c.actions = []; c.restartable = false }
+        // Now, not when the Mac is back: the feed would jump from under the reader.
+        if c.loaded, let f = found { found = settled(f, in: c) }
         current = c
         open(id, why: "select")
+    }
+
+    /// A result tapped again, or that of the chat open beside the list: the selection does not change, the feed goes there all the same.
+    func showAgain(_ h: RemoteHit) {
+        guard selection == .chat(h.id), let c = current, c.id == h.id, c.loaded, found == nil || found?.settled == true else { return }
+        founds += 1
+        found = settled(Found(chat: h.id, query: hitsQuery, count: founds, message: h.message), in: c)
     }
 
     /// Where the words stand in the chat as it came: the message the Mac named, else the newest that holds them, what was said before
@@ -884,7 +893,7 @@ final class AmboModel {
         for a in lost {
             // Meant for what ran then: later it would stop another turn, or press another line.
             // Anything else is good for ten minutes: a Delete repeated in the evening took a chat worked in since morning.
-            if Date().timeIntervalSince(a.made) > ([.stop, .statusAction].contains(a.frame.t) ? 45 : 600) {
+            if Date().timeIntervalSince(a.made) > ([.stop, .statusAction, .sendNow].contains(a.frame.t) ? 45 : 600) {
                 if a.frame.t == .rename, let id = a.frame.chat { renames[id] = nil }
                 show(Text.changeLost)
                 continue
@@ -1142,7 +1151,7 @@ final class AmboModel {
 
     /// Edit. One the Mac may have goes back to the field only when the Mac says that it never came, or the agent acted on both the
     /// first and the edited one; an older Mac cannot be asked.
-    func canTakeBack(_ o: Outgoing) -> Bool { o.cancel != true && (o.transmitted != true || !isForThisMac(o) || session.macTakes.contains("takeBack")) }
+    func canTakeBack(_ o: Outgoing) -> Bool { !isForThisMac(o) || o.cancel != true && (o.transmitted != true || session.macTakes.contains("takeBack")) }
 
     /// The one to go now: this Mac's, and not waiting for its chat to be made.
     private var next: Outgoing? { outgoing.first { isForThisMac($0) && $0.follows == nil } }
@@ -1183,11 +1192,13 @@ final class AmboModel {
             do {
                 ids.append(try await session.upload(a.url, name: a.name, file: a.id) { sent in
                     // Taken back meanwhile: no further piece goes.
-                    guard !Task.isCancelled, outgoing.contains(where: { $0.id == o.id }) else { return false }
+                    guard !Task.isCancelled, let now = outgoing.first(where: { $0.id == o.id }), now.cancel != true else { return false }
                     uploaded = (o.id, before + sent, all)
                     return true
                 })
             } catch {
+                // Taken back while its files went again after a lost link: the Mac is asked whether it had it before.
+                if outgoing.first(where: { $0.id == o.id })?.cancel == true { return }
                 // The link went: it stays, and goes on the next one. The Mac could not take the file: back to the field.
                 if phase == .live, !Task.isCancelled { _ = refused(o.id, error.localizedDescription) }
                 return
@@ -1195,7 +1206,7 @@ final class AmboModel {
             uploaded = (o.id, before + sizes[ids.count - 1], all)
             guard outgoing.contains(where: { $0.id == o.id }) else { return }   // taken back meanwhile
         }
-        guard phase == .live, !Task.isCancelled else { return }
+        guard phase == .live, !Task.isCancelled, outgoing.first(where: { $0.id == o.id })?.cancel != true else { return }
         var f: Frame
         switch o.route {
         case .chat(let id):

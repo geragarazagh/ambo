@@ -204,12 +204,13 @@ private struct StepBlock: View {
     let text: String
     let mono: Bool
     var diff: Diff? = nil
+    @Environment(\.foundWords) private var words
     /// The block's width: a line shorter than it stays at the leading edge (a scroll view centres narrower content).
     @State private var width: CGFloat = 0
 
     var body: some View {
         ScrollView(mono ? [.vertical, .horizontal] : .vertical) {
-            Text(diff.map { Self.colored(text, $0) } ?? AttributedString(text))
+            Text({ var a = diff.map { Self.colored(text, $0) } ?? AttributedString(text); a.mark(words); return a }())
                 .font(mono ? .caption.monospaced() : .footnote)
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
