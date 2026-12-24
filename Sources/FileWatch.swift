@@ -138,17 +138,22 @@ final class FileWatch {
         return (dir.lowercased(), dir)
     }
     /// By the system's own list of mounts, which asks no disk anything.
-    nonisolated static func onNetwork(_ path: String) -> Bool {
-        guard path.hasPrefix("/Volumes/") else { return false }   // where they are mounted; asked for every file of a chat
+    static func onNetwork(_ path: String) -> Bool {
+        // Read once for all the files of a chat.
+        if Date().timeIntervalSince(mounts.at) > 2 { mounts = (Date(), networkMounts()) }
+        return mounts.paths.contains { path.hasPrefix($0) }
+    }
+    private static var mounts: (at: Date, paths: [String]) = (.distantPast, [])
+    private static func networkMounts() -> [String] {
         let n = getfsstat(nil, 0, MNT_NOWAIT)
-        guard n > 0 else { return false }
+        guard n > 0 else { return [] }
         var all = Array(repeating: Darwin.statfs(), count: Int(n))
         let got = getfsstat(&all, n * Int32(MemoryLayout.stride(ofValue: all[0])), MNT_NOWAIT)
-        return all.prefix(Int(max(0, got))).contains { m in
-            guard m.f_flags & UInt32(MNT_LOCAL) == 0 else { return false }
+        return all.prefix(Int(max(0, got))).compactMap { m in
+            guard m.f_flags & UInt32(MNT_LOCAL) == 0 else { return nil }
             var name = m.f_mntonname
             let at = withUnsafeBytes(of: &name) { String(decoding: $0.prefix { $0 != 0 }, as: UTF8.self) }
-            return at != "/" && path.hasPrefix(at + "/")
+            return at == "/" ? nil : at + "/"
         }
     }
 

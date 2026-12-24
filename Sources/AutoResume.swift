@@ -74,7 +74,7 @@ enum AutoResumeText {
         })
         // Due while the internet was down: they go once it is back, a few seconds in, when names resolve again.
         tokens.append(NotificationCenter.default.addObserver(forName: Reachability.didChange, object: nil, queue: .main) { _ in
-            DispatchQueue.main.asyncAfter(deadline: .now() + 5) { MainActor.assumeIsolated { AutoResume.shared.fireDue() } }
+            MainActor.assumeIsolated { AutoResume.shared.back = Date().addingTimeInterval(5); AutoResume.shared.schedule() }
         })
         // Fresh limits may show a reset a notice gave no time for.
         tokens.append(NotificationCenter.default.addObserver(forName: UsageLimits.didChange, object: nil, queue: nil) { _ in
@@ -89,11 +89,12 @@ enum AutoResumeText {
     func schedule() {
         let now = Date()
         let resets = Store.shared.chats.values.compactMap { c in Self.noticeReset(c).flatMap { $0 > now ? $0 : nil } }
+        // Those due wait for the network, and then for `back`.
         let online = Reachability.shared.online
         let resumes = Store.shared.chats.values.compactMap(\.autoResume).filter { online || $0 > now }
         let next = (resumes + resets).min()
         guard let next else { timer?.invalidate(); timer = nil; return }
-        let fire = max(next, now.addingTimeInterval(1))
+        let fire = max(next, now.addingTimeInterval(1), resumes.contains { $0 <= now } ? back : now)
         // A timer that fires no later than needed stays (an early one only re-arms): with `fireDate == next` alone, a
         // resume already due in the timer's tolerance was set a second on at every change of the store, which every
         // streamed word of any chat posts, and never fired while another chat wrote.
@@ -107,11 +108,17 @@ enum AutoResumeText {
         timer = t
     }
 
+    /// The network is there, and has been long enough for names to resolve.
+    private var back = Date.distantPast
+    var reaches: Bool { Reachability.shared.online && Date() >= back }
+
     func fireDue() {
         let now = Date()
         for c in Store.shared.chats.values {
             // With no network the one continue was spent on an error; it waits for the network (Reachability.didChange).
-            guard let at = c.autoResume, at <= now, Reachability.shared.online else { continue }
+            guard let at = c.autoResume, at <= now, reaches else { continue }
+            // Not into a compaction, which is no work to go on with: a minute later.
+            if Chats.shared.existing(c.id)?.isCompacting == true { Store.shared.update(c.id) { $0.autoResume = now.addingTimeInterval(60) }; continue }
             // Once: the pending time goes before the message is sent.
             Store.shared.update(c.id) { $0.autoResume = nil }
             Chats.shared.controller(c.id).autoContinue(byItself: true)
@@ -124,7 +131,7 @@ enum AutoResumeText {
     /// these many minutes, and then left to him.
     static let again: [TimeInterval] = [5, 10, 20, 40].map { $0 * 60 }
     nonisolated static func isConnection(_ error: String) -> Bool {
-        error.range(of: #"unable to connect|connection (error|refused|reset|failed|closed|timed out)|timed out|network|offline|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|fetch failed|no such host|dial tcp"#,
+        error.range(of: #"unable to connect|connection (error|refused|reset|failed|closed|timed out)|request timed out|network|offline|ECONN|ENOTFOUND|EAI_AGAIN|ETIMEDOUT|EHOSTUNREACH|fetch failed|no such host|dial tcp"#,
                     options: [.regularExpression, .caseInsensitive]) != nil
     }
 

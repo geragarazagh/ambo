@@ -183,8 +183,8 @@ struct Composer: View {
             let load = model.beginLoading(route)
             Task {
                 var copied = await Task.detached(priority: .userInitiated) { urls.compactMap(Self.copyIn) }.value
-                // A HEIC or a TIFF as a JPEG, as a photo or a drop comes: the models read neither.
-                for (i, u) in copied.enumerated() where ["heic", "heif", "tif", "tiff"].contains(u.pathExtension.lowercased()) {
+                // A HEIC as a JPEG, as a photo or a drop comes: the models do not read it. (A TIFF may have pages.)
+                for (i, u) in copied.enumerated() where ["heic", "heif"].contains(u.pathExtension.lowercased()) {
                     let jpg = u.deletingPathExtension().appendingPathExtension("jpg")
                     if await JPEGCopy.write(u, to: jpg) { try? FileManager.default.removeItem(at: u); copied[i] = jpg }
                 }

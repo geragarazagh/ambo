@@ -91,10 +91,10 @@ final class PhoneDictation {
         // A call or Siri takes the microphone: what was said so far is a dictation.
         tokens.append(nc.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] n in
             let began = n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue
-            MainActor.assumeIsolated { if began { self?.end(send: false) } }
+            MainActor.assumeIsolated { if began { self?.end(send: false, lost: true) } }
         })
         tokens.append(nc.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.end(send: false) }
+            MainActor.assumeIsolated { self?.end(send: false, lost: true) }
         })
     }
 
@@ -231,9 +231,10 @@ final class PhoneDictation {
         for i in waiting.indices where waiting[i].route == .new && mine(waiting[i]) { waiting[i].route = .chat(id); waiting[i].save() }
     }
 
-    private func forget(_ id: UUID) {
+    private func forget(_ id: UUID, keeping: Bool = false) {
         guard let i = waiting.firstIndex(where: { $0.id == id }) else { return }
-        waiting.remove(at: i).delete()
+        let gone = waiting.remove(at: i)
+        if !keeping { gone.delete() }
         sentTo[id] = nil; saidEnd[id] = nil
     }
 
@@ -268,7 +269,7 @@ final class PhoneDictation {
             guard let id = f.upload, let s = waiting.first(where: { $0.id == id }) else { return true }
             let text = f.text ?? ""
             // Off the disk only once its message is on it.
-            defer { model?.keepNow(); forget(id) }
+            defer { forget(id, keeping: model?.keepNow() == false) }   // no room for it: heard again at the next launch
             if f.on == false { if let d = s.draft { model?.putBack(d, into: s.route) }; model?.say(Text.notHeard) } else { if text.isEmpty { model?.say(Text.noSound) }; model?.dictated(text, s) }
         default: return false
         }

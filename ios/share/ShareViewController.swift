@@ -257,7 +257,8 @@ enum ShareLoader {
             }
         }
         // Of a photo offered in several formats, one the models read.
-        let type = [UTType.jpeg, .png, .gif].first { p.hasItemConformingToTypeIdentifier($0.identifier) } ?? types.first { $0.conforms(to: .data) } ?? .data
+        let photo = types.first?.conforms(to: .image) == true ? [UTType.gif, .jpeg, .png] : []
+        let type = photo.first { p.hasItemConformingToTypeIdentifier($0.identifier) } ?? types.first { $0.conforms(to: .data) } ?? .data
         if let u = await copy(p, type: type, into: folder) { return .file(u) }
         if p.hasItemConformingToTypeIdentifier(UTType.plainText.identifier),
            let t = try? await p.loadItem(forTypeIdentifier: UTType.plainText.identifier) as? String {

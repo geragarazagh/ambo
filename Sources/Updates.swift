@@ -335,6 +335,7 @@ extension Updates: NSMenuItemValidation {
     /// «Ambo will update when 2 chats finish.»
     static func sentence(chats: Int) -> String {
         let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? "Ambo"
+        if chats == 0 { return "\(name) will update when the dictation ends." }
         return chats == 1 ? "\(name) will update when the chat finishes." : "\(name) will update when \(chats) chats finish."
     }
 
@@ -342,7 +343,7 @@ extension Updates: NSMenuItemValidation {
     var waitingLine: String? {
         guard waiting else { return nil }
         let n = working()
-        return n > 0 ? "An update is downloaded. " + Self.sentence(chats: n) : "An update is downloaded and installing."
+        return n > 0 || Dictation.shared.active ? "An update is downloaded. " + Self.sentence(chats: n) : "An update is downloaded and installing."
     }
 
     func expectQuit(byPerson: Bool) {
@@ -369,7 +370,7 @@ extension Updates: NSMenuItemValidation {
             }
         }
         // Said after this quit has been answered (the alert runs a loop of its own when no window shows).
-        if person, n > 0 { DispatchQueue.main.async { MainActor.assumeIsolated { self.say(n) } } }
+        if person { DispatchQueue.main.async { MainActor.assumeIsolated { self.say(n) } } }
         return true
     }
 

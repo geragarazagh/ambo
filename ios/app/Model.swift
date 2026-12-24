@@ -344,7 +344,7 @@ final class AmboModel {
         }
     }
 
-    func keepNow() { Outbox.save(drafts: drafts, outgoing: outgoing) }
+    func keepNow() -> Bool { Outbox.save(drafts: drafts, outgoing: outgoing) }
     @ObservationIgnored private var keeping: Task<Void, Never>?
     /// The drafts and outgoing messages to disk, half a second after the last change.
     private func keep() {
@@ -1125,6 +1125,8 @@ final class AmboModel {
             return d
         }
         if let d = s.draft {
+            // A photo of it is still loading into the field: the message waits there for it.
+            if send, (loadingFiles[route] ?? 0) > 0 { putBack(said(d), into: route); sendLoaded[route] = s; return }
             if send, !said(d).isEmpty { post(said(d), route, model: s.model, effort: s.effort, folder: s.folder) } else { putBack(said(d), into: route) }
             return
         }
@@ -1215,7 +1217,7 @@ final class AmboModel {
             // The same file again (a second press of Paste, a photo chosen twice) adds nothing, as on the Mac.
             // Two files of other names with the same bytes («en.json», «ru.json») are two; only a pasted text has a new name each time.
             // So does a pasted picture (DropIntake.name).
-            let named = u.lastPathComponent, made = [Text.pastedText + " ", "Image "].contains(where: named.hasPrefix)
+            let named = u.lastPathComponent, made = [Text.pastedText + " ", "Image 20"].contains(where: named.hasPrefix)
             if drafts[route]?.attachments.contains(where: { ($0.name == named || made) && SameFile.are($0.url, u) }) == true {
                 try? FileManager.default.removeItem(at: u.deletingLastPathComponent())
                 continue

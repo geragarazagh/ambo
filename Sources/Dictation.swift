@@ -397,7 +397,6 @@ import Security
             added = []
             sendAfter = false
             stopped = nil
-            late = nil
             askedAt = .distantPast
             // Begun before it came to Ambo: its first minutes are counted too.
             let begun = Date().addingTimeInterval(-(d["seconds"] as? Double ?? 0))
@@ -418,6 +417,14 @@ import Security
             ended()
             show(.reading)
         case "text":
+            // The words given up on, while the next recording runs: they end nothing of it.
+            if case .recording = state, let l = late {
+                late = nil
+                let t = d["text"] as? String ?? ""
+                keep(text: t, marked: d["marked"] as? String ?? t, chat: l)
+                if !t.isEmpty { deliver(l, t, false) }
+                return
+            }
             let text = d["text"] as? String ?? "", f = field, chat = self.chat ?? late, send = sendAfter
             late = nil
             keep(text: text, marked: d["marked"] as? String ?? text, added: added, chat: chat)

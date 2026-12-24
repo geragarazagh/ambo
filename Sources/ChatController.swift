@@ -99,7 +99,7 @@ enum ChatStatus: Equatable {
     @MainActor static func paused(_ c: Chat) -> ChatStatus? {
         // A cut turn's continue is seconds away and nothing waits for a reset: no «Paused» word (Interrupted.swift).
         // Due and waiting for the network (AutoResume.fireDue), it is paused still, with its Turn Off.
-        guard let at = c.autoResume, at > Date() || !Reachability.shared.online, c.interrupted != true else { return nil }
+        guard let at = c.autoResume, at > Date() || !AutoResume.shared.reaches, c.interrupted != true else { return nil }
         return .paused(until: at)
     }
 }
@@ -244,6 +244,7 @@ struct ComposerDraft {
     private var stopAsked = false
     /// The error on the line is a failed compaction's: Try Again asks for the compaction again.
     private var compactFailed = false
+    var isCompacting: Bool { compactTurn }
     /// The running turn is an automatic continue, and how many of them in a row met no connection.
     private var continuesItself = false
     private var continueTries = 0
@@ -621,6 +622,7 @@ struct ComposerDraft {
         endAssistantIfOpen()
         openThinking = nil
         compactFailed = false
+        wentOnIn = nil
         store.update(id) {
             $0.undelivered = nil
             $0.lastError = nil
@@ -1372,7 +1374,11 @@ struct ComposerDraft {
                 // On the line for now, and not in the chat's file: read after a relaunch, it was taken for a failed turn. A limit it met
                 // asks for no continue, now or from the limits fetched after it (AutoResume.armFromLimits).
                 compactFailed = true
-                if let c = chat { AutoResume.shared.neverArm(c) }
+                if let c = chat {
+                    AutoResume.shared.neverArm(c)
+                    // The notice of a limit is the chat's all the same: it goes at the reset, and Turn On stands by it.
+                    if AutoResume.isLimit(e, provider: c.provider) { store.update(id, save: .soon, notify: false) { $0.lastError = e } }
+                }
                 notifyStatus()
                 return
             }

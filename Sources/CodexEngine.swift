@@ -84,11 +84,11 @@ import Foundation
         guard !isShutDown else { return }
         let content = PromptText.compose(text: text, attachments: attachments, quote: quote)
         guard !content.isEmpty else { return }
+        cut = false   // typed after a Stop, he goes on
         if busy {
             pieces.markBoundary()
         } else {
             busy = true
-            cut = false
             pieces.newTurn()
             post(.busy(true))
         }
@@ -282,6 +282,7 @@ import Foundation
         var params: [String: Any] = ["threadId": threadId, "input": CodexWire.input(content, skills: CodexSkills.paths(cwd)), "model": model, "summary": "auto"]
         if !effort.isEmpty { params["effort"] = effort }
         turnStarting = true
+        cut = false
         starting = contents.count
         errorShown = false
         request("turn/start", params) { [weak self] response in
@@ -452,7 +453,7 @@ import Foundation
         case .turnCompleted(let turn, let status, let error):
             guard turnId == nil || turn == turnId else { break }
             turnId = nil
-            if status != "completed" { cut = true }
+            if status == "failed" { cut = true }
             if status == "failed", !errorShown { emit(.error(error ?? "The Codex turn failed.")) }
             errorShown = false
             if !queued.isEmpty, !turnStarting, phase == .ready {
