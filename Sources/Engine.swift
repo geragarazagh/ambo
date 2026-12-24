@@ -86,6 +86,8 @@ struct BackgroundTask: Sendable, Equatable {
 @MainActor protocol Engine: AnyObject {
     var onEvent: ((EngineEvent) -> Void)? { get set }
     func send(text: String, attachments: [String], quote: String?)  // also while busy = steering
+    /// Send Now on a queued message, while a turn runs: what the maker's own app does then.
+    func sendNow(text: String, attachments: [String], quote: String?)
     func interrupt()
     func update(model: String, effort: String)  // same family only
     func shutdown()
@@ -104,6 +106,9 @@ extension Engine {
     /// An engine with no process of its own (a run Ambo only follows) has none to restart.
     var hasProcess: Bool { false }
     var acknowledges: Bool { false }
+    /// Into the running turn: Codex's own button on a queued message is Steer (turn/steer), and Antigravity's Send Now hands it to the
+    /// agent at its next step. Claude Code has a request of its own (ClaudeEngine).
+    func sendNow(text: String, attachments: [String], quote: String?) { send(text: text, attachments: attachments, quote: quote) }
     /// agy 1.6.1 has no way to name a conversation; Codex's `thread/name/set` is left out, never tried live.
     func rename(_ title: String) {}
 }

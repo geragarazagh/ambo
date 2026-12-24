@@ -340,6 +340,7 @@ struct Frame: Codable, Sendable, Equatable {
         case erase       // chat, in Recently Deleted: for good (the phone asked first)
         case setModel    // chat, model and/or effort (another provider only while nothing of the chat runs) → chat
         case statusAction // chat, index: the live line's action at that index, as a click on the Mac's link
+        case sendNow     // chat, req (one of `queuedIDs`): Send Now on a queued message; only to a Mac that sent `queuedIDs`
         case restart     // chat: Restart Session, sent only while the Mac said `restartable`
         case copy        // chat, work: true everything (thinking, steps, paths), false the user's messages and the final answers
                          // → copied
@@ -421,6 +422,7 @@ struct Frame: Codable, Sendable, Equatable {
     var keepNote: String?    // the line over Recently Deleted: how long it keeps a chat
     // added within version 2; a phone that does not know them ignores them
     var queued: [String]?    // chat: the user's messages waiting for the running reply to end (Follow-up behavior: Queue)
+    var queuedIDs: [UUID]?   // chat: the same messages' ids, from a Mac that takes `sendNow`
     var runs: [RemoteRun]?   // chat: the model's work, run by run
     var req: UUID?           // fetch, file, error: which request
     var path: String?        // fetch, file

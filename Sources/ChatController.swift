@@ -746,8 +746,10 @@ struct ComposerDraft {
     /// app's own continue never waits. `fromQueue`: a queued message going now; what the user has typed since stays.
     /// `elsewhere`: from the phone or the command line: what is typed and unsent on the Mac stays.
     /// `dictated`: words of it were dictated there (Dictation.moved): their marks go with it.
+    /// `device`: the phone or tablet it was written on (Message.device).
+    /// `now`: Send Now on a queued message (sendQueuedNow).
     func send(text: String, attachments: [String], quote: String?, auto: Bool = false, fromQueue: Bool = false,
-              elsewhere: Bool = false, dictated: Bool = false) {
+              elsewhere: Bool = false, dictated: Bool = false, device: String? = nil, now: Bool = false) {
         guard let c = chat else { return }
         if !auto { continuesItself = false; continueTries = 0 }
         wentOnIn = nil   // the work goes on here: Continue on Codex begins anew
@@ -757,7 +759,7 @@ struct ComposerDraft {
         if busy, !auto, !fromQueue, FollowUp.current == .queue || compactTurn {
             // Typed right after Stop, while the turn is still ending: the user goes on, so the queue does too.
             if stopAsked { goOnAfterStop = true }
-            enqueue(QueuedMessage(id: UUID(), text: text, attachments: attachments, quote: quote), elsewhere: elsewhere)
+            enqueue(QueuedMessage(id: UUID(), text: text, attachments: attachments, quote: quote, device: device), elsewhere: elsewhere)
             return
         }
         // Compact chosen for this message: the provider compacts first (its quiet «/compact» goes
@@ -765,7 +767,7 @@ struct ComposerDraft {
         // compaction ends as a queued message goes (turnOver); after a Stop or a failed compaction it waits there, as
         // any queued message does, for the user's next send or the user's ×.
         if compactNext, !auto, !busy, !fromQueue, compact() {
-            enqueue(QueuedMessage(id: UUID(), text: text, attachments: attachments, quote: quote), elsewhere: elsewhere)
+            enqueue(QueuedMessage(id: UUID(), text: text, attachments: attachments, quote: quote, device: device), elsewhere: elsewhere)
             return
         }
         compactNext = false
@@ -775,6 +777,10 @@ struct ComposerDraft {
         openThinking = nil
         var m = Message(id: UUID(), role: .user, text: text, attachments: attachments, quote: quote, date: Date())
         if auto { m.auto = true } else if !elsewhere || dictated { m.heard = Dictation.shared.heard(text, in: id, files: attachments) }
+        // Ambo's own and the command line's say nothing of where the user is; a command goes to a program, with no note after it.
+        let before = c.messages.last { $0.role == .user }?.device
+        m.device = auto || text.hasPrefix("/") || (elsewhere && device == nil) ? before : device
+        if let note = WrittenOn.note(m.device, before: before) { m.heard = [m.heard ?? text, note].filter { !$0.isEmpty }.joined(separator: "\n\n") }
         // A message that starts a turn records the model it went to (ModelLine); a steer joins the running turn's.
         if !busy { m.model = Catalog.canonical(c.model); m.provider = c.provider }
         let first = c.messages.isEmpty && c.title.isEmpty
@@ -802,6 +808,7 @@ struct ComposerDraft {
         notice = nil
         idleNotice = nil
         stretchShown = true
+        if now, busy { goesNow = m.id }
         if !busy { setBusy(true) }
         deliver(m)
         if !auto, !ChatTitler.needsAnswer(user: text) { nameIfDue() }
@@ -813,6 +820,7 @@ struct ComposerDraft {
     /// engine's process (restartSession), and the next message resumes the saved session.
     func stop() {
         // A stopped turn sends no queued message: the queue waits for the user's next send or the user's ×.
+        goesNow = nil
         // Between turns only background commands, helpers or a wake-up hold the chat: no maker's interrupt reaches them, they
         // live in the CLI's process and end with it. The next message resumes the session.
         guard busy else { if working { restartSession() }; return }
@@ -905,7 +913,7 @@ struct ComposerDraft {
             MainActor.assumeIsolated {
                 guard let self, !self.busy, let q = self.queued.first else { return }
                 self.unqueue(q.id)
-                self.send(text: q.text, attachments: q.attachments, quote: q.quote, fromQueue: true)
+                self.send(text: q.text, attachments: q.attachments, quote: q.quote, fromQueue: true, device: q.device)
             }
         }
     }
@@ -913,12 +921,16 @@ struct ComposerDraft {
     /// Another provider's model may be chosen: only in a chat with nothing sent yet. A session belongs to the provider it began
     /// with (his word 2026-12-19; until then a chat moved between them, the conversation handed over).
     var canSwitchProvider: Bool { chat.map(\.messages.isEmpty) ?? false }
-    /// Send Now on a queued message: into the running turn, or a turn of its own.
-    func sendQueuedNow(_ qid: UUID) {
-        guard let q = unqueue(qid) else { return }
-        send(text: q.text, attachments: q.attachments, quote: q.quote, fromQueue: true)
-    }
 
+    /// Send Now on a queued message, as each maker has it (Engine.sendNow); with no turn running, a turn of its own. Not over a
+    /// compaction, which is no talk to join: the queue goes on right after it.
+    func sendQueuedNow(_ qid: UUID) {
+        guard !compactTurn, let q = unqueue(qid) else { return }
+        send(text: q.text, attachments: q.attachments, quote: q.quote, fromQueue: true, device: q.device, now: true)
+    }
+    /// Sent so over a running turn and not yet read by the model. Claude Code may end that turn for it: the queue does not go on then,
+    /// or its next message came between the two.
+    private var goesNow: UUID?
 
     /// Another model: within the provider the engine switches in place; another provider's only in an empty chat. False when the
     /// model was not taken.
@@ -1133,7 +1145,10 @@ struct ComposerDraft {
                 $0.unseen = left.isEmpty ? nil : left
             }
         }
-        e.send(text: text, attachments: attachments, quote: quote)
+        if goesNow == m.id {
+            e.sendNow(text: text, attachments: attachments, quote: quote)
+            if !e.acknowledges { goesNow = nil }
+        } else { e.send(text: text, attachments: attachments, quote: quote) }
     }
     /// The user's messages shown «Not Delivered» under them (TranscriptView, the phone's pill): those the agent has not had
     /// (Chat.unseen) once nothing runs that could still take them. Not while a turn runs, nor those handed to a living
@@ -1341,6 +1356,7 @@ struct ComposerDraft {
             let read = Set(all ? handed.flatMap { $0 } : handed.first ?? [])
             handed = all ? [] : Array(handed.dropFirst())
             guard !read.isEmpty else { break }
+            if let g = goesNow, read.contains(g) { goesNow = nil }
             store.update(id, save: .soon, notify: false) {
                 let left = ($0.unseen ?? []).filter { !read.contains($0) }
                 $0.unseen = left.isEmpty ? nil : left
@@ -1456,7 +1472,7 @@ struct ComposerDraft {
         let compactionFailed = compactTurn && errorThisTurn && c.undelivered != true
             && !(lastError.map { AutoResume.isLimit($0, provider: c.provider) } ?? false)
         compactTurn = false
-        let goesOn = (!stopAsked || goOnAfterStop) && (!errorThisTurn || compactionFailed) && !queued.isEmpty
+        let goesOn = (!stopAsked || goOnAfterStop) && (!errorThisTurn || compactionFailed) && !queued.isEmpty && goesNow == nil
         // Unread means «your turn»: not while a command, a helper, a wake-up or a queued message keeps the chat at work
         // (his word 2026-12-20: the dot stood on chats that were only waiting). An error is told at once.
         if said {

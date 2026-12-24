@@ -95,6 +95,8 @@ struct OpenChat: Equatable {
     var tasks = 0
     /// His messages that wait on the Mac for the running reply to end (Follow-up behavior: Queue).
     var queued: [String] = []
+    /// Their ids; empty from an older Mac, which takes no Send Now.
+    var queuedIDs: [UUID] = []
 }
 
 enum Route: Hashable, Codable {
@@ -615,6 +617,7 @@ final class AmboModel {
             c.restartable = f.restartable ?? false
             c.tasks = f.tasks ?? 0
             c.queued = f.queued ?? []
+            c.queuedIDs = f.queuedIDs ?? []
             c.commands = f.commands ?? []
             c.loaded = true
             if let f = found, f.chat == id, !f.settled { found = settled(f, in: c) }
@@ -1048,6 +1051,15 @@ final class AmboModel {
         var f = Frame(.stop)
         f.chat = c.id
         f.req = UUID()   // said again after a reconnect it is the same press, not a second one, which ends the helpers too
+        act(f)
+    }
+
+    /// Send Now on a message queued on the Mac.
+    func sendNow(_ queued: UUID) {
+        guard let c = current, reached() else { return }
+        var f = Frame(.sendNow)
+        f.chat = c.id
+        f.req = queued
         act(f)
     }
 

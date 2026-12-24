@@ -455,6 +455,8 @@ struct RemoteDevice: Codable, Sendable {
     let since = Date()
     /// The paired device's name, for the lines of its diagnostics this Mac keeps (`diag`).
     private var deviceName = ""
+    /// What it is, for the model (WrittenOn).
+    private var kind = "iPhone"
     private var open: ChatController?
     private var uploads: [UUID: String] = [:]
     private var pendingUpload: (id: UUID, name: String, size: Int)?
@@ -570,6 +572,8 @@ struct RemoteDevice: Codable, Sendable {
                 guard let t = f.token, let d = RemoteDevices.shared.device(token: t) else { send(.error(Text.notPaired)); closeSoon(); return }
                 device = d.id
                 deviceName = d.name
+                // iOS gives an app the model for the name.
+                kind = f.device?.contains("iPad") == true ? "iPad" : "iPhone"
                 caps = Set(f.caps ?? [])
                 RemoteDevices.shared.seen(d.id)
                 Diag.log("remote.hello", ["device": d.name])
@@ -599,7 +603,7 @@ struct RemoteDevice: Codable, Sendable {
             used(f.uploads)
             let at = beforeTaking()
             let dictated = device.map { Dictation.shared.moved(from: $0, to: id, in: text) } ?? false
-            Chats.shared.controller(id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote, elsewhere: true, dictated: dictated)
+            Chats.shared.controller(id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote, elsewhere: true, dictated: dictated, device: kind)
             took(f, chat: id, at: at)
             // Only when nothing is open: a message that waited goes out while the user reads another chat, and showing its chat
             // here stopped that one's live frames.
@@ -619,7 +623,7 @@ struct RemoteDevice: Codable, Sendable {
             used(f.uploads)
             Catalog.remember(model: m.id, effort: effort)
             if let device { _ = Dictation.shared.moved(from: device, to: c.id, in: text) }
-            Chats.shared.controller(c.id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote)
+            Chats.shared.controller(c.id).send(text: text, attachments: files, quote: f.quote?.isEmpty == true ? nil : f.quote, device: kind)
             // Before `sent`: the phone sends what was written after this message into the chat named here.
             var r = Frame(.created)
             r.chat = c.id
@@ -697,6 +701,9 @@ struct RemoteDevice: Codable, Sendable {
                 let i = f.index ?? 0
                 if offered.indices.contains(i) { ctl.statusAction(offered[i]) }
             }
+        case .sendNow:
+            // Gone from the queue meanwhile, it is on its way already.
+            if let id = f.chat, let q = f.req { Chats.shared.existing(id)?.sendQueuedNow(q) }
         case .restart:
             // The phone asked first when background tasks run (its own alert, as the Mac's sheet); the Mac restarts.
             guard let id = f.chat, let ctl = Chats.shared.existing(id), ctl.canRestart else { send(.error(Text.notWorking)); return }
@@ -1342,6 +1349,7 @@ struct RemoteDevice: Codable, Sendable {
             q.text.isEmpty ? q.attachments.map { ($0 as NSString).lastPathComponent }.joined(separator: ", ") : q.text
         }
         f.queued = waiting.isEmpty ? nil : waiting
+        f.queuedIDs = waiting.isEmpty ? nil : ctl.queued.map(\.id)
         f.streaming = snap.streaming
         let l = line(ctl)
         f.line = l.0

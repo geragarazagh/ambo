@@ -27,6 +27,8 @@ struct QueuedMessage: Codable, Sendable, Equatable, Identifiable {
     var text: String
     var attachments: [String]
     var quote: String?
+    /// Written on it (Message.device); nil: the Mac.
+    var device: String? = nil
 }
 
 /// What the composer holds for a chat and was not sent yet.

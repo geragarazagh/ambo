@@ -24,6 +24,7 @@ struct Composer: View {
         static let notConnected = "Not Connected"
         static let connecting = "Connecting…"
         static let takeBack = "Edit"
+        static let sendNow = "Send Now"
         static let unreadable = "Some items could not be read."
         static let dictate = "Dictate"
         static let stopDictation = "Stop Dictation"
@@ -57,7 +58,8 @@ struct Composer: View {
         let draft = model.drafts[route] ?? Draft()
         let waiting = model.outgoing(in: route)
         let reading = (model.loadingFiles[route] ?? 0) > 0
-        let queued: [String] = { if case .chat(let id) = route, model.current?.id == id { return model.current?.queued ?? [] }; return [] }()
+        let open: OpenChat? = { if case .chat(let id) = route, model.current?.id == id { return model.current }; return nil }()
+        let queued = open?.queued ?? [], ids = open?.queuedIDs ?? []
         let busy: Bool = { if case .chat(let id) = route { return model.current?.id == id && model.current?.busy == true }; return false }()
         let live = model.phase == .live
         let dictating = model.dictation.has(route)
@@ -73,8 +75,9 @@ struct Composer: View {
                 SwiftUI.Text(model.phase == .connecting && !model.unreached ? Text.connecting : Text.notConnected).font(.footnote).foregroundStyle(.secondary).modifier(OnGlass())
             }
             // What has not reached the model yet: queued on the Mac behind the running reply, and what the Mac does not have.
-            ForEach(Array(queued.enumerated()), id: \.offset) { _, t in
-                PendingRow(symbol: "text.line.first.and.arrowtriangle.forward", text: t, note: "Queued")
+            ForEach(Array(queued.enumerated()), id: \.offset) { i, t in
+                PendingRow(symbol: "text.line.first.and.arrowtriangle.forward", text: t, note: "Queued",
+                           action: live && i < ids.count ? Text.sendNow : nil) { Haptic.tap(); model.sendNow(ids[i]) }
             }
             ForEach(waiting) { o in
                 let files = o.draft.attachments.count
