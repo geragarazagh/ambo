@@ -384,9 +384,7 @@ extension ChatDraft {
         }
         guard !same else { return }
         sessions = Dictionary(now.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        // A session moved to another folder may have two files for a while: one row.
-        var seen = Set<UUID>()
-        sessionOrder = now.map(\.id).filter { seen.insert($0).inserted }
+        sessionOrder = now.map(\.id)
         post(nil)
     }
 

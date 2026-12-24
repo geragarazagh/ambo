@@ -31,7 +31,11 @@ import Foundation
     }
 
     /// Sessions a chat had, or that are on their way off the disk: no search shows them (PastSessions.swift).
-    static var known: [String] { doomed.map(\.session) }
+    /// `outside`: asked by ambo-cli, whose own settings are not the app's.
+    static func known(outside: Bool = false) -> [String] {
+        guard outside else { return doomed.map(\.session) }
+        return (Pref.value(key) as? Data).flatMap { try? JSONDecoder().decode([Doomed].self, from: $0) }?.map(\.session) ?? []
+    }
 
     /// The chat is gone for good.
     static func erased(_ c: Chat) {

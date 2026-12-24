@@ -51,23 +51,36 @@ struct SessionSource: Sendable {
     /// The whole lines of a file that hold one of `marks`, as JSON. Most of a transcript is what tools printed, so a line is
     /// parsed only when its bytes can matter.
     private static func lines(_ path: String, _ marks: [String], _ take: ([String: Any]) -> Bool) {
-        guard let data = try? Data(contentsOf: URL(fileURLWithPath: path), options: .alwaysMapped) else { return }
+        // Read in pieces, not mapped: the CLI may be writing the file, and one cut short under a mapping ends the app.
+        guard let h = FileHandle(forReadingAtPath: path) else { return }
+        defer { try? h.close() }
         let marks = marks.map { Array($0.utf8) }
-        data.withUnsafeBytes { (all: UnsafeRawBufferPointer) in
-            guard let base = all.baseAddress else { return }
-            var at = 0
-            while at < all.count {
-                let left = all.count - at
-                let end = memchr(base + at, 0x0A, left).map { base.distance(to: UnsafeRawPointer($0)) } ?? all.count
-                let line = base + at, n = end - at
-                at = end + 1
-                guard n > 1, marks.contains(where: { memmem(line, n, $0, $0.count) != nil }) else { continue }
-                let more = autoreleasepool {
-                    let d = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: line), count: n, deallocator: .none)
-                    return ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any]).map(take) ?? true
+        var rest = Data(), go = true
+        while go {
+            let piece = autoreleasepool { (try? h.read(upToCount: 4 << 20)) ?? Data() }
+            // The last line may still be being written: it is read whole at the next look, or is no JSON now.
+            if piece.isEmpty, rest.isEmpty { return }
+            let from = rest.count
+            rest.append(piece)
+            var used = 0
+            rest.withUnsafeBytes { (all: UnsafeRawBufferPointer) in
+                guard let base = all.baseAddress else { return }
+                var look = from   // no line ends in what was left over
+                while go, used < all.count {
+                    let found = memchr(base + look, 0x0A, all.count - look).map { base.distance(to: UnsafeRawPointer($0)) }
+                    guard let end = found ?? (piece.isEmpty ? all.count : nil) else { return }
+                    let line = base + used, n = end - used
+                    used = min(end + 1, all.count)
+                    look = used
+                    guard n > 1, marks.contains(where: { memmem(line, n, $0, $0.count) != nil }) else { continue }
+                    go = autoreleasepool {
+                        let d = Data(bytesNoCopy: UnsafeMutableRawPointer(mutating: line), count: n, deallocator: .none)
+                        return ((try? JSONSerialization.jsonObject(with: d)) as? [String: Any]).map(take) ?? true
+                    }
                 }
-                if !more { return }
             }
+            if piece.isEmpty { return }
+            rest = used < rest.count ? Data(rest[used...]) : Data()
         }
     }
 
@@ -180,6 +193,14 @@ struct SessionSource: Sendable {
         }
         guard !helper else { return nil }
         if s.said.isEmpty { s.said = items.said }
+        // The name the person gave the thread; the last line about it holds.
+        if let r = path.range(of: "/sessions/") ?? path.range(of: "/archived_sessions/") {
+            let id = String((path as NSString).deletingPathExtension.suffix(36))
+            lines(path[..<r.lowerBound] + "/session_index.jsonl", [id]) { o in
+                if o["id"] as? String == id, let n = o["thread_name"] as? String, !n.isEmpty { s.title = n }
+                return true
+            }
+        }
         return s
     })
 }
@@ -224,7 +245,9 @@ final class PastSessions: @unchecked Sendable { // safe: every access holds `loc
         }
         entries = box.all
         if box.read > 0 || entries.count != old.count { save() }
-        return entries.values.compactMap(\.chat).sorted { $0.updated > $1.updated }
+        // A session moved to another folder may have two files for a while: the newer one is it.
+        var seen = Set<UUID>()
+        return entries.values.compactMap(\.chat).sorted { $0.updated > $1.updated }.filter { seen.insert($0.id).inserted }
     }
 
     private func save() {
@@ -271,13 +294,16 @@ final class PastSessions: @unchecked Sendable { // safe: every access holds `loc
 
 extension Store {
     /// The sessions held by a chat, or on their way off the disk with one that is gone.
-    private var heldSessions: Set<String> { Set((all.compactMap(\.sessionId) + SessionFiles.known).map { $0.lowercased() }) }
+    private var heldSessions: Set<String> { Set((all.compactMap(\.sessionId) + SessionFiles.known()).map { $0.lowercased() }) }
 
     /// The sessions as they are now, waited for.
     func freshSessions() async {
         lookAtSessions()
-        while looking { try? await Task.sleep(for: .milliseconds(20)) }
+        await sessionsLooked()
     }
+    /// The look under way over.
+    func sessionsLooked() async { while looking { try? await Task.sleep(for: .milliseconds(20)) } }
+    var lookedAtSessions: Bool { looked != .distantPast }
 
     /// Looks at the disk aside and takes what is there now. `after`: not when the last look is younger.
     func lookAtSessions(after: TimeInterval = 0) {

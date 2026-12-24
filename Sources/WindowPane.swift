@@ -318,6 +318,7 @@ import AppKit
             // No chat behind the field: what stood there is in its own chat's draft, and Send here led nowhere.
             composer.draft = ComposerDraft()
             composer.isHidden = false
+            transcript.quotes = true
             pocket.isHidden = false
             queue.show([])
             transcript.setStatus(nil, running: false)
@@ -332,6 +333,7 @@ import AppKit
         c.attach(self)
         if view.window != nil, view.bounds.width > 0 { loadTranscript() } else { pendingLoad = true }
         composer.isHidden = reads
+        transcript.quotes = !reads
         pocket.isHidden = reads
         view.needsLayout = true
         composer.draft = c.draft
@@ -491,6 +493,8 @@ import AppKit
         return ids
     }
     private func sent(_ ids: [UUID]) -> [Chat] { ids.compactMap { Store.shared.chat($0) }.filter { !$0.messages.isEmpty } }
+    /// What may be pinned or marked: a search's selection may hold chats in Recently Deleted and sessions beside the list's own.
+    private func listed(_ ids: [UUID]) -> [Chat] { ids.compactMap { Store.shared.chats[$0] }.filter { !$0.messages.isEmpty } }
     private func allDeleted(_ ids: [UUID]) -> Bool { !ids.isEmpty && ids.allSatisfy { Store.shared.deleted[$0] != nil } }
 
     /// The chat as Markdown on the clipboard (ChatMarkdown.swift), as plain text: what another model or an editor reads.
@@ -502,7 +506,7 @@ import AppKit
     }
     @objc func toggleReadChat(_ sender: Any?) {
         if let ids = several(sender) {
-            let chats = sent(ids)
+            let chats = listed(ids)
             Unread.shared.set(chats.map(\.id), unread: !chats.contains(where: \.isUnread), in: view.window)
             return
         }
@@ -510,7 +514,7 @@ import AppKit
     }
     @objc func togglePinChat(_ sender: Any?) {
         if let ids = several(sender) {
-            let chats = sent(ids)
+            let chats = listed(ids)
             ChatOps.setPinned(chats.map(\.id), chats.contains { !$0.pinned }, in: view.window)
             return
         }
@@ -540,21 +544,24 @@ import AppKit
         let saved = chat.map { !$0.messages.isEmpty } ?? false
         // A chat in Recently Deleted is read, copied, recovered or deleted for good; nothing else is done to it there.
         let deleted = allDeleted(several(item) ?? chatID.map { [$0] } ?? [])
+        // Of several, the ones it is about: a session is only read, and Delete means one thing in the list and another in Recently Deleted.
+        let ids = several(item) ?? chatID.map { [$0] } ?? [], reads = !ids.isEmpty && ids.allSatisfy(Store.shared.isSession)
+        let mixed = Set(ids.map { Store.shared.isSession($0) ? 2 : Store.shared.deleted[$0] != nil ? 1 : 0 }).count > 1
         switch item.action {
         case #selector(recoverChat(_:)):
             item.isHidden = !deleted
             return deleted
         case #selector(toggleReadChat(_:)) where deleted || reads, #selector(togglePinChat(_:)) where deleted || reads: return false
-        case #selector(deleteChat(_:)) where reads, #selector(attachFile(_:)) where reads: return false
+        case #selector(deleteChat(_:)) where reads || mixed, #selector(attachFile(_:)) where self.reads: return false
         case #selector(deleteChat(_:)): item.title = deleted ? Menus.erase : Menus.delete
         default: break
         }
         if let ids = several(item) {
-            let chats = sent(ids)
+            let chats = sent(ids), listed = listed(ids)
             switch item.action {
             case #selector(copyChat(_:)), #selector(copyChatWithoutWork(_:)): return !chats.isEmpty
-            case #selector(toggleReadChat(_:)): item.title = Unread.menuTitle(anyUnread: chats.contains(where: \.isUnread)); return !chats.isEmpty
-            case #selector(togglePinChat(_:)): item.title = Menus.pinTitle(!chats.contains { !$0.pinned }); return !chats.isEmpty
+            case #selector(toggleReadChat(_:)): item.title = Unread.menuTitle(anyUnread: listed.contains(where: \.isUnread)); return !listed.isEmpty
+            case #selector(togglePinChat(_:)): item.title = Menus.pinTitle(!listed.contains { !$0.pinned }); return !listed.isEmpty
             default: break
             }
         }

@@ -60,6 +60,8 @@ final class TranscriptView: NSView {
     static var pasteboard = NSPasteboard.general
 
     var onQuote: ((String) -> Void)?
+    /// False where there is no field for a quote: a session that is only read.
+    var quotes = true
     var onPreview: ((_ paths: [String], _ index: Int) -> Void)?
     /// The folder the chat works in: a relative path in an answer is one of its files.
     var folder: (() -> String)? { didSet { renderer.folder = folder } }
@@ -1696,12 +1698,12 @@ final class TranscriptTextView: NSTextView {
         let hasSelection = selectedRanges.contains { $0.rangeValue.length > 0 }
         menuMessage = nil
         if hasSelection {
-            menu.addItem(NSMenuItem(title: Text.quote, action: #selector(quoteSelection(_:)), keyEquivalent: ""))
+            if owner?.quotes != false { menu.addItem(NSMenuItem(title: Text.quote, action: #selector(quoteSelection(_:)), keyEquivalent: "")) }
             menu.addItem(NSMenuItem(title: Text.copy, action: #selector(copy(_:)), keyEquivalent: ""))
         } else if let r = owner?.messageRange(at: convert(event.locationInWindow, from: nil)) {
             // No selection: the message under the pointer, as Messages and Telegram act on the bubble right-clicked.
             menuMessage = owner?.message(at: r.location)
-            menu.addItem(NSMenuItem(title: Text.quote, action: #selector(quoteMessage(_:)), keyEquivalent: ""))
+            if owner?.quotes != false { menu.addItem(NSMenuItem(title: Text.quote, action: #selector(quoteMessage(_:)), keyEquivalent: "")) }
             menu.addItem(NSMenuItem(title: Text.copy, action: #selector(copyMessage(_:)), keyEquivalent: ""))
         }
         let at = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))

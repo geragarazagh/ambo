@@ -53,10 +53,16 @@ import AppKit
         await Store.shared.freshSessions()
         check(Set(Store.shared.sessionOrder) == [s1, s2, s3] && Store.shared.sessionOrder == [s3, s2, s1], "three sessions, the newest first; a chat's own and a helper's are none (\(Store.shared.sessionOrder.count))")
 
+        func shot(_ n: String) {   // SEARCH1224=FOLDER draws the window there
+            guard let dir = env["SEARCH1224"], let v = w.contentView?.superview, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
+            v.cacheDisplay(in: v.bounds, to: r)
+            try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + n + ".png"))
+        }
         func typed(_ q: String) async { sb.search.stringValue = q; sb.reload(); await pause(0.5) }
         m.show(other); sb.select(other)
         await typed("роутер")
         check(sb.rows == [.header("Chats"), .chat(here), .header("Recently Deleted"), .chat(gone), .header("Sessions"), .chat(s3), .chat(s2), .chat(s1)], "every kind under its heading (\(sb.rows.count))")
+        shot("found")
         await typed("роутер порт")
         check(sb.rows == [.header("Sessions"), .chat(s1)], "every word in one message, in any order")
         await typed("бегемот")
@@ -71,6 +77,7 @@ import AppKit
         if let i = sb.rows.firstIndex(of: .chat(s1)) { sb.table.selectRowIndexes(IndexSet(integer: i), byExtendingSelection: false) }
         await pause(0.6)
         check(m.pane.chatID == s1 && m.pane.composer.isHidden && m.pane.transcript.revealed != nil, "a session opens at the words, with nowhere to write")
+        shot("session")
         let n = Store.shared.chat(s1)?.messages.count
         Chats.shared.controller(s1).send(text: "Нет", attachments: [], quote: nil)
         let went = ChatOps.delete(s1, in: w)

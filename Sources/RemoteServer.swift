@@ -1152,12 +1152,18 @@ struct RemoteDevice: Codable, Sendable {
     private func search(_ query: String) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
         // Every past chat, from either list, as the Mac's own search (ChatPool).
+        // A phone is answered once: the first look at the sessions is waited for, a later one goes on beside.
+        if !Store.shared.lookedAtSessions, !q.isEmpty {
+            Task { @MainActor [weak self] in await Store.shared.freshSessions(); self?.search(query) }
+            return
+        }
         Store.shared.lookAtSessions(after: 10)
-        let chats = Store.shared.pool.all.filter { !$0.messages.isEmpty || $0.isKeptDraft }
+        let pool = Store.shared.pool
         // One serial queue, so answers leave in the order the queries came (two detached tasks raced: a phone typing
         // «zebra» then «ZEBRAFINCH» got the second answer first).
         RemoteSession.searcher.async { [weak self] in
-            let hits = q.isEmpty ? [] : RemoteSearch.hits(q, in: chats)
+            // Each kind by itself, or many chats would leave no room for the sessions.
+            let hits = q.isEmpty ? [] : [pool.chats.filter { !$0.messages.isEmpty || $0.isKeptDraft }, pool.deleted, pool.sessions].flatMap { RemoteSearch.hits(q, in: $0) }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     var f = Frame(.found)
@@ -1484,7 +1490,7 @@ struct RemoteDevice: Codable, Sendable {
 
 /// Search for the phone: which chats hold the words and a line around them.
 enum RemoteSearch {
-    static let limit = 200
+    static let limit = 100
 
     static func hits(_ q: String, in chats: [Chat]) -> [RemoteHit] {
         var out: [RemoteHit] = []

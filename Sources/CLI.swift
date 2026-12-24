@@ -74,7 +74,7 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
        \(cliName) search TEXT [--deleted] [--json]   every past chat where one message, with the title, holds every word of TEXT,
                                                 in any order, in what it says or in the names of its files, as the
                                                 window's search; words in quotes are one piece. First the chats, then
-                                                Recently Deleted, then the sessions on this Mac that no chat holds
+                                                Recently Deleted, then what was said in the sessions on this Mac that no chat holds
                                                 (Claude Code, Antigravity, Codex; marked «session», number 0: cat, copy
                                                 and open take their id), each with the line found under it.
                                                 --deleted: in Recently Deleted alone
@@ -613,12 +613,12 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
         return o
     }
 
-    /// `found`: a search's words; each row then has the line they stand in.
-    static func table(_ list: [Chat], _ s: CLIState, json asJSON: Bool, found words: String? = nil) -> Outcome {
+    /// `found`: the line a search found in each.
+    static func table(_ list: [Chat], _ s: CLIState, json asJSON: Bool, found lines: [UUID: String] = [:]) -> Outcome {
         if asJSON {
             return .ok(json(list.map { c in
                 var o = item(c, s)
-                if let line = words.flatMap(c.snippet) { o["found"] = line }
+                if let line = lines[c.id] { o["found"] = line }
                 return o
             }) + Data("\n".utf8))
         }
@@ -627,7 +627,7 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
             let m = marks(c, s)
             out += "\(s.number(c.id))\t\(c.id.uuidString.lowercased().prefix(8))\t\(oneLine(title(c)))\t\(c.model)/\(c.effort)\t\(local.string(from: c.updated))"
             out += m.isEmpty ? "\n" : "\t" + m.joined(separator: ",") + "\n"
-            if let line = words.flatMap(c.snippet) { out += "\t\t" + oneLine(line) + "\n" }
+            if let line = lines[c.id] { out += "\t\t" + oneLine(line) + "\n" }
         }
         return .ok(Data(out.utf8))
     }
@@ -711,7 +711,12 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
     static func search(_ s: CLIState, _ call: CLICall) -> Outcome {
         let q = call.words[0].trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return .error("Nothing to search for.") }
-        return table(within(s, call).filter { $0.matches(q) }, s, json: call.flags.contains("--json"), found: q)
+        let hits = look(q, in: within(s, call))
+        return table(hits.chats, s, json: call.flags.contains("--json"), found: hits.lines)
+    }
+    nonisolated private static func look(_ q: String, in all: [Chat]) -> (chats: [Chat], lines: [UUID: String]) {
+        let found = all.filter { $0.matches(q) }
+        return (found, found.reduce(into: [:]) { d, c in d[c.id] = c.snippet(q) })
     }
     private static func within(_ s: CLIState, _ call: CLICall) -> [Chat] {
         call.flags.contains("--deleted") ? s.chats.filter(\.isDeleted) : s.chats + s.sessions
@@ -727,8 +732,8 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
                 var s = s
                 s.sessions = Store.shared.pool.sessions
                 let all = within(s, call)
-                let found = await Task.detached(priority: .userInitiated) { all.filter { $0.matches(q) } }.value
-                send(table(found, s, json: call.flags.contains("--json"), found: q))
+                let hits = await Task.detached(priority: .userInitiated) { look(q, in: all) }.value
+                send(table(hits.chats, s, json: call.flags.contains("--json"), found: hits.lines))
             }
         }
         return .none
@@ -1173,9 +1178,14 @@ enum CommandSocket {
         }
     }
 
-    private static func run(_ app: AppDelegate, _ call: CLICall, _ input: Data) -> Outcome {
+    private static func run(_ app: AppDelegate, _ call: CLICall, _ input: Data, looked: Bool = false) -> Outcome {
         let s = CLIState.live
         let w = call.words
+        // Perhaps a session begun since the last look, or named before the first one (the launch, `open` starting the app).
+        if !looked, ["cat", "copy", "open"].contains(call.cmd), case .failure = s.findToRead(w[0]) {
+            answerLater { send in Task { @MainActor in await Store.shared.freshSessions(); send(run(app, call, input, looked: true)) } }
+            return .none
+        }
         // `recover` looks in Recently Deleted alone; for good, a title that is both there and in the list is no answer.
         func chat(_ sel: String) -> Result<Chat, CLIError> {
             // A title two chats in the list share is no answer from find either, yet one chat of it in Recently Deleted is.
@@ -1314,6 +1324,7 @@ enum CommandSocket {
                 return .error(e.message)
             case .success(let c):
                 if !TestShot.offscreen { NSApp.activate() }   // a test copy off every screen never takes the user's focus
+                if s.number(c.id) == 0, call.flags.contains("--new-window") { return .error("\(Commands.title(c)) is a session, not a chat: it opens in the main window.") }
                 if c.isDeleted, call.flags.contains("--new-window") { return .error("\(Commands.title(c)) is in Recently Deleted.") }
                 if call.flags.contains("--new-window") { app.openStandalone(c.id) } else { app.main?.open(c.id) }
                 return .none
@@ -1799,7 +1810,7 @@ enum CommandSocket {
         }
         var s = CLIState.offline
         if ["search", "cat", "copy"].contains(call.cmd) {
-            s.sessions = PastSessions.shared.look(held: Set((s.chats.compactMap(\.sessionId) + SessionFiles.known).map { $0.lowercased() }))
+            s.sessions = PastSessions.shared.look(held: Set((s.chats.compactMap(\.sessionId) + SessionFiles.known(outside: true)).map { $0.lowercased() }))
         }
         switch call.cmd {
         case "list": finish(Commands.list(s, call))

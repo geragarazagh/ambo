@@ -206,7 +206,7 @@ enum ChatFilter: String, CaseIterable {
 
     private func buildRows() -> [Row] {
         if !query.isEmpty {
-            guard let found, found.query == query else { return rows }
+            guard let found else { return rows }
             var r: [Row] = []
             for (title, part) in [(Text.chatsSection, found.chats.chats), (Text.recentlyDeleted, found.chats.deleted), (Text.sessions, found.chats.sessions)] {
                 let there = part.filter { Store.shared.chat($0) != nil }
@@ -282,8 +282,11 @@ enum ChatFilter: String, CaseIterable {
     }
 
     private func rebuild() {
+        // Rows for other words say nothing about these: left alone until the answer.
+        if !query.isEmpty, found?.query != query { noResults.isHidden = true; return }
         let new = buildRows()
-        noResults.isHidden = !(new.isEmpty && !query.isEmpty && found?.query == query)
+        // Not before the sessions were looked at once: they may hold the words.
+        noResults.isHidden = !(new.isEmpty && !query.isEmpty && Store.shared.lookedAtSessions)
         emptyList.isHidden = !(new.isEmpty && query.isEmpty && filter == .deleted)
         // The open chat gone for good is a change though no row is: deleted out of the other list, from a phone or by
         // ambo-cli, it stayed on the screen and took messages that nobody kept.
@@ -456,7 +459,11 @@ enum ChatFilter: String, CaseIterable {
     func controlTextDidChange(_ obj: Notification) {
         guard (obj.object as? NSSearchField) === search else { return }
         // Sessions come and go without a word to Ambo: looked at when they are asked about.
-        if !query.isEmpty { Store.shared.lookAtSessions(after: 10) }
+        if !query.isEmpty {
+            let first = !Store.shared.lookedAtSessions
+            Store.shared.lookAtSessions(after: 10)
+            if first { Task { [weak self] in await Store.shared.sessionsLooked(); self?.scheduleReload() } }
+        }
         reload()
     }
 
