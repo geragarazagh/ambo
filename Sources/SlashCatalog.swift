@@ -8,11 +8,11 @@ import Foundation
     /// Posted when a list changed (the composer's open menu, the phone).
     static let changed = Notification.Name("ambo.slash.changed")
 
-    private struct Stored: Codable {
+    private struct Stored: Codable, Sendable {
         var entries: [SlashEntry]
         var date: Date
     }
-    private struct File: Codable {
+    private struct File: Codable, Sendable {
         /// "<provider>\n<folder>" → the list; "<provider>" alone → the last list of any folder (a folder never seen).
         var lists: [String: Stored] = [:]
         /// Claude Code's `terminal_slash_commands` as the last init line named them.
@@ -41,11 +41,12 @@ import Foundation
     /// A session's report: kept for its folder and as the provider's latest; listeners told when it changed.
     func set(_ p: Provider, folder: String, entries: [SlashEntry], terminal: [String]? = nil) {
         var changed = file.lists[key(p, folder)]?.entries != entries
+        let latest = file.lists[p.rawValue]?.entries != entries
         let now = Date()
         file.lists[key(p, folder)] = Stored(entries: entries, date: now)
         file.lists[p.rawValue] = Stored(entries: entries, date: now)
         if p == .claude, let terminal, terminal != file.claudeTerminal { file.claudeTerminal = terminal; changed = true }
-        save()
+        if changed || latest { save() }
         if changed { NotificationCenter.default.post(name: Self.changed, object: nil) }
     }
 
@@ -58,12 +59,17 @@ import Foundation
 
     private func key(_ p: Provider, _ folder: String) -> String { p.rawValue + "\n" + folder }
 
+    private static let writer = DispatchQueue(label: "ambo.slash.save", qos: .utility)
+    /// Off the main thread: half a megabyte for many folders, written at every session's start.
     private func save() {
-        let enc = JSONEncoder()
-        enc.outputFormatting = [.sortedKeys]
-        guard let d = try? enc.encode(file) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? d.write(to: url, options: .atomic)
+        let file = file, url = url
+        Self.writer.async {
+            let enc = JSONEncoder()
+            enc.outputFormatting = [.sortedKeys]
+            guard let d = try? enc.encode(file) else { return }
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? d.write(to: url, options: .atomic)
+        }
     }
 
     /// Claude: a folder with no list of its own is read once, by the `initialize` control request alone (no model turn,

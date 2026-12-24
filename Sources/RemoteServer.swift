@@ -217,7 +217,12 @@ struct RemoteDevice: Codable, Sendable {
         save()
         RemoteServer.shared.drop(devices: ids)
         // The last one gone: nothing listens on the network until the next is paired.
-        if all.isEmpty, !TestBuild.on { RemoteServer.shared.stop() }
+        // A minute later: until then it is told that it is not paired any more, or it looked for this Mac for ever.
+        if all.isEmpty, !TestBuild.on {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 60) {
+                MainActor.assumeIsolated { if RemoteDevices.shared.all.isEmpty { RemoteServer.shared.stop() } }
+            }
+        }
         return gone.map(\.name)
     }
 }
@@ -924,12 +929,15 @@ struct RemoteDevice: Codable, Sendable {
                     h.stamp = stamp
                     self.send(h)
                     Diag.log("remote.fetch", ["path": path, "bytes": size, "px": px ?? 0])
-                    RemoteFiles.stream(body, on: conn, queue: RemoteSession.reader) { [weak self] ok in
-                        MainActor.assumeIsolated {
-                            guard let self, !self.closed else { return }
-                            if !ok { self.send(.error(RemoteFiles.Text.unreadable, chat: f.chat, req: req)) }
-                            self.fetching = false
-                            self.nextFetch()
+                    // After its header, which leaves through the same queue.
+                    self.out.async { [weak self] in
+                        RemoteFiles.stream(body, on: conn, queue: RemoteSession.reader) { [weak self] ok in
+                            MainActor.assumeIsolated {
+                                guard let self, !self.closed else { return }
+                                if !ok { self.send(.error(RemoteFiles.Text.unreadable, chat: f.chat, req: req)) }
+                                self.fetching = false
+                                self.nextFetch()
+                            }
                         }
                     }
                 }
@@ -975,13 +983,23 @@ struct RemoteDevice: Codable, Sendable {
     }
 
 
-    private func send(_ f: Frame, gone: (@MainActor @Sendable () -> Void)? = nil) {
+    /// Frames are finished, encoded and handed over here, one after another, so they leave in the order they were sent. Off
+    /// the main thread: a long chat's frame took it one to three and a half seconds (his log, 2026-12-23).
+    private let out = DispatchQueue(label: "ambo.remote.out", qos: .userInitiated)
+
+    /// `finish`: what of the frame is long to make, made on the way out.
+    private func send(_ f: Frame, finish: (@Sendable (inout Frame) -> Void)? = nil, gone: (@MainActor @Sendable () -> Void)? = nil) {
         guard !closed else { return }
-        let meta = NWProtocolWebSocket.Metadata(opcode: .text)
-        let ctx = NWConnection.ContentContext(identifier: "frame", metadata: [meta])
-        connection.send(content: f.data(), contentContext: ctx, isComplete: true, completion: .contentProcessed { _ in
-            if let gone { DispatchQueue.main.async { MainActor.assumeIsolated { gone() } } }
-        })
+        let connection = connection
+        out.async {
+            var f = f
+            finish?(&f)
+            let meta = NWProtocolWebSocket.Metadata(opcode: .text)
+            let ctx = NWConnection.ContentContext(identifier: "frame", metadata: [meta])
+            connection.send(content: f.data(), contentContext: ctx, isComplete: true, completion: .contentProcessed { _ in
+                if let gone { DispatchQueue.main.async { MainActor.assumeIsolated { gone() } } }
+            })
+        }
     }
 
     private func heard(_ id: UUID, _ r: Dictation.FarReply) {
@@ -1286,7 +1304,6 @@ struct RemoteDevice: Codable, Sendable {
         }
         f.messages = shown
         f.commands = SlashCatalog.shared.entries(c.provider, folder: c.runFolder)
-        f.runs = Self.runs(c, closed: snap.closed, live: ctl.busy)
         // A file the chat shows that changes on disk is shown changed on the phone too: the frame goes again with its
         // new version, and the phone fetches it anew.
         let paths = Array(Set(snap.closed.filter { $0.kind == nil }.flatMap { RemoteFiles.references($0).map(\.path) }))
@@ -1306,31 +1323,39 @@ struct RemoteDevice: Codable, Sendable {
         f.tasks = l.5 > 0 ? l.5 : nil
         lastLine = l
         chatInFlight = true
-        send(f) { [weak self] in self?.chatGone() }
+        let closed = snap.closed, live = ctl.busy
+        send(f, finish: { $0.runs = Self.runs(c, closed: closed, live: live) }, gone: { [weak self] in self?.chatGone() })
+    }
+
+    /// The phone shows it as a message.
+    nonisolated static func isMessage(_ m: Message) -> Bool {
+        guard m.kind == nil, !m.isQuietReply else { return false }
+        return m.role != .assistant || m.text.contains { !$0.isWhitespace }
     }
 
     static func message(_ m: Message) -> RemoteMessage? {
-        guard m.kind == nil, !m.isQuietReply else { return nil }
-        if m.role == .assistant, m.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { return nil }
+        guard isMessage(m) else { return nil }
         return RemoteMessage(id: m.id, role: m.role.rawValue, text: m.text, files: m.attachments.map { ($0 as NSString).lastPathComponent },
                              quote: m.quote, date: m.date, auto: m.auto ?? false, media: RemoteFiles.media(m), worked: m.worked)
     }
 
     /// The chat's work, run by run, as the Mac's transcript draws it (TranscriptView.renderRun, WorkText.summary): each
     /// run of consecutive thinking and tool steps, after the shown message it follows.
-    static func runs(_ c: Chat, closed: [Message], live: Bool) -> [RemoteRun]? {
+    nonisolated static func runs(_ c: Chat, closed: [Message], live: Bool) -> [RemoteRun]? {
         var out: [RemoteRun] = []
         var after: UUID?
         var i = 0
         let all = c.messages
         func cut(_ t: String?) -> String? {
-            guard let t, !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            guard t.count > RemoteWire.stepText else { return t }
-            return String(t.prefix(RemoteWire.stepText)) + "\n… (\(t.count - RemoteWire.stepText) more characters)"
+            guard let t, t.contains(where: { !$0.isWhitespace }) else { return nil }
+            // Counted in bytes first: characters of every step of a long chat, each time one changed, took seconds.
+            guard t.utf8.count > RemoteWire.stepText, let end = t.index(t.startIndex, offsetBy: RemoteWire.stepText, limitedBy: t.endIndex),
+                  end < t.endIndex else { return t }
+            return String(t[..<end]) + "\n… (\(t[end...].utf16.count) more characters)"
         }
         while i < closed.count {
             guard closed[i].kind != nil else {
-                if message(closed[i]) != nil { after = closed[i].id }
+                if isMessage(closed[i]) { after = closed[i].id }
                 i += 1
                 continue
             }

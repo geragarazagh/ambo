@@ -117,9 +117,12 @@ enum ChatMarkdown {
         return tick + pad + s + pad + tick
     }
 
-    private static func longestRun(of c: Character, in s: String) -> Int {
-        var best = 0, run = 0
-        for ch in s { if ch == c { run += 1; best = max(best, run) } else { run = 0 } }
+    private static func longestRun(of c: Unicode.Scalar, in s: String) -> Int {
+        var best = 0, run = 0, s = s
+        s.makeContiguousUTF8()
+        // By bytes: by characters a long chat's copy held the window half a second.
+        let c = UInt8(ascii: c)
+        for ch in s.utf8 { if ch == c { run += 1; best = max(best, run) } else { run = 0 } }
         return best
     }
 

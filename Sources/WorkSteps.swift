@@ -241,7 +241,10 @@ enum ToolSummary {
     /// At most `cap` characters: the beginning and the end, with «… (N more characters)» on a line of its own between them. A
     /// build's errors and a test's result stand at the end.
     static func capped(_ text: String) -> String {
-        guard text.count > cap else { return text }
+        // The CLIs' JSON leaves texts as Foundation's UTF-16, whose characters Swift counts many times slower than its own.
+        var text = text
+        text.makeContiguousUTF8()
+        guard text.utf8.count > cap, text.count > cap else { return text }
         let tail = cap / 2
         return String(text.prefix(cap - tail)) + "\n… (\(text.count - cap) more characters)\n" + String(text.suffix(tail))
     }
