@@ -5,6 +5,7 @@
 // after the app had taken the long part out, so one paste made two files. Here a paste is looked at before the text sees it, as on
 // the Mac (ComposerText.swift, Intake): long text goes to a file off the main thread and never enters the field, pictures and
 // files become chips, short text goes the system's own way.
+import GameController
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
@@ -130,7 +131,7 @@ final class PasteTextView: UITextView {
     override var keyCommands: [UIKeyCommand]? {
         // Not while an input method composes: the keys choose its candidate.
         guard menu != nil, markedTextRange == nil else { return super.keyCommands }
-        return [(UIKeyCommand.inputUpArrow, #selector(menuUp)), (UIKeyCommand.inputDownArrow, #selector(menuDown)), ("\r", #selector(menuTake))].map {
+        return [(UIKeyCommand.inputUpArrow, #selector(menuUp)), (UIKeyCommand.inputDownArrow, #selector(menuDown))].map {
             let k = UIKeyCommand(input: $0.0, modifierFlags: [], action: $0.1)
             k.wantsPriorityOverSystemBehavior = true
             return k
@@ -138,7 +139,11 @@ final class PasteTextView: UITextView {
     }
     @objc private func menuUp() { menu?(.up) }
     @objc private func menuDown() { menu?(.down) }
-    @objc private func menuTake() { menu?(.take) }
+    /// A keyboard's Return, taken as the text it types (as a key command it did nothing in the simulator, iPadOS 27.2). The one on the screen
+    /// makes a new line as ever: no row is marked there.
+    override func insertText(_ t: String) {
+        if t == "\n", let menu, markedTextRange == nil, GCKeyboard.coalesced != nil { menu(.take) } else { super.insertText(t) }
+    }
     fileprivate(set) var pasting = false
     fileprivate var showsEnd = false
 
@@ -164,7 +169,7 @@ final class PasteTextView: UITextView {
     }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
-        if action == #selector(menuUp) || action == #selector(menuDown) || action == #selector(menuTake) { return menu != nil }
+        if action == #selector(menuUp) || action == #selector(menuDown) { return menu != nil }
         // Pictures and files too, which a text view does not offer to paste. Asking the count shows no «Allow Paste».
         if action == #selector(paste(_:)) { return isEditable && UIPasteboard.general.numberOfItems > 0 }
         return super.canPerformAction(action, withSender: sender)
