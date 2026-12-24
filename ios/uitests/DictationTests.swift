@@ -207,6 +207,7 @@ final class DictationTests: XCTestCase {
     func testNothingLost() throws {
         app.showChatRow("Long chat").tap()
         XCTAssertTrue(mic.waitForExistence(timeout: 20))
+        let had = words   // an earlier run on this device leaves the same ones
         mic.tap()
         XCTAssertTrue(wave.waitForExistence(timeout: 5))
         pause(1)
@@ -222,7 +223,7 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(field.exists, "and the field is free")
         shot("5-waits")
         try ask("thaw")
-        wait(60, "the words") { self.words.contains(self.word) }
+        wait(60, "the words") { self.words != had && self.words.contains(self.word) }
         XCTAssertEqual(pending.count, 0)
     }
 }
