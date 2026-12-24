@@ -723,6 +723,9 @@ struct RemoteDevice: Codable, Sendable {
             if f.text != "limits" { sendSpend() } else { sendModels() }
         case .search:
             search(f.text ?? "", deleted: f.on ?? false)
+        case .commands:
+            wantsCommands = f.model.map { ($0, f.folder) }
+            sendCommands()
         case .fetch:
             guard let req = f.req else { return }
             guard let id = f.chat, let c = Store.shared.chat(id) else { send(.error(Text.noChat, chat: f.chat, req: req)); return }
@@ -1066,7 +1069,7 @@ struct RemoteDevice: Codable, Sendable {
         })
         // A provider's «/» list changed: the open chat goes again with it.
         tokens.append(nc.addObserver(forName: SlashCatalog.changed, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.scheduleChat() }
+            MainActor.assumeIsolated { self?.scheduleChat(); self?.sendCommands() }
         })
         tokens.append(nc.addObserver(forName: UsageLimits.didChange, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated {
@@ -1215,6 +1218,19 @@ struct RemoteDevice: Codable, Sendable {
     }
     private var lastList: [RemoteChat]?
     private var lastKeep = ""
+
+    /// New Chat's «/» list on the phone: its model and folder, asked for by it.
+    private var wantsCommands: (model: String, folder: String?)?
+    private func sendCommands() {
+        guard let w = wantsCommands, let m = Catalog.model(w.model), w.folder == nil || WorkingFolder.choices().contains(where: { $0.path == w.folder }) else { return }
+        let folder = w.folder ?? WorkingFolder.current
+        SlashCatalog.shared.ensure(m.provider, folder: folder)
+        var f = Frame(.commands)
+        f.model = w.model
+        f.folder = w.folder
+        f.commands = SlashCatalog.shared.entries(m.provider, folder: folder)
+        send(f)
+    }
 
     /// The open chat's helpers and background commands, as the Mac's list behind its live line shows them (HelperList).
     private func sendHelpers() {

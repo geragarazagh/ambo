@@ -596,8 +596,6 @@ final class AmboModel {
             c.limits = f.limits
             c.actions = f.actions ?? []
             c.switchable = f.switchable ?? (f.messages ?? []).isEmpty
-        case .commands:
-            newCommands = (f.model ?? "", f.folder, f.commands ?? [])
             c.restartable = f.restartable ?? false
             c.tasks = f.tasks ?? 0
             c.queued = f.queued ?? []
@@ -614,6 +612,8 @@ final class AmboModel {
                     Diag.log("open.shown", ["chat": id.uuidString, "why": o.why, "ms": Diag.ms(Date().timeIntervalSince(o.sent))])
                 }
             }
+        case .commands:
+            newCommands = (f.model ?? "", f.folder, f.commands ?? [])
         case .delta:
             guard let id = f.chat, id == current?.id, let t = f.text else { return }
             let soFar = current?.streaming ?? ""   // read apart: reading inside the write is an exclusivity trap
@@ -718,9 +718,7 @@ final class AmboModel {
 
     // MARK: - Commands
 
-    private func selectionChanged() {
-        dictation.moved(to: selection)
-    /// New Chat's «/» list, for the model and folder it was asked for.
+    /// New Chat's «/» list, for the model and folder it was asked for (`folder` nil: the Mac's working one).
     private(set) var newCommands: (model: String, folder: String?, list: [SlashEntry]) = ("", nil, [])
     func askCommands(model: String, folder: String?) {
         guard phase == .live, !model.isEmpty else { return }
@@ -730,6 +728,8 @@ final class AmboModel {
         session.send(f)
     }
 
+    private func selectionChanged() {
+        dictation.moved(to: selection)
         // A Quick Action's ask belongs to the New Chat it opened: once the user leaves it untaken (the Mac's models not in
         // yet), it must not take over a New Chat the user opens later by hand.
         if selection != .new, newChatAsk.pending { newChatAskTaken() }

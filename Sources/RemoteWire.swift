@@ -343,6 +343,8 @@ struct Frame: Codable, Sendable, Equatable {
                          // → copied
         case usage       // → limits at once, spend once the logs are read
         case search      // text, on (true: in Recently Deleted) → found (text echoed, so an answer to an older query is dropped)
+        case commands    // model, folder: New Chat's «/» list → commands (the same two, commands), again when it changes; an older
+                         // Mac or phone drops the frame
         case helpers     // chat → helpers for that chat (the open one) on every change; Mac → phone: chat, agents
         case fetch       // chat, path, req, px (a picture's preview of at most px pixels; none: the file itself)
                          // → file, then its bytes in binary frames | error (req)
@@ -432,7 +434,7 @@ struct Frame: Codable, Sendable, Equatable {
     var tasks: Int?          // chat, line: its background tasks running now, which a restart ends (the phone asks first)
     var index: Int?          // statusAction: which of `actions`
     // added within version 2 (later, the «/» list)
-    var commands: [SlashEntry]? // chat: its provider's own skills and commands as the «/» list offers them
+    var commands: [SlashEntry]? // chat, commands: its provider's own skills and commands as the «/» list offers them
     var bytes: Data?         // debugged (not `data`: Frame.data() is the encoded frame)
     // added within version 2 (the agents' debugging commands)
     var caps: [String]?      // hello: what this phone answers beyond the version («debug»)
