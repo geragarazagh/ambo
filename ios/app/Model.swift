@@ -103,6 +103,8 @@ struct OpenChat: Equatable {
     var queued: [String] = []
     /// Their ids; empty from an older Mac, which takes no Send Now.
     var queuedIDs: [UUID] = []
+    /// A session of an agent that a search found: read and copied, nothing is sent into it.
+    var reads = false
 }
 
 enum Route: Hashable, Codable {
@@ -645,6 +647,7 @@ final class AmboModel {
             c.queued = f.queued ?? []
             c.queuedIDs = f.queuedIDs ?? []
             c.commands = f.commands ?? []
+            c.reads = f.reads ?? false
             c.loaded = true
             seen.removeAll { $0.id == id }
             seen.append(c)
@@ -814,6 +817,8 @@ final class AmboModel {
         c.modelName = row?.modelName ?? ""
         c.provider = row?.provider ?? ""
         c.pinned = row?.pinned ?? false
+        // Known from the search before the Mac's own word: no field that then goes with what was typed in it.
+        c.reads = row == nil && hits.contains { $0.id == id && $0.place == "session" }
         // Read earlier in this run, it is there to read while the Mac is not reached.
         if phase != .live, let k = seen.last(where: { $0.id == id }) { c = k; c.busy = false; c.line = nil; c.actions = []; c.restartable = false }
         // Now, not when the Mac is back: the feed would jump from under the reader.
@@ -836,6 +841,8 @@ final class AmboModel {
         f.settled = true
         let all = SearchWords(f.query), left = all.missing(from: c.title), wanted = left.isEmpty ? all.words : left
         func has(_ t: String) -> Bool { wanted.allSatisfy { t.range(of: $0, options: SearchWords.options) != nil } }
+        // Named by the Mac and not here (a session read anew has new ids): looked for by its words.
+        if let m = f.message, !c.messages.contains(where: { $0.id == m }), !c.runs.contains(where: { $0.steps.contains { $0.id == m } }) { f.message = nil }
         if f.message == nil || !c.messages.contains(where: { $0.id == f.message }) {
             func step(_ s: RemoteStep) -> Bool { f.message.map { $0 == s.id } ?? has([s.detail, s.input ?? "", s.output ?? ""].joined(separator: "\n")) }
             if f.message == nil { f.message = c.messages.last { has(([$0.text, $0.quote ?? ""] + $0.files).joined(separator: "\n")) }?.id }
@@ -866,6 +873,9 @@ final class AmboModel {
     }
 
     // MARK: - Chat actions (the Mac's sidebar menu and the chat's title menu)
+
+    /// The screen shows a session of an agent, only read.
+    func reads(_ route: Route) -> Bool { if case .chat(let id) = route, let c = current, c.id == id { c.reads } else { false } }
 
     func chat(_ id: UUID) -> RemoteChat? { chats.first { $0.id == id } ?? deleted.first { $0.id == id } }
 
@@ -1387,6 +1397,7 @@ final class AmboModel {
 
     /// A quote after what is typed so far; the field is then empty for the answer to it.
     func quote(_ text: String, in route: Route) {
+        if reads(route) { return }   // no field to put it into
         let t = QuoteText.clean(text)
         guard !t.isEmpty else { return }
         var d = drafts[route] ?? Draft()

@@ -28,7 +28,7 @@ struct ChatList: View {
         static let noDeleted = "No Recently Deleted Chats"
         static let draft = "Draft"
         static let yesterday = "Yesterday"
-        static let search = "Search"
+        static let search = "Search", sessions = "Sessions"
         static let forget = "Forget “%@”…"
         static let thisMac = "This Mac"
         static let forgetTitle = "Forget This Mac?"
@@ -230,7 +230,18 @@ struct ChatList: View {
 
     @ViewBuilder private func results(_ q: String) -> some View {
         if model.hitsQuery == q {
-            ForEach(model.hits) { hit in
+            // Under their headings when there is more than the list's own chats, as on the Mac.
+            let chats = model.hits.filter { $0.place == nil }, deleted = model.hits.filter { $0.place == "deleted" }, sessions = model.hits.filter { $0.place == "session" }
+            if deleted.isEmpty, sessions.isEmpty { hits(chats, q) } else {
+                if !chats.isEmpty { Section(Text.chats) { hits(chats, q) } }
+                if !deleted.isEmpty { Section(Text.recentlyDeleted) { hits(deleted, q) } }
+                if !sessions.isEmpty { Section(Text.sessions) { hits(sessions, q) } }
+            }
+        }
+    }
+
+    private func hits(_ hits: [RemoteHit], _ q: String) -> some View {
+            ForEach(hits) { hit in
                 VStack(alignment: .leading, spacing: 3) {
                     // Laid out as the list's own rows are at the accessibility sizes.
                     let layout = typeSize.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 3)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline))
@@ -256,7 +267,6 @@ struct ChatList: View {
                 .tag(Route.chat(hit.id))
                 .accessibilityIdentifier("hit-\(hit.title)")
             }
-        }
     }
 
     private var subtitle: String {

@@ -26,6 +26,7 @@ private enum Text {
     static let noModel = "That model is not offered on the Mac any more."
     static let notWorking = "Nothing is running in that chat."
     static let nothingToSend = "Nothing to send."
+    static let readOnly = "This session is not one of Ambo’s chats: it can only be read."
     static let folderGone = "That folder is not on the Mac any more. Choose another."
         static let filesLost = "The files did not reach the Mac. Attach them again."
     static let uploadFailed = "The file could not be saved on the Mac."
@@ -595,11 +596,21 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
             }
             return
         }
+        // A session a search found is read and copied on the phone as on the Mac.
+        if let id = f.chat, Store.shared.isSession(id), ![.open, .copy, .helpers, .fetch, .unread].contains(f.t) {
+            send(.error(Text.readOnly, req: f.req))
+            return
+        }
         switch f.t {
         case .open:
             guard let id = f.chat else { send(.error(Text.noChat)); return }
             // Named, so the phone leaves the screen that waits for it.
-            guard Store.shared.chat(id) != nil else { send(.error(Text.noChat, chat: id)); return }
+            guard Store.shared.chat(id) != nil else {
+                // A session open there while Ambo was started anew here: known again after the first look.
+                guard !Store.shared.lookedAtSessions else { send(.error(Text.noChat, chat: id)); return }
+                Task { @MainActor [weak self] in await Store.shared.freshSessions(); self?.handle(f) }
+                return
+            }
             show(id)
         case .helpers:
             wantsHelpers = true
@@ -767,7 +778,7 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
             // Asked for by New Chat: what it chooses from comes with them.
             if f.text != "limits" { sendSpend() } else { sendModels() }
         case .search:
-            search(f.text ?? "", deleted: f.on ?? false)
+            search(f.text ?? "")
         case .commands:
             wantsCommands = f.model.map { ($0, f.folder) }
             sendCommands()
@@ -1228,15 +1239,34 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
     /// draft, every message's text, the model's thinking included, so both find the same chats); run off the main
     /// thread. The snippet comes from what the phone shows (the user's messages and the answers) when the words are there,
     /// else from the thinking.
-    private func search(_ query: String, deleted: Bool) {
+    private func search(_ query: String, again: Bool = true) {
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        let chats = Chat.sidebarOrder(Array((deleted ? Store.shared.deleted : Store.shared.chats).values)).filter { !$0.messages.isEmpty || $0.isKeptDraft }
+        // Every past chat, from either list, as the Mac's own search (ChatPool).
+        // What is known goes at once, and once more when the look at the sessions brought others. Before the first look an empty
+        // answer waits for it: they may hold the words.
+        let looked = Store.shared.lookedAtSessions, read = Store.shared.sessionsRead
+        if again, !q.isEmpty {
+            Task { @MainActor [weak self] in
+                await Store.shared.freshSessions()
+                if !looked || Store.shared.sessionsRead != read { self?.search(query, again: false) }
+            }
+        }
+        let pool = Store.shared.pool
         // One serial queue, so answers leave in the order the queries came (two detached tasks raced: a phone typing
         // «zebra» then «ZEBRAFINCH» got the second answer first).
         RemoteSession.searcher.async { [weak self] in
-            let hits = q.isEmpty ? [] : RemoteSearch.hits(q, in: chats)
+            // Each kind by itself, or many chats would leave no room for the sessions.
+            let parts: [(String?, [Chat])] = [(nil, pool.chats.filter { !$0.messages.isEmpty || $0.isKeptDraft }), ("deleted", pool.deleted), ("session", pool.sessions)]
+            let hits: [RemoteHit] = q.isEmpty ? [] : parts.flatMap { place, chats in
+                RemoteSearch.hits(q, in: chats).map { h in
+                    var h = h
+                    h.place = place
+                    return h
+                }
+            }
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
+                    if hits.isEmpty, !q.isEmpty, again, !looked { return }
                     var f = Frame(.found)
                     f.text = query
                     f.hits = hits
@@ -1403,6 +1433,7 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
         f.provider = c.provider.rawValue
         f.effort = c.effort
         f.pinned = c.pinned
+        f.reads = Store.shared.isSession(c.id) ? true : nil
         let changes = ModelLine.changes(snap.closed)
         var shown: [RemoteMessage] = []
         let notDelivered = ctl.notDelivered
@@ -1575,7 +1606,7 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
 
 /// Search for the phone: which chats hold the words and a line around them.
 enum RemoteSearch {
-    static let limit = 200
+    static let limit = 300
 
     static func hits(_ q: String, in chats: [Chat]) -> [RemoteHit] {
         var out: [RemoteHit] = []

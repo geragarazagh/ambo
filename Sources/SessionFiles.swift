@@ -30,6 +30,13 @@ import Foundation
         set { UserDefaults.standard.set(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue), forKey: key) }
     }
 
+    /// Sessions a chat had, or that are on their way off the disk: no search shows them (PastSessions.swift).
+    /// `outside`: asked by ambo-cli, whose own settings are not the app's.
+    static func known(outside: Bool = false) -> [String] {
+        guard outside else { return doomed.map(\.session) }
+        return (Pref.value(key) as? Data).flatMap { try? JSONDecoder().decode([Doomed].self, from: $0) }?.map(\.session) ?? []
+    }
+
     /// The chat is gone for good.
     static func erased(_ c: Chat) {
         let due = Date().addingTimeInterval(grace)
@@ -86,12 +93,14 @@ import Foundation
                 Diag.log("session.delete", ["provider": d.provider.rawValue, "session": d.session, "ok": ok])
                 await MainActor.run {
                     running.remove(d.session)
+                    defer { Store.shared.lookAtSessions() }   // its words leave the search's file too
                     var l = doomed
                     if let i = l.firstIndex(where: { $0.session == d.session }) {
                         l[i].tries += 1
                         let late = Date().timeIntervalSince(l[i].due) > keepTrying
                         if late, !ok { Diag.log("session.delete.givenUp", ["provider": d.provider.rawValue, "session": d.session, "tries": l[i].tries]) }
-                        if ok || late { l.remove(at: i) }
+                        // Given up, it stays named here for ever: its chat is gone for good, so no search may bring its words back.
+                        if ok { l.remove(at: i) } else if late { l[i].due = .distantFuture }
                         doomed = l
                     }
                 }

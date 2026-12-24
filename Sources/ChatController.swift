@@ -23,6 +23,7 @@ private enum Text {
     /// Apple's words for a failed attempt (Messages, App Store); ChatGPT says «Try again», Claude «Retry».
     static let tryAgain = "Try Again"
     static let chooseFolder = "Choose Folder…"
+    // nosemgrep (interface text, not a secret)
     static let onCodex = "Continue in a New Chat on Codex"
     static let task = "1 task"
     static let tasks = "%d tasks"
@@ -750,7 +751,7 @@ struct ComposerDraft {
     /// `now`: Send Now on a queued message (sendQueuedNow).
     func send(text: String, attachments: [String], quote: String?, auto: Bool = false, fromQueue: Bool = false,
               elsewhere: Bool = false, dictated: Bool = false, device: String? = nil, now: Bool = false) {
-        guard let c = chat else { return }
+        guard let c = chat, !Store.shared.isSession(id) else { return }
         // Where the model takes the user to be: as their last message told it, Ambo's own («/compact», a continue) passed over.
         let newest = c.messages.lastIndex { $0.role == .user && $0.auto != true }
         let before = newest.flatMap { c.messages[$0].device }

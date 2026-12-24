@@ -320,6 +320,7 @@ struct RemoteHit: Codable, Sendable, Equatable, Identifiable {
     var snippet: String      // one line around the first match (or the chat's last message when only the title matched)
     var archived: Bool       // always false, as RemoteChat's
     var updated: Date
+    var place: String? = nil // added within version 2. Not a chat of the list: "deleted" (in Recently Deleted), "session" (on the disk, only read)
     // Added within version 2.
     var message: UUID? = nil // the message (or the step of work) that holds the words: the phone opens the chat there; nil: the title or a draft
 }
@@ -356,7 +357,7 @@ struct Frame: Codable, Sendable, Equatable {
         case copy        // chat, work: true everything (thinking, steps, paths), false the user's messages and the final answers
                          // → copied
         case usage       // → limits at once, spend once the logs are read
-        case search      // text, on (true: in Recently Deleted) → found (text echoed, so an answer to an older query is dropped)
+        case search      // text (`on`, the list shown, counts no more: every past chat is searched) → found (text echoed, so an answer to an older query is dropped)
         case commands    // model, folder: New Chat's «/» list → commands (the same two, commands), again when it changes; an older
                          // Mac or phone drops the frame
         case helpers     // chat → helpers for that chat (the open one) on every change; Mac → phone: chat, agents
@@ -447,6 +448,7 @@ struct Frame: Codable, Sendable, Equatable {
     // added within version 2
     var actions: [String]?   // chat, line: the live line's action words, in order; nil or empty: none
     var switchable: Bool?    // chat, line: another provider's model may be chosen now
+    var reads: Bool?         // chat: a session a search found, to be read and copied; nothing is sent into it (PastSessions.swift)
     var restartable: Bool?   // chat, line: the chat has a CLI process Restart Session would end
     var tasks: Int?          // chat, line: its background tasks running now, which a restart ends (the phone asks first)
     var index: Int?          // statusAction: which of `actions`

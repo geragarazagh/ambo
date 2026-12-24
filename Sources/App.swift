@@ -98,6 +98,8 @@ import AppKit
         Unread.shared.start()
         Chats.shared.startErasing()
         DispatchQueue.main.asyncAfter(deadline: .now() + 6) { MainActor.assumeIsolated { SessionFiles.sweep() } }   // past the grace of a delete just before the quit
+        // The first look at the sessions on the disk reads them all, some seconds of work aside: not while the window opens.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { MainActor.assumeIsolated { Store.shared.lookAtSessions() } }
         let m = MainWindowController()
         main = m
         commands = CommandServer()

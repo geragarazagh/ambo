@@ -71,10 +71,13 @@ Usage: \(cliName) list [--unread] [--deleted] [--json]   chats in the sidebar's 
                                                 --unread only the unread ones; --deleted: Recently Deleted
                                                 instead (numbered after the chats)
                                                 (--json also gives the question the last answer ends with)
-       \(cliName) search TEXT [--deleted] [--json]   chats where one message, with the title, holds every word of TEXT, in
-                                                any order, in what it says or in the names of its files (as the
-                                                sidebar's search; words in quotes are one piece); --deleted: in
-                                                Recently Deleted
+       \(cliName) search TEXT [--deleted] [--json]   every past chat where one message, with the title, holds every word of TEXT,
+                                                in any order, in what it says or in the names of its files, as the
+                                                window's search; words in quotes are one piece. First the chats, then
+                                                Recently Deleted, then what was said in the sessions on this Mac that no chat holds
+                                                (Claude Code, Antigravity, Codex; marked «session», number 0: cat, copy
+                                                and open take their id), each with the line found under it.
+                                                --deleted: in Recently Deleted alone
        \(cliName) cat CHAT [--conversation]     the chat as Markdown, as Copy Chat with Steps (with --conversation as
                                                 Copy Chat: your messages and each turn's final answer only)
        \(cliName) copy CHAT [--conversation]    puts that Markdown on the clipboard
@@ -421,6 +424,7 @@ enum Outcome {
 
 /// The chats and settings a command reads: the app's own when it runs, the files and defaults otherwise.
 @MainActor struct CLIState {
+    var sessions: [Chat] = []          // the sessions on the disk that no chat holds (PastSessions.swift), the newest first
     var chats: [Chat]                  // every chat in the sidebar's order, Recently Deleted after the rest
     var busy: Set<UUID> = []           // a turn runs (what `wait` waits for)
     var working: Set<UUID> = []        // a turn, background tasks or a wake-up run
@@ -436,7 +440,7 @@ enum Outcome {
     /// In the app.
     static var live: CLIState {
         let d = UserDefaults.standard
-        return CLIState(chats: ordered(Store.shared.all),
+        return CLIState(sessions: Store.shared.pool.sessions, chats: ordered(Store.shared.all),
                         busy: Set(Store.shared.chats.keys.filter { Chats.shared.isBusy($0) }),
                         working: Set(Store.shared.chats.keys.filter { Chats.shared.isWorking($0) }),
                         status: Store.shared.chats.keys.reduce(into: [:]) { d, id in d[id] = Chats.shared.status(id)?.word },
@@ -491,6 +495,14 @@ enum Outcome {
         }
         return byTitle { $0.listTitle == sel } ?? byTitle { $0.listTitle.caseInsensitiveCompare(sel) == .orderedSame }
             ?? .failure(CLIError("No chat \(sel)."))
+    }
+
+    /// The same, and a session by its id: for what only reads.
+    func findToRead(_ sel: String) -> Result<Chat, CLIError> {
+        let low = sel.lowercased(), hits = sel.count >= 8 ? sessions.filter { $0.id.uuidString.lowercased().hasPrefix(low) } : []
+        let chat = find(sel)
+        guard case .failure = chat, let one = hits.first else { return chat }
+        return hits.count == 1 ? .success(one) : .failure(CLIError("\(sel) starts \(hits.count) session ids: give more of it."))
     }
 
     func number(_ id: UUID) -> Int { (chats.firstIndex { $0.id == id } ?? -1) + 1 }
@@ -573,6 +585,7 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
         if c.messages.isEmpty { m.append("draft") }
         if c.pinned { m.append("pinned") }
         if c.isDeleted { m.append("deleted") }
+        if s.number(c.id) == 0 { m.append("session") }
         if c.autoResume != nil { m.append("resumes") }
         if c.interrupted == true { m.append("interrupted") }
         return m
@@ -593,6 +606,7 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
         if let e = c.lastError { o["lastError"] = e }
         // What the chat waits to be told: the question its last answer ends with (AskedQuestion.swift).
         if let q = c.question { o["question"] = q }
+        if s.number(c.id) == 0 { o["session"] = true; o["folder"] = c.folder ?? "" }
         if let d = c.deletedAt { o["deletedAt"] = iso.string(from: d) }
         if let r = c.autoResume { o["autoResume"] = iso.string(from: r) }
         // Cut by Ambo's end (Interrupted.swift): with autoResume it continues by itself then, without it it waits.
@@ -600,13 +614,21 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
         return o
     }
 
-    static func table(_ list: [Chat], _ s: CLIState, json asJSON: Bool) -> Outcome {
-        if asJSON { return .ok(json(list.map { item($0, s) }) + Data("\n".utf8)) }
+    /// `found`: the line a search found in each.
+    static func table(_ list: [Chat], _ s: CLIState, json asJSON: Bool, found lines: [UUID: String] = [:]) -> Outcome {
+        if asJSON {
+            return .ok(json(list.map { c in
+                var o = item(c, s)
+                if let line = lines[c.id] { o["found"] = line }
+                return o
+            }) + Data("\n".utf8))
+        }
         var out = ""
         for c in list {
             let m = marks(c, s)
             out += "\(s.number(c.id))\t\(c.id.uuidString.lowercased().prefix(8))\t\(oneLine(title(c)))\t\(c.model)/\(c.effort)\t\(local.string(from: c.updated))"
             out += m.isEmpty ? "\n" : "\t" + m.joined(separator: ",") + "\n"
+            if let line = lines[c.id] { out += "\t\t" + oneLine(line) + "\n" }
         }
         return .ok(Data(out.utf8))
     }
@@ -690,24 +712,36 @@ struct CLIError: Error { let message: String; init(_ m: String) { message = m } 
     static func search(_ s: CLIState, _ call: CLICall) -> Outcome {
         let q = call.words[0].trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return .error("Nothing to search for.") }
-        return table(within(s, call).filter { $0.matches(q) }, s, json: call.flags.contains("--json"))
+        let hits = look(q, in: within(s, call))
+        return table(hits.chats, s, json: call.flags.contains("--json"), found: hits.lines)
     }
-    private static func within(_ s: CLIState, _ call: CLICall) -> [Chat] { s.chats.filter { $0.isDeleted == call.flags.contains("--deleted") } }
+    nonisolated private static func look(_ q: String, in all: [Chat]) -> (chats: [Chat], lines: [UUID: String]) {
+        let found = all.filter { $0.matches(q) }
+        return (found, found.reduce(into: [:]) { d, c in d[c.id] = c.snippet(q) })
+    }
+    private static func within(_ s: CLIState, _ call: CLICall) -> [Chat] {
+        call.flags.contains("--deleted") ? s.chats.filter(\.isDeleted) : s.chats + s.sessions
+    }
     /// In the app: every chat read off the main thread, where an agent's search held the window up to 1.3 s (his log, 2026-12-24).
     static func searchAside(_ s: CLIState, _ call: CLICall) -> Outcome {
-        let q = call.words[0].trimmingCharacters(in: .whitespacesAndNewlines), all = within(s, call)
+        let q = call.words[0].trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return search(s, call) }
         CommandServer.answerLater { send in
             Task { @MainActor in
-                let found = await Task.detached(priority: .userInitiated) { all.filter { $0.matches(q) } }.value
-                send(table(found, s, json: call.flags.contains("--json")))
+                // A session that ended a moment ago is asked about too, and the first look after the launch may still be to come.
+                await Store.shared.freshSessions()
+                var s = s
+                s.sessions = Store.shared.pool.sessions
+                let all = within(s, call)
+                let hits = await Task.detached(priority: .userInitiated) { look(q, in: all) }.value
+                send(table(hits.chats, s, json: call.flags.contains("--json"), found: hits.lines))
             }
         }
         return .none
     }
 
     static func markdown(_ s: CLIState, _ call: CLICall) -> Result<String, CLIError> {
-        s.find(call.words[0]).map { ChatMarkdown.markdown($0, work: call.flags.isDisjoint(with: ["--conversation", "--without-work"])) + "\n" }
+        s.findToRead(call.words[0]).map { ChatMarkdown.markdown($0, work: call.flags.isDisjoint(with: ["--conversation", "--without-work"])) + "\n" }
     }
 
     /// The prose of the answer to the chat's last message of the user (or the app's), as the transcript shows it.
@@ -1148,9 +1182,14 @@ enum CommandSocket {
         }
     }
 
-    private static func run(_ app: AppDelegate, _ call: CLICall, _ input: Data) -> Outcome {
+    private static func run(_ app: AppDelegate, _ call: CLICall, _ input: Data, looked: Bool = false) -> Outcome {
         let s = CLIState.live
         let w = call.words
+        // A session goes on without Ambo, and one may be new since the last look, or named before the first (`open` starting the app).
+        if !looked, ["cat", "copy", "open"].contains(call.cmd), (try? s.findToRead(w[0]).get()).map({ s.number($0.id) == 0 }) ?? true {
+            answerLater { send in Task { @MainActor in await Store.shared.freshSessions(); send(run(app, call, input, looked: true)) } }
+            return .none
+        }
         // `recover` looks in Recently Deleted alone; for good, a title that is both there and in the list is no answer.
         func chat(_ sel: String) -> Result<Chat, CLIError> {
             // A title two chats in the list share is no answer from find either, yet one chat of it in Recently Deleted is.
@@ -1284,11 +1323,12 @@ enum CommandSocket {
                 return .none
             }
         case "open":
-            switch chat(w[0]) {
+            switch s.findToRead(w[0]) {
             case .failure(let e):
                 return .error(e.message)
             case .success(let c):
                 if !TestShot.offscreen { NSApp.activate() }   // a test copy off every screen never takes the user's focus
+                if s.number(c.id) == 0, call.flags.contains("--new-window") { return .error("\(Commands.title(c)) is a session, not a chat: it opens in the main window.") }
                 if c.isDeleted, call.flags.contains("--new-window") { return .error("\(Commands.title(c)) is in Recently Deleted.") }
                 if call.flags.contains("--new-window") { app.openStandalone(c.id) } else { app.main?.open(c.id) }
                 return .none
@@ -1778,7 +1818,10 @@ enum CommandSocket {
             if call.cmd != "status" { emit(d) }
             printStatus((try? JSONSerialization.jsonObject(with: d)) as? [String: Any] ?? [:], json: call.flags.contains("--json"))
         }
-        let s = CLIState.offline
+        var s = CLIState.offline
+        if ["search", "cat", "copy"].contains(call.cmd) {
+            s.sessions = PastSessions.shared.look(held: Set((s.chats.compactMap(\.sessionId) + SessionFiles.known(outside: true)).map { $0.lowercased() }))
+        }
         switch call.cmd {
         case "list": finish(Commands.list(s, call))
         case "helpers": finish(Commands.helpers(s, call, live: false))

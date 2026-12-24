@@ -12,7 +12,8 @@
 // where a deleted chat sleeps for 30 days or as Settings ▸ Chats says (Store.swift, RecentlyDeleted.swift): no status, no unread dot, the days it has left where the time stands. It opens
 // to be read; a message to it, or Recover, brings it back. No archive beside them (his word 2026-12-19 and 2026-12-20: seen,
 // hidden but recoverable, gone for good; a second hidden list would only ask where a chat is).
-// A search looks through the list shown. A trackpad swipe on a row, as in Messages: right to left deletes, at once, since it can be
+// A search looks through every past chat, whichever list is shown: the chats, Recently Deleted and the sessions on this Mac that no
+// chat holds (PastSessions.swift), each under its heading (his word 2026-12-24; until then through the list shown). A trackpad swipe on a row, as in Messages: right to left deletes, at once, since it can be
 // taken back; left to right pins. In Recently Deleted: left to right recovers, right to left deletes for good, after a question.
 // Several chats are selected as in Finder and Mail (⌘-click adds or removes one, Shift-click a run, ⌘A all), and the
 // context menu then acts on all of them: Mark as Read or Unread, Pin, Copy (each chat whole with its work, in the order
@@ -35,6 +36,8 @@ private enum Text {
     static let unpin = "Unpin"
     static let draft = "Draft"
     static let chatsSection = "Chats"
+    static let recentlyDeleted = "Recently Deleted"
+    static let sessions = "Sessions"     // the CLIs' own word for what they keep
     static let copyWithSteps = CopyWords.copyWithSteps
     static let copyChat = CopyWords.copyChat
     static let copyChatsWithSteps = "Copy %d Chats with Steps"
@@ -111,8 +114,12 @@ enum ChatFilter: String, CaseIterable {
     private var menuOpen = false
     private var renaming: UUID?
     private var tokens: [NSObjectProtocol] = []
-    /// The chats the words in the field were found in, kept while they stay there.
-    private var searched = ChatSearch.Memo()
+    /// The search runs aside (ChatFinder): the rows stay as they are until its answer, then again at every change of a chat.
+    private let finder = ChatFinder()
+    private var found: (query: String, chats: ChatsFound)?
+    private var finding = false, findAgain = false
+    /// Return was pressed before the answer to these words came: it opens what they find.
+    private var openWhenFound: String?
     private var query: String { search.stringValue.trimmingCharacters(in: .whitespacesAndNewlines) }
     /// The words being searched for, empty when the list is not filtered (the window opens a found chat at them).
     var activeQuery: String { query }
@@ -208,13 +215,17 @@ enum ChatFilter: String, CaseIterable {
     // MARK: rows
 
     private func buildRows() -> [Row] {
-        let active = Chat.sidebarOrder(Array((filter == .deleted ? Store.shared.deleted : Store.shared.chats).values))
-        let q = query
-        if !q.isEmpty {
-            let words = SearchWords(q)
-            return active.filter { searched.found(words, chat: $0.id, title: $0.title, draft: $0.draft?.searched, messages: $0.messages) }
-                .map { .chat($0.id) }
+        if !query.isEmpty {
+            guard let found else { return rows }
+            var r: [Row] = []
+            for (title, part) in [(Text.chatsSection, found.chats.chats), (Text.recentlyDeleted, found.chats.deleted), (Text.sessions, found.chats.sessions)] {
+                let there = part.filter { Store.shared.chat($0) != nil }
+                if !there.isEmpty { r.append(.header(title)); r += there.map { .chat($0) } }
+            }
+            // As the list itself: the chats alone need no heading.
+            return r.first == .header(Text.chatsSection) && !r.dropFirst().contains(where: { if case .header = $0 { true } else { false } }) ? Array(r.dropFirst()) : r
         }
+        let active = Chat.sidebarOrder(Array((filter == .deleted ? Store.shared.deleted : Store.shared.chats).values))
         if filter == .deleted { return active.isEmpty ? [] : [.note] + active.map { .chat($0.id) } }
         // Pinned chats in a section of their own on top, as Notes keeps pinned notes (a pin glyph in
         // the row's corner looked odd); new chats not sent yet under «Drafts» below them; the rest under «Chats», a
@@ -254,8 +265,39 @@ enum ChatFilter: String, CaseIterable {
     /// Rows rebuilt; the same rows only refresh their contents in place (a streaming chat changes its preview many
     /// times a second). The open chat gone from the list (deleted) passes the selection to its neighbour.
     func reload() {
+        if query.isEmpty { found = nil; openWhenFound = nil } else { find() }
+        rebuild()
+    }
+
+    /// Looks for the words in the field, one search at a time; what changed meanwhile is looked at after it.
+    private func find() {
+        guard !finding else { findAgain = true; return }
+        finding = true
+        let q = query, pool = Store.shared.pool
+        Task { [weak self, finder] in
+            let hits = await finder.find(SearchWords(q), in: pool)
+            guard let self else { return }
+            self.finding = false
+            let again = self.findAgain
+            self.findAgain = false
+            guard !self.query.isEmpty else { return }
+            if q == self.query {
+                self.found = (q, hits)
+                if self.menuOpen || self.renaming != nil { self.scheduleReload(); return }   // the list catches up after, as at any change
+                self.rebuild()
+                // Nothing yet, and the first look at the sessions still to come: Return waits for it.
+                if self.openWhenFound == q, !self.rows.isEmpty || Store.shared.lookedAtSessions { self.openWhenFound = nil; self.openFound() }
+            }
+            if again || q != self.query { self.find() }
+        }
+    }
+
+    private func rebuild() {
+        // Rows for other words say nothing about these: left alone until the answer.
+        if !query.isEmpty, found?.query != query { noResults.isHidden = true; return }
         let new = buildRows()
-        noResults.isHidden = !(new.isEmpty && !query.isEmpty)
+        // Not before the sessions were looked at once: they may hold the words.
+        noResults.isHidden = !(new.isEmpty && !query.isEmpty && Store.shared.lookedAtSessions)
         emptyList.isHidden = !(new.isEmpty && query.isEmpty && filter == .deleted)
         // The open chat gone for good is a change though no row is: deleted out of the other list, from a phone or by
         // ambo-cli, it stayed on the screen and took messages that nobody kept.
@@ -299,7 +341,7 @@ enum ChatFilter: String, CaseIterable {
             table.deselectAll(nil)
             programmatic = false
             selectionOrder = []
-        } else if query.isEmpty || ghost || (oldIndex != nil && !rows.isEmpty && Store.shared.chat(sel).map(filter.admits) == false) {
+        } else if query.isEmpty || ghost {
             // The open chat left the list: the one now in its place, else the one before.
             let chats = rows.enumerated().compactMap { (i, r) -> (Int, UUID)? in if case .chat(let id) = r { return (i, id) }; return nil }
             let start = oldIndex ?? 0
@@ -426,7 +468,14 @@ enum ChatFilter: String, CaseIterable {
     }
 
     func controlTextDidChange(_ obj: Notification) {
-        if (obj.object as? NSSearchField) === search { reload() }
+        guard (obj.object as? NSSearchField) === search else { return }
+        // Sessions come and go without a word to Ambo: looked at when they are asked about.
+        if !query.isEmpty {
+            let first = !Store.shared.lookedAtSessions
+            Store.shared.lookAtSessions(after: 10)
+            if first { Task { [weak self] in await Store.shared.sessionsLooked(); self?.scheduleReload() } }
+        }
+        reload()
     }
 
     func searchFieldDidStartSearching(_ sender: NSSearchField) { onSearchStart?() }
@@ -447,19 +496,23 @@ enum ChatFilter: String, CaseIterable {
                 table.scrollRowToVisible(next)
                 return true
             case #selector(NSResponder.insertNewline(_:)):
-                // The chat chosen with the arrows, else the first found, with the keyboard in its composer.
                 guard !query.isEmpty else { return false }
-                func chat(_ r: Int) -> UUID? { if rows.indices.contains(r), case .chat(let id) = rows[r] { return id } else { return nil } }
-                guard let row = chat(table.selectedRow) != nil ? table.selectedRow : rows.indices.first(where: { chat($0) != nil }), let id = chat(row) else { return true }
-                selectedID = id
-                selectRow(row)
-                table.scrollRowToVisible(row)
-                onSelect?(id, false)
+                if found?.query == query, !rows.isEmpty || Store.shared.lookedAtSessions { openFound() } else { openWhenFound = query }
                 return true
             default: return false
             }
         }
         return renameCommand(control, textView: textView, doCommandBy: sel)
+    }
+
+    /// The chat chosen with the arrows, else the first found, with the keyboard in its composer.
+    private func openFound() {
+        func chat(_ r: Int) -> UUID? { if rows.indices.contains(r), case .chat(let id) = rows[r] { return id } else { return nil } }
+        guard let row = chat(table.selectedRow) != nil ? table.selectedRow : rows.indices.first(where: { chat($0) != nil }), let id = chat(row) else { return }
+        selectedID = id
+        selectRow(row)
+        table.scrollRowToVisible(row)
+        onSelect?(id, false)
     }
 
     // MARK: table
@@ -564,6 +617,15 @@ enum ChatFilter: String, CaseIterable {
             return
         }
         guard case .chat(let id) = rows[r], let c = Store.shared.chat(id) else { return }
+        // A session is no chat of the list: it is read and copied. Among several selected a search's rows may be of every kind, and
+        // only copying is meant for them all.
+        let several = selectionOrder.count > 1 && selectionOrder.contains(id) ? selectionOrder : []
+        let kinds = Set((several.isEmpty ? [id] : several).map { Store.shared.isSession($0) ? 2 : Store.shared.deleted[$0] != nil ? 1 : 0 })
+        if kinds == [2] || kinds.count > 1 {
+            let ids = several.isEmpty ? [id] : several, many = ids.count > 1
+            add(many ? String(format: Text.copyChats, ids.count) : Text.copyChat, #selector(copyConversationClicked(_:)), ids)
+            return
+        }
         if c.isDeleted {
             let ids = selectionOrder.count > 1 && selectionOrder.contains(id) ? selectionOrder : [id], many = ids.count > 1
             add(many ? String(format: Text.recoverChats, ids.count) : Text.recover, #selector(recoverClicked(_:)), ids)
@@ -622,7 +684,8 @@ enum ChatFilter: String, CaseIterable {
     /// The table's own row actions, as Messages has them: the trailing edge (a swipe right to left) deletes; the leading
     /// edge pins or unpins, in Recently Deleted recovers. A draft (no messages yet) there and a heading have none.
     func tableView(_ tableView: NSTableView, rowActionsForRow row: Int, edge: NSTableView.RowActionEdge) -> [NSTableViewRowAction] {
-        guard row >= 0, row < rows.count, case .chat(let id) = rows[row], let c = Store.shared.chat(id), !c.messages.isEmpty || c.isDeleted else { return [] }
+        guard row >= 0, row < rows.count, case .chat(let id) = rows[row], let c = Store.shared.chat(id), !c.messages.isEmpty || c.isDeleted,
+              !Store.shared.isSession(id) else { return [] }
         if edge == .trailing {
             return [.delete(CopyWords.delete, in: table) { [weak self] in
                 guard let self, let w = self.view.window, ChatOps.delete(id, in: w) else { return false }

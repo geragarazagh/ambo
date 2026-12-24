@@ -14,6 +14,7 @@ env_of=(
   review1217 "AMBO_STUB_PROCESS=1"
   review2 "AMBO_CLI_GUARD=1 AMBO_STUB_DELAY=3"
   roast1220 "AMBO_STUB_PROCESS=1"
+  search1224 ""
 )
 [ $# -gt 0 ] || { print -l ${(ko)env_of} stress; exit 0; }
 # A half-built copy takes itself for the installed Ambo (2026-12-15).
@@ -23,7 +24,7 @@ defaults delete com.geragaraza.ambo.test workingFolder 2>/dev/null
 for p in claude gemini codex; do defaults delete com.geragaraza.ambo.test lastLimits.$p 2>/dev/null; done
 D=$(mktemp -d ${TMPDIR:-/tmp}/ambo-selftest.XXXX); trap 'rm -rf "$D"' EXIT
 start() { # name, data folder, log, variables
-  env ${=4} AMBO_SELFTEST=$1 AMBO_SELFTEST_LOG=$3 AMBO_OFFSCREEN=1 AMBO_DATA_DIR=$2 AMBO_CLAUDE_DIR=$2/claude /usr/bin/timeout 300 "$bin" > /dev/null 2>&1
+  env ${=4} AMBO_SELFTEST=$1 AMBO_SELFTEST_LOG=$3 AMBO_OFFSCREEN=1 AMBO_DATA_DIR=$2 AMBO_CLAUDE_DIR=$2/claude AMBO_AGY_DIR=$2/agy AMBO_CODEX_DIR=$2/codex /usr/bin/timeout 300 "$bin" > /dev/null 2>&1
 }
 r=0
 for t in $@; do

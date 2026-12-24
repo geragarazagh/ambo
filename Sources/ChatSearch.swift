@@ -75,3 +75,32 @@ enum ChatSearch {
         }
     }
 }
+
+/// Every past chat, for one search over all of them: the list's, those in Recently Deleted, the sessions no chat holds
+/// (PastSessions.swift), each part in its own order. The sidebar, a phone and `ambo-cli search` look through the same one.
+struct ChatPool: Sendable {
+    var chats: [Chat], deleted: [Chat], sessions: [Chat]
+    var all: [Chat] { chats + deleted + sessions }
+}
+
+/// What a search found in each part.
+struct ChatsFound: Sendable, Equatable {
+    var chats: [UUID] = [], deleted: [UUID] = [], sessions: [UUID] = []
+}
+
+/// The search run aside: every chat's whole text is read, tens of megabytes, and the window must not wait for that.
+actor ChatFinder {
+    private var memo = ChatSearch.Memo()
+    func find(_ words: SearchWords, in pool: ChatPool) -> ChatsFound {
+        func found(_ list: [Chat]) -> [UUID] {
+            list.compactMap { memo.found(words, chat: $0.id, title: $0.title, draft: $0.draft?.searched, messages: $0.messages) ? $0.id : nil }
+        }
+        return ChatsFound(chats: found(pool.chats), deleted: found(pool.deleted), sessions: found(pool.sessions))
+    }
+}
+
+extension Store {
+    var pool: ChatPool {
+        ChatPool(chats: Chat.sidebarOrder(Array(chats.values)), deleted: Chat.sidebarOrder(Array(deleted.values)), sessions: sessionOrder.compactMap { sessions[$0] })
+    }
+}
