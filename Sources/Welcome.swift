@@ -86,7 +86,7 @@ import AppKit
             folder.leadingAnchor.constraint(equalTo: folderHead.leadingAnchor),
             folder.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
             folderNote.topAnchor.constraint(equalTo: folder.bottomAnchor, constant: 6),
-            folderNote.leadingAnchor.constraint(equalTo: folderHead.leadingAnchor, constant: 3),
+            folderNote.leadingAnchor.constraint(equalTo: folderHead.leadingAnchor),
             folderNote.trailingAnchor.constraint(equalTo: v.trailingAnchor, constant: -m),
 
             accountsHead.topAnchor.constraint(equalTo: folderNote.bottomAnchor, constant: 22),

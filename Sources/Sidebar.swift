@@ -436,6 +436,16 @@ enum ChatFilter: String, CaseIterable {
                 table.selectRowIndexes(IndexSet(integer: next), byExtendingSelection: false)
                 table.scrollRowToVisible(next)
                 return true
+            case #selector(NSResponder.insertNewline(_:)):
+                // The chat chosen with the arrows, else the first found, with the keyboard in its composer.
+                guard !query.isEmpty else { return false }
+                func chat(_ r: Int) -> UUID? { if rows.indices.contains(r), case .chat(let id) = rows[r] { return id } else { return nil } }
+                guard let row = chat(table.selectedRow) != nil ? table.selectedRow : rows.indices.first(where: { chat($0) != nil }), let id = chat(row) else { return true }
+                selectedID = id
+                selectRow(row)
+                table.scrollRowToVisible(row)
+                onSelect?(id, false)
+                return true
             default: return false
             }
         }

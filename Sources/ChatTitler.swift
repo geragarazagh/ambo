@@ -52,7 +52,7 @@ enum ChatTitler {
 
     static let instructions = """
         You name chats in a narrow chat list. The name is the thing the chat is about, in one or two plain everyday words, \
-        three at most, up to 32 characters, in the language the user writes in (Russian or English), first letter \
+        three at most, up to 32 characters, in the language the user writes in, whichever it is, first letter \
         capitalized: "Ambo icon", "Binance taxes", "API errors", "Чехол для iPhone". Longer names are thrown away.
         Name the thing, never the conversation: no greeting, start of work, question, request, help, discussion, summary, \
         overview, continuation, task list, and not that a photo, video or file was sent. A name that would fit almost any \

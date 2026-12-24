@@ -54,7 +54,8 @@ home folder.
   iPhone app logs the same way and its lines arrive here over the wire as «phone.» events with a `device` field
   (Diag.swift, top).
 - skills/ambo/SKILL.md: how a language model drives the installed app (`./build` copies it into the app's Resources).
-  A command or setting changed in CLI.swift is changed there too when it is named there.- Tests/: a check stays here only while it pins a fault that really happened, or guards the person's chats, their paid turns or the
+  A command or setting changed in CLI.swift is changed there too when it is named there.
+- Tests/: a check stays here only while it pins a fault that really happened, or guards the person's chats, their paid turns or the
   link to the phone. `*-harness/run` (transcript, composer, usage, unit, remote, updates), `engine-harness/build` then
   `engine-harness SCRATCH codex|claude|gemini` (the last two spend limits), `quit-orphan/run`, and `Tests/selftest NAME` for
   the scripted runs of a TEST copy; each prints ok/FAIL lines. Tests/shell-stubs/ holds those and the stand-in engine.
