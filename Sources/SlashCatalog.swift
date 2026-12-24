@@ -115,14 +115,17 @@ import Foundation
 
     /// Codex: the folder's skills from its app-server's `skills/list`, read again for each new chat (a skill added
     /// on disk shows the next time). A test copy reads them only from AMBO_CODEX_BIN's stand-in.
-    private var codexProbing: Set<String> = []
+    private var codexProbing: Set<String> = [], codexRead: [String: Date] = [:]
     private func ensureCodex(folder: String) {
+        // The composer asks at every change of its chat: a process each time. Once a minute sees a skill just added.
+        if let at = codexRead[folder], Date().timeIntervalSince(at) < 60 { return }
         guard let path = EngineBinary.codex(), codexProbing.insert(folder).inserted else { return }   // looked for again once Codex is there
         if TestBuild.on, (ProcessInfo.processInfo.environment["AMBO_CODEX_BIN"] ?? "").isEmpty { codexProbing.remove(folder); return }
         Task.detached(priority: .utility) {
             let skills = Self.codexSkills(path, folder: folder)
             await MainActor.run {
                 SlashCatalog.shared.codexProbing.remove(folder)
+                SlashCatalog.shared.codexRead[folder] = Date()
                 if let skills { SlashCatalog.shared.set(.codex, folder: folder, entries: skills) } else { Diag.log("slash.fail", ["folder": folder, "provider": "codex"]) }
             }
         }

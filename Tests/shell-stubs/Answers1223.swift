@@ -24,5 +24,28 @@ import AppKit
         check(reread(s).map(ChatSeal.holds) == false, "nor one without the mark")
         s.autoResume = nil
         check(ChatSeal.sealed(s).seal == nil, "a chat with nothing armed carries no mark")
+
+        // An automatic continue that meets no connection is tried again by itself, and Try Again beside it keeps that so.
+        let on = AutoResume.on
+        AutoResume.on = true
+        let id = Store.shared.newDraft(model: claude, effort: Catalog.effort("low", for: claude)).id, ctl = Chats.shared.controller(id)
+        func rest() async { for _ in 0..<100 { try? await Task.sleep(for: .milliseconds(100)); if !ctl.busy { return } } }
+        func wait() -> Int? { Store.shared.chat(id)?.autoResume.map { Int(($0.timeIntervalSinceNow / 60).rounded()) } }
+        func fire() async { Store.shared.update(id) { $0.autoResume = Date().addingTimeInterval(-1) }; AutoResume.shared.fireDue(); await rest() }
+        ctl.send(text: "Hello", attachments: [], quote: nil)
+        await rest()
+        FakeEngine.failText = "API Error: Unable to connect"; FakeEngine.failAll = true
+        await fire()
+        check(wait() == 5, "no connection: again in 5 minutes", "\(String(describing: wait())) \(ctl.lastError ?? "")")
+        await fire()
+        check(wait() == 10, "then in 10", "\(String(describing: wait()))")
+        check(ctl.statusActions.map(\.title).first == "Try Again" && ctl.statusActions.count == 2, "Try Again stands beside Turn Off", "\(ctl.statusActions.map(\.title))")
+        ctl.statusAction(0)
+        await rest()
+        check(wait() == 5, "pressed and failed again, it waits anew", "\(String(describing: wait()))")
+        FakeEngine.failAll = false; FakeEngine.failText = nil
+        await fire()
+        check(wait() == nil && ctl.lastError == nil, "the connection back, it goes on", "\(String(describing: wait())) \(ctl.lastError ?? "")")
+        AutoResume.on = on
     }
 }

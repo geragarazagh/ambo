@@ -219,7 +219,7 @@ extension Engine {
         }
         // «WORK-STEPS…»: the turn opens with thinking, a line of narration and one finished step before its answer, as a
         // real Claude turn does (RemoteHarness: Copy Chat with Steps keeps them, Copy Chat only the final answer).
-        failTurn = text.hasPrefix("FAIL-TURN")
+        failTurn = text.hasPrefix("FAIL-TURN") || FakeEngine.failAll
         // «FULL-CONTEXT» anywhere: the turn ends with Claude's context near its automatic compaction (Compaction.swift),
         // so the line offers Compact (CompactTests on the iPhone).
         if text.contains("FULL-CONTEXT") { used = 176_000 }
@@ -334,6 +334,8 @@ extension Engine {
         config.model = model; config.effort = effort
     }
     /// For the self-tests: what a «FAIL-TURN» says, and whether the next model or effort switch is refused.
+    /// Every turn ends on `failText`, an automatic continue's too.
+    static var failAll = false
     static var failText: String?
     static var refusesSwitch = false
     /// The next compactions end as Claude Code's that had nothing to do: the reason, no compact_boundary.
