@@ -1,8 +1,8 @@
 // The composer: one Liquid Glass pill as wide as the transcript's column. Top to bottom: file chips, the text with its inline quote tokens (grows to a limit, then scrolls), and one row
 // of controls: + (a menu, as Messages' Apps button: Attach Files…, Folder; it used to be the Open panel at once),
 // the model and its effort, the microphone (Dictation.swift; only with STT on the Mac) and Send (Stop while the model works
-// and the field is empty). Each stands in its own place whatever happens; while the person dictates the wave stands in
-// the text's place (ComposerDictation.swift). No folder, no toggles. A sent message carries its quotes inside the text as Markdown block quotes, where the user placed them.
+// and the field is empty). Each stands in its own place whatever happens; while the person dictates the microphone is «stop»
+// and nothing else changes: the text is typed in as ever (his word 2026-12-25; a wave stood in its place before). No folder, no toggles. A sent message carries its quotes inside the text as Markdown block quotes, where the user placed them.
 import AppKit
 
 private enum Text {
@@ -18,7 +18,6 @@ private enum Text {
     static let dictate = "Dictate"
     static let stopDictation = "Stop Dictation"
     static let sttBusy = "STT is busy with another dictation."
-    static let cancelDictation = "Cancel Dictation"
     static let notHeard = "The dictation was not recognised."
     static let inHistory = "The recording is in STT’s history."
     // Undo step names, as Mail names its own (Edit ▸ Undo Paste, File ▸ Attach Files…, Remove Attachments).
@@ -32,6 +31,8 @@ private enum Text {
 
 @MainActor final class Composer: NSView {
     var onSend: ((_ text: String, _ attachments: [String], _ quote: String?) -> Void)?
+    /// Send was pressed during a dictation: the message goes when its words come (Dictation.deliver).
+    var onSendWithWords: (() -> Void)?
     /// The chat's folder, and whether it can be changed now (nothing of the chat runs); the choice goes to `onFolder`.
     var folder: (() -> (path: String, free: Bool)?)?
     var onFolder: ((String, UUID?) -> Void)?
@@ -54,18 +55,7 @@ private enum Text {
     private let effortPopup = UpwardPopUpButton(frame: .zero, pullsDown: false)
     private let sendButton = NSButton()
     private let mic = NSButton()
-    private let wave = DictationWave()
     private let stopMark = StopMark()
-    /// Throws the dictation away, as Esc does; at the far end from «stop» and Send.
-    private let cancelButton = NSButton()
-    private let spoken = NSTextField(labelWithString: "0:00")
-    /// A dictation has the composer (it is being said, or its last words are read).
-    private var dictating = false
-    private var turn = 0
-    /// The text's row is one line high, whatever the text (it is out of sight).
-    private var compact = false
-    /// The text's height is on its way to another; the layout's own passes leave it alone.
-    private var resizing = false
     private let spacer = NSView()
     private let controls = NSStackView()
     private var textHeight: NSLayoutConstraint!
@@ -109,7 +99,8 @@ private enum Text {
         textView.onReturn = { [weak self] in self?.sendOrStop(fromReturn: true) }
         textView.onEscape = { [weak self] in
             guard let self else { return }
-            if self.busy { self.onStop?() }
+            // The sound stays in STT's Recently Deleted. While the last words are read Esc only takes a Send back.
+            if self.speaking { Dictation.shared.cancel() } else if self.reading { Dictation.shared.unsend() } else if self.busy { self.onStop?() }
         }
         textView.onFiles = { [weak self] in self?.addFiles($0, pasted: true) }
         textView.onSlashKey = { [weak self] in self?.slashKey($0) ?? false }
@@ -175,18 +166,6 @@ private enum Text {
         mic.imageScaling = .scaleNone
         mic.target = self
         mic.action = #selector(micClicked)
-        cancelButton.image = NSImage(systemSymbolName: "xmark", accessibilityDescription: Text.cancelDictation)
-        cancelButton.symbolConfiguration = .init(pointSize: 12, weight: .medium)
-        cancelButton.isBordered = false
-        cancelButton.contentTintColor = .secondaryLabelColor
-        cancelButton.toolTip = Text.cancelDictation
-        cancelButton.imageScaling = .scaleNone
-        cancelButton.target = self
-        cancelButton.action = #selector(cancelClicked)
-        cancelButton.translatesAutoresizingMaskIntoConstraints = false
-        spoken.font = .monospacedDigitSystemFont(ofSize: 12, weight: .regular)
-        spoken.textColor = .secondaryLabelColor
-        spoken.translatesAutoresizingMaskIntoConstraints = false
         stopMark.translatesAutoresizingMaskIntoConstraints = false
         spacer.setContentHuggingPriority(.init(1), for: .horizontal)
         spacer.setContentCompressionResistancePriority(.init(1), for: .horizontal)
@@ -205,7 +184,8 @@ private enum Text {
         stack.detachesHiddenViews = true
         stack.translatesAutoresizingMaskIntoConstraints = false
         content.addSubview(stack)
-        for v in [wave, spoken, stopMark, cancelButton] as [NSView] { v.alphaValue = 0; v.isHidden = true; content.addSubview(v) }
+        stopMark.isHidden = true
+        content.addSubview(stopMark)
 
         textHeight = textScroll.heightAnchor.constraint(equalToConstant: 24)
         let p = Self.padding
@@ -226,13 +206,6 @@ private enum Text {
             mic.widthAnchor.constraint(equalToConstant: 28), mic.heightAnchor.constraint(equalToConstant: 28),
             stopMark.centerXAnchor.constraint(equalTo: mic.centerXAnchor), stopMark.centerYAnchor.constraint(equalTo: mic.centerYAnchor),
             stopMark.widthAnchor.constraint(equalToConstant: 26), stopMark.heightAnchor.constraint(equalToConstant: 26),
-            // In the text's row and nowhere else: the row of controls stays as it is.
-            spoken.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -16), spoken.centerYAnchor.constraint(equalTo: textScroll.centerYAnchor),
-            // The time's widest ordinary form is left room for, so the wave's edge does not move at ten minutes.
-            cancelButton.centerXAnchor.constraint(equalTo: plus.centerXAnchor), cancelButton.centerYAnchor.constraint(equalTo: textScroll.centerYAnchor),
-            cancelButton.widthAnchor.constraint(equalToConstant: 24), cancelButton.heightAnchor.constraint(equalToConstant: 24),
-            wave.leadingAnchor.constraint(equalTo: cancelButton.trailingAnchor, constant: 4), wave.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -62),
-            wave.centerYAnchor.constraint(equalTo: textScroll.centerYAnchor), wave.heightAnchor.constraint(equalToConstant: DictationWave.height),
         ])
         Dictation.shared.add(self)
         refreshSend()
@@ -335,7 +308,6 @@ private enum Text {
             // Another chat's draft: the old text's steps go, the window's chat steps stay (ChatUndo.swift).
             textView.forgetTextUndo(alsoFor: self)
             chips.set(newValue.attachments)
-            showQuotes()
             fitText()
             refreshSend()
             slashDismissed = nil
@@ -373,7 +345,6 @@ private enum Text {
     /// A quote from the transcript: a token at the caret, and the caret ready after it.
     func insertQuote(_ q: String) {
         textView.insertQuote(q)
-        showQuotes()
         focus()
     }
 
@@ -488,7 +459,10 @@ private enum Text {
 
     private func refreshSend() {
         let speaking = self.speaking, reading = self.reading
-        dictate(speaking || reading)
+        // The picture under «stop»; the button itself stays. Dimmed while the last words are read: there is nothing to stop.
+        mic.image = speaking || reading ? nil : Self.micImage
+        stopMark.isHidden = !(speaking || reading)
+        stopMark.alphaValue = reading ? 0.35 : 1
         mic.isHidden = Dictation.shared.state == .off
         // Another window's dictation, or the last words of one being read: nothing to press here.
         mic.isEnabled = speaking || Dictation.shared.state == .ready
@@ -503,121 +477,11 @@ private enum Text {
         sendButton.toolTip = title
     }
 
-    /// Gives the text's place to a dictation and back. One thing goes, then the other comes: never two over each other.
-    private func dictate(_ on: Bool) {
-        guard on != dictating else {
-            if on, stopMark.alphaValue > 0 {   // ended: nothing to stop or throw away any more
-                stopMark.animator().alphaValue = reading ? 0.35 : 1
-                cancelButton.animator().alphaValue = reading ? 0 : 1
-            }
-            cancelButton.isEnabled = speaking
-            return
-        }
-        dictating = on
-        // Another chat came into the composer before the words did: put into the draft now, the letters stood before them, and
-        // those typed after Send went with that message.
-        if !on, Dictation.shared.state == .reading, typed.chat != dictationChat { Dictation.shared.takeTyped() }
-        cancelButton.isEnabled = speaking
-        turn += 1
-        let own = [textScroll] as [NSView], its = [wave, spoken, stopMark, cancelButton] as [NSView], now = turn
-        textView.isEditable = !on
-        textView.onDictationKey = on ? { [weak self] in self?.dictationKey($0) } : nil
-        for v in own { v.setAccessibilityHidden(on) }
-        if on { slash.hide(); for v in its { v.isHidden = false } }
-        let leave = on ? own : its, come = on ? its : own
-        let done: @MainActor @Sendable () -> Void = { [weak self] in
-            guard let self else { return }
-            let its = [self.wave, self.spoken, self.stopMark, self.cancelButton] as [NSView]
-            self.resizing = false
-            self.fitText()
-            guard !on else { return }
-            for v in its { v.isHidden = true }
-            // After the words, which come in this same turn of the main queue.
-            DispatchQueue.main.async { [weak self] in MainActor.assumeIsolated { if let self, !self.dictating { self.putTyped() } } }
-            self.wave.show(since: nil, stopped: nil, levels: [])
-        }
-        guard animates else {
-            for v in leave { v.alphaValue = 0 }
-            for v in come { v.alphaValue = shown(v) }
-            mic.image = on ? nil : Self.micImage
-            compact = on
-            showQuotes()
-            done()
-            return
-        }
-        NSAnimationContext.runAnimationGroup { c in
-            c.duration = 0.12
-            for v in leave { v.animator().alphaValue = 0 }
-        }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.1) { [weak self] in
-            guard let self, self.turn == now else { return }
-            self.resizing = true
-            self.compact = on
-            // The quotes' row comes or goes in one step: the text's row gives or takes its height, so the pill does not jump, and
-            // then goes evenly to its own.
-            let row = self.chips.isHidden
-            self.showQuotes()
-            if self.chips.isHidden != row { self.textHeight.constant += (row ? -1 : 1) * (FileChip.height + ChipsBar.scrollerBand + 6) }
-            NSAnimationContext.runAnimationGroup { c in
-                c.duration = 0.2
-                for v in come { v.animator().alphaValue = self.shown(v) }
-                // The picture under «stop»; the button itself stays.
-                self.mic.image = on ? nil : Self.micImage
-                self.textHeight.animator().constant = self.fitting
-            } completionHandler: {
-                MainActor.assumeIsolated { if self.turn == now { done() } }
-            }
-        }
-    }
-    /// How much of a view of the dictation's is seen: while the last words are read there is nothing to stop or to throw away.
-    private func shown(_ v: NSView) -> CGFloat { !reading ? 1 : v === stopMark ? 0.35 : v === cancelButton ? 0 : 1 }
-    private func showQuotes() { chips.quotes = compact ? textView.quotes : [] }
-    private var animates: Bool { window?.isVisible == true }
-
-    /// Return is Send, Esc cancels (the sound stays in STT's Recently Deleted) or, once the words are read, takes the Send
-    /// back. A Return that makes a new line in the field (Send with) only ends the recording. Typed while the last words are
-    /// read, letters wait and go after them, those typed after Send into the empty field; while he speaks no other key does anything.
-    private func dictationKey(_ e: NSEvent) {
-        if ComposerTextView.isReturn(e), SendKey.current.sends(e.modifierFlags) || !reading {
-            if !e.isARepeat { Dictation.shared.finish(send: SendKey.current.sends(e.modifierFlags)) }
-        } else if e.keyCode == 53 {
-            if !e.isARepeat { if speaking { Dictation.shared.cancel() } else { Dictation.shared.unsend(); typed.text += next; next = "" } }
-        } else if reading, e.modifierFlags.isDisjoint(with: [.command, .control]), let s = e.characters {
-            if typed.chat != dictationChat { typed = ("", dictationChat); next = "" }
-            func add(_ t: inout String) {
-                if e.keyCode == 51 { t = String(t.dropLast()) } else if ComposerTextView.isReturn(e) { t += "\n" }
-                else { t += s.filter { c in c.unicodeScalars.allSatisfy { $0.value >= 0x20 && $0.value != 0x7F && !(0xF700...0xF8FF).contains($0.value) } } }
-            }
-            if Dictation.shared.sendAfter { add(&next) } else { add(&typed.text) }
-        }
-    }
-    private var typed: (text: String, chat: UUID?) = ("", nil)
-    /// Typed after Send was pressed: the next message's.
-    private var next = ""
-    private func putTyped() {
-        let t = (text: typed.text + next, chat: typed.chat)
-        typed = ("", nil)
-        next = ""
-        guard !t.text.isEmpty else { return }
-        if t.chat == dictationChat { append(t.text) } else if let c = t.chat { Dictation.shared.deliver(c, t.text, false) }
-    }
-
-    /// While dictating what lies under the wave cannot be pressed.
-    override func hitTest(_ point: NSPoint) -> NSView? {
-        let v = super.hitTest(point)
-        guard dictating, let v else { return v }
-        return v.isDescendant(of: textScroll) ? self : v
-    }
-
-    @objc private func cancelClicked() {
-        window?.makeFirstResponder(textView)
-        Dictation.shared.cancel()
-    }
     @objc private func sendClicked() { sendOrStop(fromReturn: false) }
     @objc private func micClicked() {
-        // Return and Esc end a dictation from the field.
+        // Typing goes on in the field, and Esc there throws the dictation away.
         window?.makeFirstResponder(textView)
-        if speaking { if !Dictation.shared.justBegun { Dictation.shared.finish(send: false) } } else { Dictation.shared.start(self) }
+        if speaking { if !Dictation.shared.justBegun { Dictation.shared.finish() } } else { Dictation.shared.start(self) }
     }
 
     /// On the screen and without a sound ; the words and the attachments stay in the field.
@@ -637,13 +501,12 @@ private enum Text {
             textView.inputContext?.discardMarkedText()
             return   // seen in the field first: a click must not send letters not yet turned into words
         }
-        // Return and Send while speaking: the words not yet said to the field go with what is in it.
-        if speaking || reading {
-            Dictation.shared.finish(send: true)
-            return
-        }
-        if hasContent {
-            let text = textView.expandedText
+        // Return and Send while speaking: the words not yet in the field go with what is in it, and the field is free for the next
+        // message at once. One such message at a time: a second Send waits in the field until the first one's words are here.
+        let withWords = speaking || reading
+        if withWords, Dictation.shared.sendAfter { return }
+        if withWords || hasContent {
+            let text = textView.expandedText, taken = draft
             let files = chips.paths
             // A file that left the disk since it was attached (its chip is the faded one): nothing goes, or the model
             // was told of a file it cannot open and the person of nothing. `ambo-cli send` refuses the same.
@@ -657,7 +520,7 @@ private enum Text {
             chips.set([])
             fitText()
             refreshSend()
-            onSend?(text, files, nil)
+            if withWords { onDraftChange?(); Dictation.shared.finish(sending: taken); onSendWithWords?() } else { onSend?(text, files, nil) }
         } else if busy, !fromReturn, abs(Date().timeIntervalSince(sentAt)) > 0.8 {
             // The second click of a double click on Send lands on the Stop it has just become.
             onStop?()
@@ -679,7 +542,7 @@ private enum Text {
     /// The height the text's row should have.
     private var fitting: CGFloat {
         let line = (textView.font.map { textView.layoutManager?.defaultLineHeight(for: $0) ?? 17 } ?? 17) + 2 * textView.textContainerInset.height
-        return min(max(compact ? 0 : used, line), maxTextHeight).rounded(.up)
+        return min(max(used, line), maxTextHeight).rounded(.up)
     }
     private var used: CGFloat {
         guard let lm = textView.layoutManager, let tc = textView.textContainer else { return 0 }
@@ -688,13 +551,12 @@ private enum Text {
     }
 
     private func fitText() {
-        guard !resizing else { return }
         let h = fitting
         if textHeight.constant != h {
             textHeight.constant = h
             onResize?()
         }
-        textScroll.hasVerticalScroller = !compact && used > maxTextHeight
+        textScroll.hasVerticalScroller = used > maxTextHeight
     }
 
     override func layout() {
@@ -706,12 +568,6 @@ private enum Text {
 extension Composer: DictationField {
     var dictationChat: UUID? { chatID?() }
 
-    func typedMeanwhile() -> (chat: UUID, now: String, next: String)? {
-        guard let c = typed.chat, !(typed.text + next).isEmpty else { return nil }
-        defer { typed = ("", nil); next = "" }
-        return (c, typed.text, next)
-    }
-
     func dictationFailed(busy: Bool, kept: Bool) {
         guard let w = window, w.isVisible, w.attachedSheet == nil else { return }
         let a = NSAlert()
@@ -720,26 +576,15 @@ extension Composer: DictationField {
         a.beginSheetModal(for: w)
     }
 
-    func dictationChanged() {
-        let d = Dictation.shared
-        // At every level it would be too much; a second one begun over the first finds the buttons as the reading left them.
-        if !(speaking && dictating && cancelButton.isEnabled) { refreshSend() }
-        guard speaking || reading, let since = d.since else { return }
-        layoutSubtreeIfNeeded()   // its first bars are placed by its width
-        wave.show(since: since, stopped: d.stopped, levels: d.levels)
-        let s = Int(max(0, (d.stopped ?? Date()).timeIntervalSince(since))), t = "\(s / 60):" + String(format: "%02d", s % 60)
-        if spoken.stringValue != t { spoken.stringValue = t }
-    }
+    func dictationChanged() { refreshSend() }
 
     /// After all that is there, wherever the caret stands (put into the middle of a sentence being edited, a dictation broke it);
-    /// one step of Undo.
-    func dictated(_ text: String, send: Bool) {
+    /// one step of Undo. The caret, or what is selected, stays where the person is typing, unless that is the end.
+    func dictated(_ text: String) {
+        if textView.hasMarkedText() { textView.unmarkText(); textView.inputContext?.discardMarkedText() }
+        let here = textView.selectedRange(), atEnd = here.location >= (textView.string as NSString).length
         append(text)
-        let after = next
-        next = ""
-        putTyped()
-        if send { sendOrStop(fromReturn: true) }
-        append(after)
+        if !atEnd { textView.setSelectedRange(here); textView.scrollRangeToVisible(here) }
     }
     private func append(_ text: String) {
         guard !text.isEmpty else { return }

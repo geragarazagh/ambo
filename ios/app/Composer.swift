@@ -1,8 +1,8 @@
 // The composer, as Messages has it on iOS 26: + on the left (Camera, Photos, Files), the field in a glass capsule with
 // the quote and the attached files above the text, Send on the right; while the model works and the field is empty
 // the button is Stop (the Mac's composer, Composer.swift). Sending while it works steers the turn, as on the Mac.
-// The microphone beside Send (only while the Mac has STT) records and the Mac recognises (Dictation.swift): the wave stands in
-// the text's place and the microphone becomes «stop»; +, the files, the quotes and Send stay and work, as on the Mac.
+// The microphone beside Send (only while the Mac has STT) records and the Mac recognises (Dictation.swift): the microphone
+// becomes «stop» and nothing else changes, the text is typed in as ever, as on the Mac (his word 2026-12-25).
 // The «/» list (Slash.swift, the Mac's SlashMenu.swift): a «/» that begins the field
 // shows, over it, the chat's provider's skills and commands as the Mac lists them, narrowed as the user types, in sections as
 // the Mac's; a tap puts «/name » into the field, nothing is sent. Nothing of Ambo's own is added.
@@ -30,6 +30,7 @@ struct Composer: View {
         static let unreadable = "Some items could not be read."
         static let dictate = "Dictate"
         static let stopDictation = "Stop Dictation"
+        static let deleteDictation = "Delete Dictation"
         static let dictation = "Dictation"
         static let delete = "Delete"
     }
@@ -106,7 +107,7 @@ struct Composer: View {
                            action: Text.delete) { model.dictation.drop(s, undo: undo) }
             }
             let rows = slashRows(draft)
-            if !rows.isEmpty, !dictating {
+            if !rows.isEmpty {
                 SlashList(rows: rows, chosen: GCKeyboard.coalesced == nil ? nil : min(chosen, rows.count - 1)) { put($0) }
             }
             HStack(alignment: .bottom, spacing: 8) {
@@ -131,7 +132,7 @@ struct Composer: View {
                     if above {
                         ScrollView {
                             VStack(alignment: .leading, spacing: 8) {
-                                if !draft.quotes.isEmpty { QuotedAnswers(route: route).disabled(dictating) }
+                                if !draft.quotes.isEmpty { QuotedAnswers(route: route) }
                                 if !draft.attachments.isEmpty {
                                     ScrollView(.horizontal) {
                                         HStack(spacing: 8) {
@@ -151,13 +152,9 @@ struct Composer: View {
                         .frame(height: min(aboveHeight, max(Self.leastAbove, most - textHeight - 18)))
                     }
                     HStack(alignment: .bottom, spacing: 6) {
-                        if dictating {
-                            DictationRow(voice: model.dictation) { Haptic.tap(); model.dictation.cancel(undo: undo) }
-                                .transition(Self.turn)
-                        } else {
                         ComposerField(text: Binding(
                             get: { model.drafts[route]?.text ?? "" },
-                            set: { model.typed($0, in: route) }
+                            set: { model.setText($0, in: route) }
                         ), placeholder: Text.placeholder,
                                       lines: max(1, min(8, Int((most - (above ? min(aboveHeight, Self.leastAbove) + 8 : 0) - 24) / line))),
                                       identifier: "composer", focus: focus, menu: rows.isEmpty ? nil : { key in
@@ -168,8 +165,6 @@ struct Composer: View {
                                           }
                                       },
                                       onLongText: { model.attachText($0, to: route) }, onItems: { model.take($0, into: route) })
-                        .transition(Self.turn)
-                        }
                         trailing(draft: draft, busy: busy, reading: reading, live: live, dictating: dictating)
                     }
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { textHeight = $0 }
@@ -187,7 +182,7 @@ struct Composer: View {
         .frame(maxWidth: 760)
         .photosPicker(isPresented: $showPhotos, selection: $photoItems, maxSelectionCount: 20,
                       matching: .any(of: [.images, .videos]), preferredItemEncoding: .compatible)
-        .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old, !model.dictation.has(route) { focus.take() } }
+        .onChange(of: model.drafts[route]?.quotes.count ?? 0) { old, new in if new > old { focus.take() } }
         .onChange(of: draft.text) { _, _ in chosen = 0 }
         .onAppear { if route == .new, model.drafts[.new]?.isEmpty ?? true { focus.take() } }
         .onChange(of: photoItems) { _, items in
@@ -199,7 +194,7 @@ struct Composer: View {
                 for item in items {
                     if let f = try? await item.loadTransferable(type: PickedFile.self) { model.attach([f.url], load) } else { lost = true }
                 }
-                model.endLoading(load, lost: lost)
+                model.endLoading(load)
                 if lost { model.say(Text.unreadable) }
             }
         }
@@ -214,7 +209,7 @@ struct Composer: View {
                     if await JPEGCopy.write(u, to: jpg) { try? FileManager.default.removeItem(at: u); copied[i] = jpg }
                 }
                 model.attach(copied, load)
-                model.endLoading(load, lost: copied.count < urls.count)
+                model.endLoading(load)
                 if copied.count < urls.count { model.say(Text.unreadable) }
             }
         }
@@ -233,14 +228,11 @@ struct Composer: View {
         }
         if voice.there || dictating {
             Button {
-                if voice.recording { Haptic.tap(); voice.end(send: false) } else { focus.leave(); voice.start(route) }
+                if voice.recording { Haptic.tap(); voice.end(send: false) } else { voice.start(route) }
             } label: {
-                // The pictures fade, never the button: one with no opacity takes no taps.
                 ZStack {
-                    Image(systemName: "microphone").font(.system(size: glyph * 0.6)).foregroundStyle(.secondary)
-                        .animation(.easeOut(duration: 0.15)) { $0.opacity(dictating ? 0 : 1) }
-                    StopMark().frame(width: glyph, height: glyph)
-                        .animation(.easeOut(duration: 0.15)) { $0.opacity(dictating ? voice.recording ? 1 : 0.35 : 0) }   // the look alone, not the place
+                    if dictating { StopMark().frame(width: glyph, height: glyph).opacity(voice.recording ? 1 : 0.35) }
+                    else { Image(systemName: "microphone").font(.system(size: glyph * 0.6)).foregroundStyle(.secondary) }
                 }
                 .frame(width: glyph + 4, height: glyph + 4)
             }
@@ -249,6 +241,8 @@ struct Composer: View {
             .modifier(SmallTap())
             .disabled(!(voice.recording || voice.canStart))
             .accessibilityIdentifier("dictate")
+            // Held: what Esc does on the Mac. A shake brings it back.
+            .contextMenu { if voice.recording { Button(Text.deleteDictation, systemImage: "trash", role: .destructive) { Haptic.tap(); voice.cancel(undo: undo) } } }
         }
         // Not while a dictation runs: two squares side by side, one for the voice and one for the model (his word 2026-12-23).
         if busy, !dictating {
@@ -281,11 +275,6 @@ struct Composer: View {
             .accessibilityIdentifier("send")
         }
     }
-
-    /// One goes at once, then the other comes, and the field takes its new height in one step, as it does for a pasted text:
-    /// the bar over the feed is laid out from its top, so an animated height threw the field up and let it grow down.
-    /// the words and the wave are never seen over each other.
-    private static let turn = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.15).delay(0.1)), removal: .identity)
 
     /// A quote's two lines stay in sight however long the text.
     private static let leastAbove: CGFloat = 60

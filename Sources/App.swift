@@ -65,9 +65,8 @@ import AppKit
         Updates.shared.start()
         Dictation.shared.front = { ChatPane.dictationField }
         Dictation.shared.typingElsewhere = { ChatPane.typingElsewhere }
-        Dictation.shared.deliver = { ChatPane.dictated(in: $0, $1, send: $2) }
-        Dictation.shared.held = { Store.shared.chat($0) == nil ? nil : Chats.shared.controller($0).draft }
-        Dictation.shared.sendHeld = { ChatPane.dictated(in: $0, $1, send: true, held: $2) }
+        Dictation.shared.deliver = { ChatPane.dictated(in: $0, $1, sending: $2) }
+        Dictation.shared.putBack = { ChatPane.putBack($1, in: $0) }
         Dictation.shared.rested = { InstallGate.shared.chatsChanged() }
         Dictation.shared.begin()
         // Scripted checks only (screenshots of the test build in both looks): AMBO_APPEARANCE=dark or light sets this

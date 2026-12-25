@@ -41,3 +41,6 @@ enum SessionFiles {
 
 /// As in RemoteWire.swift.
 struct AddedFile: Codable, Sendable, Equatable { var at: Double, name: String }
+
+/// The sidebar's order (Sources/CLI.swift, not compiled here): the search's pool asks for it.
+extension Chat { static func sidebarOrder(_ all: [Chat]) -> [Chat] { all } }

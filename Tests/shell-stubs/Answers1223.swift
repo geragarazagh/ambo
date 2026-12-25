@@ -48,20 +48,20 @@ import AppKit
         check(wait() == nil && ctl.lastError == nil, "the connection back, it goes on", "\(String(describing: wait())) \(ctl.lastError ?? "")")
         AutoResume.on = on
 
-        // A dictation sent, and another begun before its words came: the first takes what stood in the field then, no more.
+        // A dictation sent takes what stood in the field then; what is typed after stays, and a file gone since brings it all back.
         let files = ["one.txt", "two.txt"].map { Store.root.appendingPathComponent($0) }
         for u in files { try? Data("x".utf8).write(to: u) }
-        let held = ComposerDraft(text: "Field", attachments: [files[0].path])
-        ctl.draftEdited(ComposerDraft(text: "Field", attachments: files.map(\.path)), by: nil)
-        ChatPane.dictated(in: id, "first words", send: true, held: held)
+        let taken = ComposerDraft(text: "Field", attachments: [files[0].path])
+        ctl.draftEdited(ComposerDraft(text: "Next", attachments: [files[1].path]), by: nil)
+        ChatPane.dictated(in: id, "first words", sending: taken)
         let sent = Store.shared.chat(id)?.messages.last { $0.role == .user }
-        check(sent?.text == "Field first words" && sent?.attachments == [files[0].path], "the first one goes with its own", "\(sent?.text ?? "") \(sent?.attachments ?? [])")
-        check(ctl.draft.text.isEmpty && ctl.draft.attachments == [files[1].path], "the second one's file stays", "\(ctl.draft)")
-        check(Store.shared.chat(id)?.draft?.attachments == [files[1].path], "also on the disk")
-        ctl.draftEdited(ComposerDraft(text: "Other", attachments: []), by: nil)
+        check(sent?.text == "Field first words" && sent?.attachments == [files[0].path], "it goes with its own", "\(sent?.text ?? "") \(sent?.attachments ?? [])")
+        check(ctl.draft.text == "Next" && ctl.draft.attachments == [files[1].path], "the next message stays", "\(ctl.draft)")
+        check(Store.shared.chat(id)?.draft?.text == "Next", "also on the disk")
         await rest()
         let n = Store.shared.chat(id)?.messages.count
-        ChatPane.dictated(in: id, "words", send: true, held: held)
-        check(Store.shared.chat(id)?.messages.count == n && ctl.draft.text == "Other words", "the field changed since: nothing is sent, nothing lost", "\(ctl.draft.text)")
+        try? FileManager.default.removeItem(at: files[0])
+        ChatPane.dictated(in: id, "words", sending: taken)
+        check(Store.shared.chat(id)?.messages.count == n && ctl.draft.text == "Field words\n\nNext" && ctl.draft.attachments == files.map(\.path), "a file gone: nothing is sent, nothing lost", "\(ctl.draft)")
     }
 }

@@ -13,17 +13,15 @@ import AppKit
 import Security
 
 @MainActor protocol DictationField: AnyObject {
-    /// The state changed (`Dictation.shared.state`), or the level.
+    /// The state changed (`Dictation.shared.state`).
     func dictationChanged()
-    /// The words, to be put where the person was typing; `send`: and sent at once.
-    func dictated(_ text: String, send: Bool)
+    /// The words, to be put after what is typed.
+    func dictated(_ text: String)
     /// Nothing will come: STT is recording for another app (`busy`), or it failed or ended. `kept`: STT said so itself of a
     /// recording it has.
     func dictationFailed(busy: Bool, kept: Bool)
     /// The chat in the composer now.
     var dictationChat: UUID? { get }
-    /// Letters typed there while the last words are read (`next`: after Send was pressed), taken out of it.
-    func typedMeanwhile() -> (chat: UUID, now: String, next: String)?
 }
 
 @MainActor final class Dictation {
@@ -45,11 +43,11 @@ import Security
     /// The chat it was ended in: the main window's composer is one for all chats, and another may stand in it by the time the
     /// words come.
     private var chat: UUID?
-    /// The words for a chat no longer in its composer, or whose window is gone: into its draft, or (`send`) sent with it.
-    var deliver: (UUID, String, Bool) -> Void = { _, _, _ in }
-    /// What stands in a chat's field, and the words sent with that much of it alone (ChatPane.dictated, `held`).
-    var held: (UUID) -> ComposerDraft? = { _ in nil }
-    var sendHeld: (UUID, String, ComposerDraft) -> Void = { _, _, _ in }
+    /// The words for a chat no longer in its composer, or whose window is gone: into its draft; or, with what Send took out of
+    /// the field, sent as one message (ChatPane.dictated).
+    var deliver: (UUID, String, ComposerDraft?) -> Void = { _, _, _ in }
+    /// No words will come, or the Send is taken back: what it took goes into the chat's field again.
+    var putBack: (UUID, ComposerDraft) -> Void = { _, _ in }
     /// Every composer on the screen, to show or hide its button.
     private let fields = NSHashTable<AnyObject>.weakObjects()
     /// The composer that would take a dictation now: the front window's, while the keyboard is in no other text.
@@ -61,8 +59,9 @@ import Security
     private var source: DispatchSourceRead?
     private var buffer = Data()
     private let out = DispatchQueue(label: "ambo.stt.out")
-    /// Send was pressed: the message goes with the words.
-    private(set) var sendAfter = false
+    /// Send was pressed: what stood in the field then, taken out of it, goes with the words. The field is free for the next message.
+    private var sending: ComposerDraft?
+    var sendAfter: Bool { sending != nil }
     private var askedAt = Date.distantPast
     /// The files added while the recording runs, in the order STT was told of them.
     private var added: [String] = []
@@ -91,20 +90,25 @@ import Security
         field = f
         say(["do": "start"])
     }
-    /// The end of speaking: into the field, or (`send`) sent as soon as the words are here.
-    func finish(send: Bool) {
+    /// The end of speaking: into the field, or, with what stood in it (`sending`), sent as soon as the words are here.
+    func finish(sending d: ComposerDraft? = nil) {
         // Send pressed while the last words are read: the message waits for them.
-        if state == .reading, send { sendAfter = true; tell(); return }
+        if state == .reading, let d, sending == nil { sending = d; tell(); return }
         guard case .recording = state else { return }
-        sendAfter = send
+        sending = d
         ended()
         show(.reading)
         say(["do": "stop"])
     }
     /// Its window goes (⌘W): the recording ends, and the words go into the draft of the chat it showed.
-    func closing(_ f: DictationField) { if field === f { finish(send: sendAfter) } }
+    func closing(_ f: DictationField) { if field === f { finish() } }
     /// Esc while the last words are read: they come into the field, unsent.
-    func unsend() { sendAfter = false; tell() }
+    func unsend() {
+        guard let d = sending else { return }
+        sending = nil
+        if let chat { putBack(chat, d) }
+        tell()
+    }
     /// From here the words belong to the chat in front.
     private func ended() {
         guard stopped == nil else { return }
@@ -129,7 +133,7 @@ import Security
         guard case .recording = state else { return }
         for p in paths {
             added.append(p)
-            addedAt.append(Double(levels.count) * 0.05)   // by the sound itself, as the wave
+            addedAt.append(Double(levels.count) * 0.05)   // by the sound itself
             sayAdded(addedAt.count - 1)
         }
     }
@@ -314,13 +318,13 @@ import Security
         take = nil
         show(.off)
         field = nil
-        chat = nil
         since = nil; stopped = nil; levels = []
+        unsend()
+        chat = nil
         let went = before
         before = []
         rested()
         for t in went { giveBack(t) }
-        putTypedThere()
         for id in far.keys { far[id]?.ended = false }   // STT forgot them: the phone is asked for them again
     }
 
@@ -416,10 +420,7 @@ import Security
         case "recording":
             // Begun by STT's key while the words of the one before are read: that one keeps its chat, its files and its Send.
             if state == .reading {
-                takeTyped()
-                let more = typedThere.flatMap { $0.chat == chat ? $0 : nil }
-                if more != nil { typedThere = nil }
-                before.append(Take(number: take, chat: chat, added: added, send: sendAfter, held: sendAfter ? chat.flatMap(held) : nil, now: more?.now ?? "", next: more?.next ?? ""))
+                before.append(Take(number: take, chat: chat, added: added, sending: sending))
                 chat = nil
                 field = front() ?? field
             }
@@ -440,7 +441,7 @@ import Security
                 }
                 broken = nil
             }
-            sendAfter = false
+            sending = nil
             stopped = nil
             askedAt = .distantPast
             since = begun
@@ -455,7 +456,6 @@ import Security
                 let l = Float(d["level"] as? Double ?? 0)
                 levels += [l, l]
             }
-            field?.dictationChanged()
         case "reading":
             ended()
             show(.reading)
@@ -464,27 +464,17 @@ import Security
             // Of one that ended before: they end nothing of the one that runs now.
             if let t = earlier(d) {
                 keep(text: text, marked: d["marked"] as? String ?? text, added: t.added, chat: t.chat)
-                let words = Self.join(text, t.now)
-                if let c = t.chat {
-                    if t.send, let h = t.held { sendHeld(c, words, h) } else if !words.isEmpty || t.send { deliver(c, words, t.send) }
-                    if !t.next.isEmpty { deliver(c, t.next, false) }
-                } else if !text.isEmpty { front()?.dictated(text, send: false) }
+                if let c = t.chat { deliver(c, text, t.sending) } else if !text.isEmpty { front()?.dictated(text) }
                 rested()
                 return
             }
-            let f = field, chat = self.chat, send = sendAfter
+            let f = field, chat = self.chat, sending = self.sending
+            self.sending = nil
             keep(text: text, marked: d["marked"] as? String ?? text, added: added, chat: chat)
-            // What was typed there before he left that chat: after the words, and what followed Send after the message.
-            let more = typedThere.flatMap { $0.chat == chat ? $0 : nil }
-            if more != nil { typedThere = nil }
-            let words = Self.join(text, more?.now ?? "")
-            defer { if let more, !more.next.isEmpty { deliver(more.chat, more.next, false) } }
             over()
-            if let f, f.dictationChat == chat {
-                // Nothing heard, Send pressed: what was typed goes.
-                if !words.isEmpty || send { f.dictated(words, send: send) }
-            } else if let chat, !words.isEmpty || send { deliver(chat, words, send) }
-            else if !text.isEmpty { (f ?? front())?.dictated(text, send: false) }
+            // Nothing heard, Send pressed: what was typed goes.
+            if let chat, sending != nil || f?.dictationChat != chat { deliver(chat, text, sending) }
+            else if !text.isEmpty { (f ?? front())?.dictated(text) }
         case "cancelled": over()   // or ended in another app, and pasted there
         case "failed":
             Diag.log("dictation.failed", ["why": d["why"] as? String ?? ""])
@@ -512,7 +502,7 @@ import Security
         DispatchQueue.main.asyncAfter(deadline: .now() + max(60, spoken)) { [weak self] in
             guard let self, self.state == .reading, self.stopped == turn else { return }
             Diag.log("dictation.failed", ["why": "no answer"])
-            let f = self.field, t = Take(number: self.take, chat: self.chat, added: self.added, send: false, givenUp: true)
+            let f = self.field, t = Take(number: self.take, chat: self.chat, added: self.added, givenUp: true)
             self.over()
             self.before.append(t)
             f?.dictationFailed(busy: false, kept: false)
@@ -520,7 +510,7 @@ import Security
     }
 
     /// Dictations whose words are still to come though another runs, or could: the oldest first.
-    private struct Take { let number: Int?, chat: UUID?, added: [String], send: Bool; var held: ComposerDraft?, now = "", next = "", givenUp = false }
+    private struct Take { let number: Int?, chat: UUID?, added: [String]; var sending: ComposerDraft?, givenUp = false }
     /// The one a `text` or `failed` is of, taken out: by its number; by an STT that says none they are read one after another, so the
     /// oldest. nil: it is of the one shown.
     private func earlier(_ d: [String: Any]) -> Take? {
@@ -528,46 +518,24 @@ import Security
         if n == take { return nil }
         return before.firstIndex { $0.number == n }.map { before.remove(at: $0) }
     }
-    /// No words will come: what was typed for it goes into its chat's draft.
-    private func giveBack(_ t: Take) { if let c = t.chat, !(t.now + t.next).isEmpty { deliver(c, t.now + t.next, false) } }
-    private static func join(_ words: String, _ typed: String) -> String {
-        [words, typed].filter { !$0.isEmpty }.joined(separator: typed.first?.isWhitespace == true ? "" : " ")
-    }
+    private func giveBack(_ t: Take) { if let c = t.chat, let d = t.sending { putBack(c, d) } }
     private var before: [Take] = []
 
-    /// Typed into a composer while the last words are read, and its chat left before they came: `next`, after Send was pressed.
-    var typedThere: (chat: UUID, now: String, next: String)?
-    func takeTyped() {
-        for f in fields.allObjects {
-            guard let n = (f as? DictationField)?.typedMeanwhile() else { continue }
-            let t = typedThere.flatMap { $0.chat == n.chat ? $0 : nil }
-            if t == nil { putTypedThere() }
-            typedThere = (n.chat, (t?.now ?? "") + n.now, (t?.next ?? "") + n.next)
-        }
-    }
-    /// Ambo quits: letters still waiting for the words are kept without them.
+    /// Ambo quits: what Send took and no words have come for is kept as a draft.
     func quitting() {
-        takeTyped()
-        putTypedThere()
+        unsend()
         for t in before { giveBack(t) }
         before = []
     }
-    /// No words will come: it goes into its chat's draft by itself.
-    private func putTypedThere() {
-        guard let t = typedThere else { return }
-        typedThere = nil
-        deliver(t.chat, t.now + t.next, false)
-    }
 
     private func over() {
-        defer { putTypedThere() }
+        unsend()
         take = nil
         askedAt = .distantPast
         since = nil; stopped = nil; levels = []
         show(.ready)
         field = nil
         chat = nil
-        sendAfter = false
         rested()
     }
 

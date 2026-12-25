@@ -204,25 +204,15 @@ final class AmboModel {
         fileprivate init(_ r: Route, _ m: PhoneDictation.Moment?) { route = r; moment = m }
     }
     @ObservationIgnored private var loads: [Loading] = []
-    /// A dictation sent while a photo was still loading: the message goes once it is here.
-    @ObservationIgnored private var sendLoaded: [Route: Spoken] = [:]
     func beginLoading(_ route: Route) -> Loading {
         let l = Loading(route, dictation.moment)
         loads.append(l)
         loadingFiles[route, default: 0] += 1
         return l
     }
-    /// `lost`: some of it could not be read. A dictated message that waited for it stays in the field.
-    func endLoading(_ l: Loading, lost: Bool = false) {
+    func endLoading(_ l: Loading) {
         loads.removeAll { $0 === l }
-        if lost { hold(l.route) }
         loadingFiles[l.route, default: 1] -= 1
-        if (loadingFiles[l.route] ?? 0) <= 0, let s = sendLoaded.removeValue(forKey: l.route) { send(l.route, model: s.model, effort: s.effort, folder: s.folder, id: s.id) }
-    }
-    /// Something meant for the message is not in it: its words come into the field, or stay there, and Send is pressed again.
-    private func hold(_ route: Route) {
-        sendLoaded[route] = nil
-        dictation.unsend(route)
     }
     /// Both providers' limits as the Mac's usage detail has them; sent at once when asked and on every change after.
     private(set) var usage: [RemoteLimits] = []
@@ -692,7 +682,6 @@ final class AmboModel {
             dictation.created(id)
             for l in loads where l.route == .new { l.route = .chat(id) }
             if let n = loadingFiles.removeValue(forKey: .new) { loadingFiles[.chat(id), default: 0] += n }
-            if let s = sendLoaded.removeValue(forKey: .new) { sendLoaded[.chat(id)] = s }
             newAsked = nil
             current = OpenChat(id: id, title: "", model: "", effort: "")
             selection = .chat(id)
@@ -1331,7 +1320,6 @@ final class AmboModel {
             return
         }
         if !text.isEmpty { drafts[route] = said(drafts[route] ?? Draft()) }
-        if send, (loadingFiles[route] ?? 0) > 0 { sendLoaded[route] = s; return }
         if send { self.send(route, model: s.model, effort: s.effort, folder: s.folder, id: s.id) }
     }
 
@@ -1342,12 +1330,6 @@ final class AmboModel {
         // Waiting for its answer now: asked at once.
         answered(o.id)
         pump()
-    }
-
-    /// A key in the field takes back the Send that waits for a photo.
-    func typed(_ new: String, in route: Route) {
-        if new != drafts[route]?.text ?? "" { sendLoaded[route] = nil }
-        setText(new, in: route)
     }
 
     /// What the user types. A long text is a file before it comes here (ComposerField.swift, attachText).
@@ -1365,7 +1347,7 @@ final class AmboModel {
                 return (try? d.write(to: url, options: .atomic)) != nil ? url : nil
             }.value
             if let url { attach([url], load) } else { say(Text.pasteLost) }
-            endLoading(load, lost: url == nil)
+            endLoading(load)
         }
     }
 
@@ -1423,7 +1405,6 @@ final class AmboModel {
             if ((try? u.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0) > session.largest {
                 try? FileManager.default.removeItem(at: u.deletingLastPathComponent())
                 show(Text.tooBig(session.largest))
-                hold(route)
                 continue
             }
             // The same file again (a second press of Paste, a photo chosen twice) adds nothing, as on the Mac.

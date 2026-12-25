@@ -43,8 +43,6 @@ final class ComposerTextView: NSTextView {
     var placeholder = ""
     var onReturn: (() -> Void)?
     var onEscape: (() -> Void)?
-    /// While a dictation has the composer every key is its own (Composer.dictationKey).
-    var onDictationKey: ((NSEvent) -> Void)?
     var onFiles: (([String]) -> Void)?
     /// The «/» list's keys (SlashMenu.swift): asked first for every text command; true when it took the key.
     var onSlashKey: ((Selector) -> Bool)?
@@ -102,7 +100,6 @@ final class ComposerTextView: NSTextView {
     /// ⌘Return is no text command, so the key bindings never turn it into insertNewline: it is taken here. Not while
     /// an input method composes (its Return confirms the composition).
     override func keyDown(with event: NSEvent) {
-        if let f = onDictationKey { f(event); return }
         if Self.isReturn(event), event.modifierFlags.contains(.command), !hasMarkedText() {
             if SendKey.current.sends(event.modifierFlags) { onReturn?() } else { insertNewlineIgnoringFieldEditor(nil) }
             return
@@ -159,13 +156,10 @@ final class ComposerTextView: NSTextView {
     }
     override func validateUserInterfaceItem(_ item: any NSValidatedUserInterfaceItem) -> Bool { takesFiles(item.action) ?? super.validateUserInterfaceItem(item) }
 
-    /// Paste while a dictation has the text: a locked text view refuses it, but whatever is pasted is taken as a file (`take`). nil: not asked here.
+    /// What the text view knows nothing of can be pasted too: a picture or a PDF alone. nil: not asked here.
     private func takesFiles(_ a: Selector?) -> Bool? {
         guard let a, [#selector(paste(_:)), #selector(pasteAsPlainText(_:)), #selector(pasteAsRichText(_:))].contains(a) else { return nil }
-        let pb = NSPasteboard.general
-        // Otherwise only what the text view knows nothing of: a picture or a PDF alone.
-        if onDictationKey == nil { return pb.availableType(from: [.png, .tiff] + Intake.whole.map(\.type)) != nil ? true : nil }
-        return pb.canReadObject(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) || pb.availableType(from: [.png, .tiff, .string] + Intake.whole.map(\.type)) != nil
+        return NSPasteboard.general.availableType(from: [.png, .tiff] + Intake.whole.map(\.type)) != nil ? true : nil
     }
 
     // MARK: quotes
@@ -199,10 +193,6 @@ final class ComposerTextView: NSTextView {
         let q = QuoteText.clean(quote)
         guard !q.isEmpty else { return }
         if hasMarkedText() { unmarkText() }
-        // Locked for a dictation: the quote goes after what is there, where the words said about it will follow.
-        let locked = !isEditable
-        if locked { isEditable = true; setSelectedRange(NSRange(location: (string as NSString).length, length: 0)) }
-        defer { if locked { isEditable = false } }
         breakUndoCoalescing()
         defer { breakUndoCoalescing() }
         let r = selectedRange()
@@ -327,9 +317,7 @@ final class ComposerTextView: NSTextView {
     /// (Inserted as typing, by insertText, it joined the typing around it, and one ⌘Z took the whole text.)
     /// Files, an image and long text become chips (one «Paste» step of the composer's).
     private func take(_ pb: NSPasteboard) {
-        // While a dictation has the text's place, words come in as a file however short they are: put into the text they would
-        // be out of sight under the wave, and ⌘V would look like a key not pressed (his recording 2026-12-23).
-        switch Intake.read(pb, longText: onDictationKey == nil ? Intake.longText : 0) {
+        switch Intake.read(pb) {
         case .files(let paths): onFiles?(paths)
         case .text: super.pasteAsPlainText(nil)
         case .unsaved: Intake.tellUnsaved(in: window)
@@ -360,7 +348,7 @@ final class ComposerTextView: NSTextView {
     static let dir = Store.root.appendingPathComponent("pasted", isDirectory: true)
 
     /// Text longer than `longText` characters becomes a file.
-    static func read(_ pb: NSPasteboard, textAllowed: Bool = true, longText: Int = longText) -> Result {
+    static func read(_ pb: NSPasteboard, textAllowed: Bool = true) -> Result {
         // Files first: Finder also puts their names as text and their icon as an image on the pasteboard.
         let urls = pb.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
         if !urls.isEmpty { return .files(urls.map { keep($0) ?? $0.path }) }

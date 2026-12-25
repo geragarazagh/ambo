@@ -69,10 +69,13 @@ struct ComposerField: UIViewRepresentable {
         v.focus = focus
         v.menu = menu
         if focus?.view !== v { focus?.view = v }
-        // Changed by the app, not by the hand on it: sent, a dictation's words, a «/» row. The caret goes after it.
+        // Changed by the app, not by the hand on it: sent, a dictation's words, a «/» row. The caret goes after it,
+        // but stays where it is in the middle of the text when words only came after its end: a dictation's, as one types.
         if v.text != text {
+            let here = v.selectedRange, was = v.text ?? ""
+            let stays = !was.isEmpty && here.location < (was as NSString).length && text.hasPrefix(was)
             v.text = text
-            v.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+            v.selectedRange = stays ? here : NSRange(location: (text as NSString).length, length: 0)
             v.showsEnd = true
         }
         v.placeholder.isHidden = !v.text.isEmpty

@@ -10,7 +10,8 @@ final class DictationTests: XCTestCase {
     private var env: [String: String] { ProcessInfo.processInfo.environment }
     private var field: XCUIElement { app.textViews["composer"].firstMatch }
     private var mic: XCUIElement { app.buttons["dictate"].firstMatch }
-    private var wave: XCUIElement { app.descendants(matching: .any)["wave"].firstMatch }
+    /// It records: the microphone is «stop».
+    private func records(_ what: String = "it records") { wait(5, what) { self.mic.exists && self.mic.label == "Stop Dictation" } }
     private var pending: XCUIElementQuery { app.descendants(matching: .any).matching(identifier: "pending") }
     private var word: String { env["AMBO_WORDS"] ?? "" }
     private var words: String { field.exists ? field.value as? String ?? "" : "" }
@@ -43,7 +44,7 @@ final class DictationTests: XCTestCase {
         try? XCUIScreen.main.screenshot().pngRepresentation.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(env["AMBO_SHOT_TAG"] ?? "dictation")-\(name).png"))
     }
 
-    /// Begun in one chat, ended in another: the words go after what is there; typed text is out of sight meanwhile.
+    /// Begun in one chat, ended in another: the words go after what is there, and what is typed meanwhile stays in the first.
     func testFollows() throws {
         app.showChatRow("List chat").tap()
         XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -53,14 +54,15 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(mic.waitForExistence(timeout: 20), "the Mac has STT")
         shot("1-rest")
         mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5), "the wave")
-        XCTAssertFalse(field.exists, "no typing")
+        records("the wave")
+        field.tap(); field.typeText("Typed while speaking.")
+        XCTAssertTrue(words.contains("Typed while speaking."), "the field is free: \(words)")
         XCTAssertTrue(app.buttons["attach"].isEnabled && app.buttons["send"].isEnabled, "+ and Send stay")
         pause(3); shot("2-recording")
         app.navigationBars.buttons.firstMatch.tap()
         pause(1)
         app.showChatRow("List chat").tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5), "it goes on in the other chat")
+        records("it goes on in the other chat")
         pause(2)
         mic.tap()
         pause(0.4); shot("3-reading")
@@ -74,7 +76,7 @@ final class DictationTests: XCTestCase {
         XCTAssertFalse(words.contains(word), "nothing in the first")
     }
 
-    /// The × beside the wave: the field is as it was, nothing comes later, and the microphone is ready again.
+    /// Delete Dictation, under the held «stop»: the field is as it was, nothing comes later, and the microphone is ready again.
     func testCancel() throws {
         app.showChatRow("Varied chat").tap()
         XCTAssertTrue(field.waitForExistence(timeout: 10))
@@ -82,9 +84,10 @@ final class DictationTests: XCTestCase {
         field.tap(); field.typeText("Kept.")
         let before = words   // with what an earlier run left
         mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        records()
         pause(4); shot("cancel-recording")
-        app.buttons["cancelDictation"].tap()
+        mic.press(forDuration: 1)
+        app.buttons["Delete Dictation"].firstMatch.tap()
         XCTAssertTrue(field.waitForExistence(timeout: 5), "the field is back")
         XCTAssertEqual(words, before)
         pause(8)
@@ -121,12 +124,12 @@ final class DictationTests: XCTestCase {
         app.showChatRow("Long chat").tap()
         XCTAssertTrue(mic.waitForExistence(timeout: 20))
         mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        records()
         app.buttons["attach"].tap()
         let photos = app.buttons["Photos"].firstMatch
         XCTAssertTrue(photos.waitForExistence(timeout: 5), "the menu")
         pause(1)
-        XCTAssertTrue(photos.exists, "and it stays open while the wave runs")
+        XCTAssertTrue(photos.exists, "and it stays open while it records")
         photos.tap()   // over the quotes testFieldHasAnEnd leaves in this chat: the field's glass took the touch (2026-12-23)
         let photo = app.images.matching(identifier: "PXGGridLayout-Info").firstMatch
         XCTAssertTrue(photo.waitForExistence(timeout: 15), "photo picker")
@@ -134,12 +137,12 @@ final class DictationTests: XCTestCase {
         let done = app.buttons["Done"].firstMatch
         if done.waitForExistence(timeout: 3) { done.tap() }
         XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'attachment-'")).firstMatch.waitForExistence(timeout: 15))
-        XCTAssertTrue(wave.exists, "it goes on")
+        records("it goes on")
         pause(1); shot("8-picture")
         app.buttons["send"].tap()
         wait(40, "the model works") { self.app.buttons["stop"].exists }
         mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        records()
         XCTAssertFalse(app.buttons["stop"].exists, "the model's own stop is away")
         shot("9-busy")
     }
@@ -150,7 +153,7 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(mic.waitForExistence(timeout: 20))
         pause(1)
         mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        records()
         pause(5)
         app.buttons["send"].tap()
         wait(40, "sent with its words") {
@@ -164,14 +167,14 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(mic.waitForExistence(timeout: 20))
         field.tap(); field.typeText("Before.")
         mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        records()
         pause(2)
         try ask("freeze")
         pause(1)
         app.buttons["send"].tap()
         wait(50, "it waits in a line") { self.pending.count > 0 }
-        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Before.' AND label CONTAINS 'Dictation'")).firstMatch.exists, "the row says what it took")
         shot("10-away")
+        XCTAssertTrue(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'Before.' AND label CONTAINS 'Dictation'")).firstMatch.exists, "the row says what it took")
         field.tap(); field.typeText("Next")
         try ask("thaw")
         wait(60, "sent with its own words") { self.pending.count == 0 && self.app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@ OR value CONTAINS %@", "Before. " , self.word)).count > 0 }
@@ -186,7 +189,7 @@ final class DictationTests: XCTestCase {
         let mine = app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@ AND identifier != 'pending'", word))
         try ask("full")
         mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        records()
         pause(3)
         app.buttons["send"].tap()
         wait(40, "sent") { mine.count > 0 && self.pending.count == 0 }
@@ -209,7 +212,7 @@ final class DictationTests: XCTestCase {
         XCTAssertTrue(mic.waitForExistence(timeout: 20))
         let had = words   // an earlier run on this device leaves the same ones
         mic.tap()
-        XCTAssertTrue(wave.waitForExistence(timeout: 5))
+        records()
         pause(1)
         try ask("freeze")
         pause(4)

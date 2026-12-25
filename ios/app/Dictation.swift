@@ -1,5 +1,5 @@
 // Dictation on the phone: it records, the Mac recognises (RemoteWire.swift, `sound`; on the Mac STT, by Sources/Dictation.swift).
-// The composer shows it as the Mac's does (DictationRow.swift).
+// The composer shows it as the Mac's does: the microphone is «stop», the field stays the person's.
 //
 // The recording follows the person: begun over one chat it runs on over the next, and the words go to the chat it is ended in,
 // after what is there. The sound goes to the Mac as it is said, so a long dictation is mostly read by its end. All of it stays
@@ -22,7 +22,7 @@ struct Spoken: Codable, Identifiable, Equatable {
     var model = "", effort = "", folder: String?
     /// It waits for the Mac in a line over the field, and the field is free (the Mac was out of reach, or went).
     var away = false
-    /// Send was pressed and it waits: what stood in the field goes with it. Left there, the message took whatever was typed after.
+    /// Send was pressed: what stood in the field goes with it. Left there, the message took whatever was typed after.
     var draft: Draft?
     /// The Mac it was said to, by its certificate's pin (nil: by an older build): its words go to no other.
     var mac: String?
@@ -104,7 +104,7 @@ final class PhoneDictation {
     // MARK: what the composer shows
 
     var recording: Bool { now != nil }
-    /// The wave stands in `route`'s field: it is being said, or its last words are read.
+    /// The microphone of `route`'s field is «stop»: it is being said, or its last words are read.
     func has(_ route: Route) -> Bool { now != nil || reading(route) != nil }
     func reading(_ route: Route) -> Spoken? { now == nil ? waiting.last { $0.route == route && !$0.away } : nil }
     func away(_ route: Route) -> [Spoken] { waiting.filter { $0.route == route && $0.away } }
@@ -144,6 +144,7 @@ final class PhoneDictation {
             // Send pressed while the last words are read.
             if send, let route = model?.selection, let s = reading(route), let i = waiting.firstIndex(where: { $0.id == s.id }) {
                 waiting[i].send = true; waiting[i].model = m; waiting[i].effort = effort; waiting[i].folder = folder
+                waiting[i].draft = model?.takeField(route) ?? Draft()
                 waiting[i].save()
             }
             return
@@ -152,6 +153,8 @@ final class PhoneDictation {
         stopped = Date()
         s.route = model?.selection ?? s.route
         s.send = send; s.model = m; s.effort = effort; s.folder = folder
+        if send { s.draft = model?.takeField(s.route) ?? Draft() }
+        s.save()
         now = nil
         recorder = nil
         waiting.append(s)
@@ -175,7 +178,7 @@ final class PhoneDictation {
         }
     }
 
-    /// The × beside the wave: what was said is thrown away, here and on the Mac, and the field is as it was. A shake brings it back.
+    /// What was said is thrown away, here and on the Mac, and the field is as it was. A shake brings it back.
     func cancel(undo: UndoManager?) {
         guard let s = now, let r = recorder else { return }
         now = nil
@@ -243,11 +246,6 @@ final class PhoneDictation {
         throwAway(s, count: s.count ?? 0, undo: undo)
     }
 
-    /// Send pressed, and a file meant for the message could not be taken: the words come into the field unsent.
-    func unsend(_ route: Route) {
-        for i in waiting.indices where waiting[i].route == route && waiting[i].send && !waiting[i].away { waiting[i].send = false; waiting[i].save() }
-    }
-
     func mine(_ s: Spoken) -> Bool { s.mac == nil || s.mac == model?.macPin }
 
     private func setAway(_ i: Int) {
@@ -304,7 +302,7 @@ final class PhoneDictation {
     func linkChanged(live on: Bool) {
         live = on
         saidEnd = [:]
-        // The wave would stand over the field for as long as the Mac is away.
+        // «Stop» would stand dimmed for as long as the Mac is away: a line says it.
         if !on { for i in waiting.indices where !waiting[i].away { setAway(i) } }
         pump()
     }
@@ -464,7 +462,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
 
     /// A microphone that runs gives sound all the time, silence too. None: the engine stopped before its change was listened for,
     /// and is started again, or it runs and the headphones' microphone is still to come, and is waited for. Told after eight seconds of
-    /// it, or the wave stood still over lost words.
+    /// it, or what was said would be lost in silence.
     private func watch(_ had: Int = 0, dry: Int = 0) {
         queue.asyncAfter(deadline: .now() + 2) { [weak self] in
             guard let self, self.file != nil, !self.gone else { return }
@@ -478,7 +476,7 @@ final class Recorder: @unchecked Sendable {   // its state is touched on `queue`
     }
 
     /// The new microphone may not be ready yet, or another sound has the session: five tries in two seconds. Given up without a
-    /// word, the wave stood still and all that was said after it was lost.
+    /// word, all that was said after it was lost.
     private func listenAgain(_ left: Int = 5) {
         guard file != nil else { return }
         do {

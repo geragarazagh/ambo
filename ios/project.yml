@@ -28,7 +28,6 @@ targets:
       - app
       - shared
       - path: ../Sources/RemoteWire.swift
-      - path: ../Sources/WaveDrawing.swift
       - path: ../Sources/SameFile.swift
       - path: ../Sources/Slash.swift
       - path: ../Sources/MarkdownBlocks.swift
@@ -59,8 +58,6 @@ targets:
         NSMicrophoneUsageDescription: Ambo records what you dictate and sends it to your Mac, which turns it into text.
         # A dictation goes on with the screen locked or another app in front.
         UIBackgroundModes: [audio]
-        # The wave runs at the screen's own 120 Hz (WaveDrawing.swift).
-        CADisableMinimumFrameDurationOnPhone: true
         NSCameraUsageDescription: Ambo attaches the photo you take to your message.
         NSPhotoLibraryAddUsageDescription: Ambo saves the pictures and videos from your chats that you choose to save.
         CFBundleURLTypes:

@@ -112,7 +112,7 @@ extension AmboModel {
             let r = await DropIntake.load(providers)
             let route = load.route
             let lost = r.files.count + r.text.count < providers.count
-            defer { endLoading(load, lost: lost) }
+            defer { endLoading(load) }
             attach(r.files, load)
             if lost { say("Some items could not be read.") }
             for t in r.text {
