@@ -120,7 +120,7 @@ struct ComposerField: UIViewRepresentable {
 
 enum LongText {
     /// The Mac's limit (ComposerText.swift, Intake.longText), in characters.
-    static let limit = 9_876
+    static let limit = 4_321
     /// Counted only where the bytes leave a doubt: a character has at least one, and few have more than ten.
     static func isLong(_ d: Data) -> Bool { d.count > limit && (d.count > limit * 10 || String(decoding: d, as: UTF8.self).count > limit) }
 }

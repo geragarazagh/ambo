@@ -1,7 +1,7 @@
 // The composer's text: plain text and quote tokens, Return sends and Shift-Return (or Option-Return) makes a new line,
 // or, with Settings ▸ Chats ▸ Send with ⌘Return, ⌘Return sends and Return makes a new line (SendKey); Esc stops
 // a working model. A paste or a drop of files, of an image without a file (a screenshot in the clipboard) or of text
-// longer than 9 876 characters becomes attachment chips, never a flood of text or base64 (interview-spec.md, 4 and 7).
+// longer than 4 321 characters becomes attachment chips, never a flood of text or base64 (interview-spec.md, 4 and 7).
 // Each «Quote» from the transcript puts a token at the caret, so several quotes sit where the user answers them; sending, and
 // copying a token, turn each into a Markdown block quote in place. Pasted text never becomes a token.
 import AppKit
@@ -341,7 +341,7 @@ final class ComposerTextView: NSTextView {
 @MainActor enum Intake {
     /// `unsaved`: there was an image or a long text, and it could not be written (a full disk).
     enum Result { case files([String]), text(String), none, unsaved }
-    static let longText = 9_876
+    static let longText = 4_321
     static let whole: [(type: NSPasteboard.PasteboardType, ext: String)] = [
         (.init("public.jpeg"), "jpg"), (.init("public.heic"), "heic"), (.init("org.webmproject.webp"), "webp"), (.init("com.compuserve.gif"), "gif"), (.pdf, "pdf"),
     ]
