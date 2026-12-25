@@ -9,8 +9,8 @@ import AppKit
 
 @MainActor enum TextMenu {
     /// `own`: the app's items for this place, first. Cut, Copy, Paste and Select All come after them, each only when it
-    /// applies (`selectAll` false: not offered). A read-only text loses the two submenus that only change text.
-    static func menu(for t: NSTextView, own: [NSMenuItem] = [], copy: Bool = true, selectAll: Bool = true, canPaste: Bool, system: NSMenu?) -> NSMenu? {
+    /// applies (`edits` false: the app has put its own among `own`). A read-only text loses the two submenus that only change text.
+    static func menu(for t: NSTextView, own: [NSMenuItem] = [], edits ours: Bool = true, canPaste: Bool, system: NSMenu?) -> NSMenu? {
         let m = system ?? NSMenu()
         let sel = t.selectedRange().length > 0
         let edits: Set<Selector> = [#selector(NSText.cut(_:)), #selector(NSText.copy(_:)), #selector(NSText.paste(_:)),
@@ -36,11 +36,11 @@ import AppKit
             it.target = t
             first.append(it)
         }
-        if t.isEditable, sel { add("Cut", #selector(NSText.cut(_:))) }
-        if copy, sel { add("Copy", #selector(NSText.copy(_:))) }
-        if t.isEditable, canPaste { add("Paste", #selector(NSText.paste(_:))) }
+        if ours, t.isEditable, sel { add("Cut", #selector(NSText.cut(_:))) }
+        if ours, sel { add("Copy", #selector(NSText.copy(_:))) }
+        if ours, t.isEditable, canPaste { add("Paste", #selector(NSText.paste(_:))) }
         // The storage's length: `string` copies the text, which may be millions of characters.
-        if selectAll, let n = t.textStorage?.length, t.selectedRange().length < n { add("Select All", #selector(NSText.selectAll(_:))) }
+        if ours, let n = t.textStorage?.length, t.selectedRange().length < n { add("Select All", #selector(NSText.selectAll(_:))) }
         if !first.isEmpty, !m.items.isEmpty { m.insertItem(.separator(), at: 0) }
         for (i, it) in first.enumerated() { m.insertItem(it, at: i) }
         tidy(m)

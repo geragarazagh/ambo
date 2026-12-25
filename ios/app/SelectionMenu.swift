@@ -1,40 +1,29 @@
 // The menu over chosen text: iOS's own, whole (Look Up, Translate, Share, and where one writes Replace, AutoFill, Writing
-// Tools), with the app's items first, a web search, and Select All always there. Shared by copy between the author's apps.
+// Tools), with the app's items first and Select All always there. Shared by copy between the author's apps.
+// Search Web is not among what the system hands over: it puts it beside Look Up as the menu is shown, and only while the Look Up
+// group is there (seen on iOS 26.0 and 27.2, 2026-12-25).
 
 import UIKit
 
 @MainActor enum SelectionMenu {
-    static let selectAll = "Select All", searchWeb = "Search Web"
+    static let selectAll = "Select All"
 
-    /// `suggested`: what the system offers for the text; `own`: the app's items, first.
-    static func menu(_ suggested: [UIMenuElement], in tv: UITextView, range: NSRange, own: [UIMenuElement] = []) -> UIMenu {
+    /// `suggested`: what the system offers for the text; `own`: the app's items, first; `after`: those that come after Copy.
+    /// `all` false: no Select All (a whole book).
+    static func menu(_ suggested: [UIMenuElement], in tv: UITextView, range: NSRange, own: [UIMenuElement] = [], after: [UIMenuElement] = [], all: Bool = true) -> UIMenu {
         // Bold, fonts, the writing's direction: nothing here has them.
         var items = suggested.filter { ($0 as? UIMenu)?.identifier != .format }
         // iOS offers Select All only with nothing chosen; a person who has a word chosen wants it as well.
         let total = tv.textStorage.length
-        if total > 0, range.length < total, !holds(items, #selector(UIResponderStandardEditActions.selectAll(_:)), allowedBy: tv) {
+        if !after.isEmpty { put(UIMenu(options: .displayInline, children: after), into: &items, after: .standardEdit) }
+        if all, total > 0, range.length < total, !holds(items, #selector(UIResponderStandardEditActions.selectAll(_:)), allowedBy: tv) {
             let all = UIAction(title: selectAll) { [weak tv] _ in
                 guard let tv else { return }
                 tv.selectedRange = NSRange(location: 0, length: tv.textStorage.length)
             }
             put(UIMenu(options: .displayInline, children: [all]), into: &items, after: .standardEdit)
         }
-        if range.length > 0, NSMaxRange(range) <= total, let search = search((tv.textStorage.string as NSString).substring(with: range)) {
-            put(UIMenu(options: .displayInline, children: [search]), into: &items, after: .lookup)
-        }
         return UIMenu(children: own + items)
-    }
-
-    /// UIKit has no web search among a text view's items (iOS 27.2). Safari's own address searches with the engine chosen in
-    /// its settings; Apple does not document it, so a system that no longer takes it is sent to Google.
-    private static func search(_ text: String) -> UIAction? {
-        // 500 characters: a Cyrillic letter takes 6 in the address, and one over about 8 000 is refused.
-        let words = text.replacingOccurrences(of: "\u{FFFC}", with: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ").prefix(500)
-        guard !words.isEmpty, let q = words.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
-              let safari = URL(string: "x-web-search://?" + q), let google = URL(string: "https://www.google.com/search?q=" + q) else { return nil }
-        return UIAction(title: searchWeb) { _ in
-            UIApplication.shared.open(safari) { done in if !done { UIApplication.shared.open(google) } }
-        }
     }
 
     private static func put(_ m: UIMenu, into items: inout [UIMenuElement], after id: UIMenu.Identifier) {

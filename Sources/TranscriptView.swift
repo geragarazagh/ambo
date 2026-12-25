@@ -1718,7 +1718,7 @@ final class TranscriptTextView: NSTextView {
         guard hasSelection else { menu.allowsContextMenuPlugIns = false; menu.automaticallyInsertsWritingToolsItems = false; return menu }
         let own = menu.items
         menu.removeAllItems()
-        return TextMenu.menu(for: self, own: own, copy: false, selectAll: false, canPaste: false,
+        return TextMenu.menu(for: self, own: own, edits: false, canPaste: false,
                              system: super.menu(for: TextMenu.event(event, onSelectionOf: self)))
     }
 
