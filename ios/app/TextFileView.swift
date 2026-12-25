@@ -45,6 +45,7 @@ private struct HugeText: UIViewRepresentable {
         v.textContainerInset = UIEdgeInsets(top: 8, left: 12, bottom: 24, right: 12)
         v.accessibilityIdentifier = "textFile"
         context.coordinator.view = v
+        v.delegate = context.coordinator
         return v
     }
     func updateUIView(_ v: UITextView, context: Context) {
@@ -52,7 +53,13 @@ private struct HugeText: UIViewRepresentable {
     }
     /// Counts the presses of Find.
     var finds = 0
-    final class Coordinator { weak var view: UITextView?; var finds = 0 }
+    final class Coordinator: NSObject, UITextViewDelegate {
+        weak var view: UITextView?
+        var finds = 0
+        func textView(_ v: UITextView, editMenuForTextInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu? {
+            SelectionMenu.menu(suggestedActions, in: v, range: ranges.first?.rangeValue ?? v.selectedRange)
+        }
+    }
     func makeCoordinator() -> Coordinator { Coordinator() }
 }
 

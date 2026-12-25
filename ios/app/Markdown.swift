@@ -480,39 +480,11 @@ struct ProseView: UIViewRepresentable {
     final class Coordinator: NSObject, UITextViewDelegate {
         private enum Text {
             static let quote = "Quote"
-            static let selectAll = "Select All"
         }
         // nosemgrep (an empty text buffer, not a secret)
         var key = ""
         var onQuote: ((String) -> Void)?
         var openMacFile: MacFileOpener?
-
-        private static let readOnlyActions: Set<Selector> = [
-            #selector(UIResponderStandardEditActions.copy(_:)),
-            #selector(UIResponderStandardEditActions.select(_:)),
-            #selector(UIResponderStandardEditActions.selectAll(_:)),
-        ]
-
-        /// Keep only the plain read-only text actions (Copy, Select, Select All) and drop system extras
-        /// (Writing Tools, Look Up, Translate, Search Web, Share, Find Selection; dev/rules.md §3).
-        static func readOnlyMenu(_ elements: [UIMenuElement]) -> [UIMenuElement] {
-            elements.flatMap { e -> [UIMenuElement] in
-                if let c = e as? UICommand { return readOnlyActions.contains(c.action) ? [c] : [] }
-                if let m = e as? UIMenu {
-                    let kept = readOnlyMenu(m.children)
-                    return kept.isEmpty ? [] : [m.replacingChildren(kept)]
-                }
-                return []
-            }
-        }
-
-        private static func hasAction(_ action: Selector, in elements: [UIMenuElement]) -> Bool {
-            elements.contains { e in
-                if let c = e as? UICommand { return c.action == action }
-                if let m = e as? UIMenu { return hasAction(action, in: m.children) }
-                return false
-            }
-        }
 
         /// «Model.swift:42» reads as a scheme with a point in it, which no app has.
         private static func isPath(_ url: URL) -> Bool { url.scheme.map { $0.contains(".") } ?? true }
@@ -531,24 +503,15 @@ struct ProseView: UIViewRepresentable {
         func textView(_ textView: UITextView, editMenuForTextInRanges ranges: [NSValue],
                       suggestedActions: [UIMenuElement]) -> UIMenu? {
             let range = ranges.first?.rangeValue ?? textView.selectedRange
-            var items: [UIMenuElement] = []
+            var own: [UIMenuElement] = []
             if let onQuote, range.length > 0 {
                 let passage = (textView.text as NSString).substring(with: range)
-                items.append(UIAction(title: Text.quote) { _ in
+                own.append(UIAction(title: Text.quote) { _ in
                     onQuote(passage)
                     textView.selectedTextRange = nil
                 })
             }
-            let kept = Self.readOnlyMenu(suggestedActions)
-            items.append(contentsOf: kept)
-            let total = (textView.text as NSString).length
-            if total > 0, range.length < total,
-               !Self.hasAction(#selector(UIResponderStandardEditActions.selectAll(_:)), in: kept) {
-                items.append(UIAction(title: Text.selectAll) { _ in
-                    textView.selectAll(nil)
-                })
-            }
-            return items.isEmpty ? nil : UIMenu(children: items)
+            return SelectionMenu.menu(suggestedActions, in: textView, range: range, own: own)
         }
     }
 }

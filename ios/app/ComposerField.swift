@@ -53,7 +53,7 @@ struct ComposerField: UIViewRepresentable {
         v.backgroundColor = .clear
         v.textContainerInset = UIEdgeInsets(top: 7, left: 0, bottom: 7, right: 0)
         v.textContainer.lineFragmentPadding = 0
-        v.writingToolsBehavior = .none
+        v.allowedWritingToolsResultOptions = .plainText
         v.text = text
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return v
@@ -95,6 +95,9 @@ struct ComposerField: UIViewRepresentable {
         func textViewDidChange(_ v: UITextView) {
             (v as? PasteTextView)?.placeholder.isHidden = !v.text.isEmpty
             field.text = v.text
+        }
+        func textView(_ v: UITextView, editMenuForTextInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu? {
+            SelectionMenu.menu(suggestedActions, in: v, range: ranges.first?.rangeValue ?? v.selectedRange)
         }
         func textViewDidBeginEditing(_ v: UITextView) { field.onEditing(true) }
         func textViewDidEndEditing(_ v: UITextView) { field.onEditing(false) }

@@ -266,55 +266,54 @@ enum CopyWords {
     }
 }
 
-/// The context menu of every editable text (the composer, the search field, the rename field): Cut, Copy, Paste and
-/// Select All, each only when it applies; nothing else.
-@MainActor enum TextMenu {
-    static func minimal(for t: NSTextView, canPaste: Bool) -> NSMenu? {
-        let m = NSMenu()
-        m.allowsContextMenuPlugIns = false
-        m.automaticallyInsertsWritingToolsItems = false
-        let sel = t.selectedRange().length > 0
-        if t.isEditable, sel { m.addItem(NSMenuItem(title: Text.cut, action: #selector(NSText.cut(_:)), keyEquivalent: "")) }
-        if sel { m.addItem(NSMenuItem(title: Text.copy, action: #selector(NSText.copy(_:)), keyEquivalent: "")) }
-        if t.isEditable, canPaste { m.addItem(NSMenuItem(title: Text.paste, action: #selector(NSText.paste(_:)), keyEquivalent: "")) }
-        if !t.string.isEmpty, t.selectedRange().length < (t.string as NSString).length {
-            m.addItem(NSMenuItem(title: Text.selectAll, action: #selector(NSText.selectAll(_:)), keyEquivalent: ""))
-        }
-        for it in m.items { it.target = t }
-        return m.items.isEmpty ? nil : m
-    }
-
+/// What Ambo's own text fields have in common; their context menu: TextMenu.swift.
+@MainActor extension TextMenu {
     /// The pasteboard holds something a paste would put in (text, files or an image).
     static var pasteboardHasContent: Bool {
         let pb = NSPasteboard.general
         return pb.availableType(from: [.string, .fileURL, .png, .tiff] + Intake.whole.map(\.type)) != nil
     }
 
-    /// Spelling, grammar, substitutions, Writing Tools and the rest off for one text view.
+    /// The checks and automatic replacements, all off until the person turns one on in the context menu; what was turned on
+    /// holds in every field and after a launch (AppKit forgets it with the view).
+    static let checks: [String] = ["continuousSpellCheckingEnabled", "grammarCheckingEnabled", "automaticSpellingCorrectionEnabled", "automaticQuoteSubstitutionEnabled",
+                                   "automaticDashSubstitutionEnabled", "automaticTextReplacementEnabled", "automaticLinkDetectionEnabled", "automaticDataDetectionEnabled", "smartInsertDeleteEnabled"]
     static func strip(_ t: NSTextView) {
-        t.writingToolsBehavior = .none
-        t.isContinuousSpellCheckingEnabled = false
-        t.isGrammarCheckingEnabled = false
-        t.isAutomaticSpellingCorrectionEnabled = false
-        t.isAutomaticQuoteSubstitutionEnabled = false
-        t.isAutomaticDashSubstitutionEnabled = false
-        t.isAutomaticTextReplacementEnabled = false
-        t.isAutomaticLinkDetectionEnabled = false
-        t.isAutomaticDataDetectionEnabled = false
+        for k in checks { t.setValue(UserDefaults.standard.bool(forKey: "text.\(k)"), forKey: k) }
         t.isAutomaticTextCompletionEnabled = false
-        t.smartInsertDeleteEnabled = false
         t.inlinePredictionType = .no
+    }
+    static func keep(_ t: NSTextView) {
+        for k in checks { UserDefaults.standard.set(t.value(forKey: k) as? Bool ?? false, forKey: "text.\(k)") }
     }
 }
 
-/// The window's field editor (search field, rename field): AppKit's own, with the minimal menu and nothing banned.
-final class PlainFieldEditor: NSTextView {
+/// A text the person writes in: the switches of the context menu are kept (TextMenu.checks).
+class WritingTextView: NSTextView {
+    override func toggleContinuousSpellChecking(_ s: Any?) { super.toggleContinuousSpellChecking(s); TextMenu.keep(self) }
+    override func toggleGrammarChecking(_ s: Any?) { super.toggleGrammarChecking(s); TextMenu.keep(self) }
+    override func toggleAutomaticSpellingCorrection(_ s: Any?) { super.toggleAutomaticSpellingCorrection(s); TextMenu.keep(self) }
+    override func toggleAutomaticQuoteSubstitution(_ s: Any?) { super.toggleAutomaticQuoteSubstitution(s); TextMenu.keep(self) }
+    override func toggleAutomaticDashSubstitution(_ s: Any?) { super.toggleAutomaticDashSubstitution(s); TextMenu.keep(self) }
+    override func toggleAutomaticTextReplacement(_ s: Any?) { super.toggleAutomaticTextReplacement(s); TextMenu.keep(self) }
+    override func toggleAutomaticLinkDetection(_ s: Any?) { super.toggleAutomaticLinkDetection(s); TextMenu.keep(self) }
+    override func toggleAutomaticDataDetection(_ s: Any?) { super.toggleAutomaticDataDetection(s); TextMenu.keep(self) }
+    override func toggleSmartInsertDelete(_ s: Any?) { super.toggleSmartInsertDelete(s); TextMenu.keep(self) }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let system = super.menu(for: TextMenu.event(event, onSelectionOf: self))
+        return TextMenu.menu(for: self, canPaste: TextMenu.pasteboardHasContent, system: system)
+    }
+}
+
+/// The window's field editor (search field, rename field).
+final class PlainFieldEditor: WritingTextView {
     static func make() -> PlainFieldEditor {
         let f = PlainFieldEditor(frame: .zero)
         f.isFieldEditor = true
+        f.writingToolsBehavior = .none   // one line, a name or words to find
         TextMenu.strip(f)
         return f
     }
-    override func menu(for event: NSEvent) -> NSMenu? { TextMenu.minimal(for: self, canPaste: TextMenu.pasteboardHasContent) }
     override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
 }

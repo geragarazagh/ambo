@@ -39,7 +39,7 @@ enum SendKey: String, CaseIterable, Sendable {
     }
 }
 
-final class ComposerTextView: NSTextView {
+final class ComposerTextView: WritingTextView {
     var placeholder = ""
     var onReturn: (() -> Void)?
     var onEscape: (() -> Void)?
@@ -64,6 +64,7 @@ final class ComposerTextView: NSTextView {
         t.isHorizontallyResizable = false
         t.autoresizingMask = [.width]
         t.textContainer?.widthTracksTextView = true
+        t.allowedWritingToolsResultOptions = .plainText
         TextMenu.strip(t)
         return t
     }
@@ -295,7 +296,18 @@ final class ComposerTextView: NSTextView {
 
     // MARK: menu, paste, drop
 
-    override func menu(for event: NSEvent) -> NSMenu? { TextMenu.minimal(for: self, canPaste: TextMenu.pasteboardHasContent) }
+    // AppKit's own put the chosen text back as bare letters, and a quote among them was gone (measured on 27.2). With nothing chosen
+    // they are the word's at the caret, AppKit's.
+    override func uppercaseWord(_ s: Any?) { if !recase("Make Upper Case", { $0.localizedUppercase }) { super.uppercaseWord(s) } }
+    override func lowercaseWord(_ s: Any?) { if !recase("Make Lower Case", { $0.localizedLowercase }) { super.lowercaseWord(s) } }
+    override func capitalizeWord(_ s: Any?) { if !recase("Capitalize", { $0.localizedCapitalized }) { super.capitalizeWord(s) } }
+
+    /// The quotes in the text, which Writing Tools must not touch (Composer, the text's delegate).
+    func quoteRanges(in range: NSRange) -> [NSRange] {
+        var out: [NSRange] = []
+        textStorage?.enumerateAttribute(.attachment, in: range) { v, r, _ in if v is QuoteToken { out.append(r) } }
+        return out
+    }
 
     override func paste(_ sender: Any?) { take(NSPasteboard.general) }
     override func pasteAsPlainText(_ sender: Any?) { take(NSPasteboard.general) }

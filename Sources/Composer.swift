@@ -609,6 +609,11 @@ extension Composer: DictationField {
 }
 
 extension Composer: NSTextViewDelegate {
+    /// Writing Tools rewrite his words and leave the quotes between them alone.
+    func textView(_ textView: NSTextView, writingToolsIgnoredRangesInEnclosingRange enclosingRange: NSRange) -> [NSValue] {
+        self.textView.quoteRanges(in: enclosingRange).map { NSValue(range: $0) }
+    }
+
     func textDidChange(_ notification: Notification) {
         fitText()
         refreshSend()

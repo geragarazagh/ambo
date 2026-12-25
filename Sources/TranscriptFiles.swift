@@ -498,7 +498,11 @@ final class TextFileView: FileTileView {
 
     private final class FileTextView: NSTextView {
         weak var tile: TextFileView?
-        override func menu(for event: NSEvent) -> NSMenu? { tile?.attachment?.menu }
+        /// Words chosen in it: a text's menu. Else the file's.
+        override func menu(for event: NSEvent) -> NSMenu? {
+            guard selectedRange().length > 0 else { return tile?.attachment?.menu }
+            return TextMenu.menu(for: self, canPaste: false, system: super.menu(for: event))
+        }
         override func mouseDown(with event: NSEvent) {
             tile?.active = true
             super.mouseDown(with: event)

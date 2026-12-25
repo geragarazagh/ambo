@@ -1680,8 +1680,8 @@ private enum ComposerKeys {
     }
 }
 
-/// The transcript's text view: read-only, a context menu of exactly Quote / Copy / Select All, plain-text copy,
-/// and no Services, Writing Tools, Look Up or other system additions.
+/// The transcript's text view: read-only, plain-text copy; its context menu is Quote / Copy / Select All and, over chosen
+/// words, the system's own items for a text that is read (TextMenu.swift).
 @MainActor
 final class TranscriptTextView: NSTextView {
     weak var owner: TranscriptView?
@@ -1693,8 +1693,6 @@ final class TranscriptTextView: NSTextView {
 
     override func menu(for event: NSEvent) -> NSMenu? {
         let menu = NSMenu()
-        menu.allowsContextMenuPlugIns = false
-        menu.automaticallyInsertsWritingToolsItems = false
         let hasSelection = selectedRanges.contains { $0.rangeValue.length > 0 }
         menuMessage = nil
         if hasSelection {
@@ -1716,7 +1714,12 @@ final class TranscriptTextView: NSTextView {
         menuPiece = owner?.message(at: at)
         menu.addItem(NSMenuItem(title: Text.selectAll, action: #selector(selectMessage(_:)), keyEquivalent: ""))
         for item in menu.items { item.target = self }
-        return menu
+        // With no selection the items are the whole message's, and AppKit's are a word's: it would select the one under the pointer.
+        guard hasSelection else { menu.allowsContextMenuPlugIns = false; menu.automaticallyInsertsWritingToolsItems = false; return menu }
+        let own = menu.items
+        menu.removeAllItems()
+        return TextMenu.menu(for: self, own: own, copy: false, selectAll: false, canPaste: false,
+                             system: super.menu(for: TextMenu.event(event, onSelectionOf: self)))
     }
 
     @objc private func copyLink(_ sender: NSMenuItem) {
@@ -1842,12 +1845,12 @@ final class TranscriptTextView: NSTextView {
         return pboard.setString(owner.copyText(in: selectedRanges.map(\.rangeValue)), forType: .string)
     }
 
-    // No Services for this view, in the context menu or the app menu.
+    /// Services take the chosen words as plain text and put nothing back.
     override func validRequestor(forSendType sendType: NSPasteboard.PasteboardType?,
-                                 returnType: NSPasteboard.PasteboardType?) -> Any? { nil }
-
-    // Force click would open Look Up.
-    override func quickLook(with event: NSEvent) {}
+                                 returnType: NSPasteboard.PasteboardType?) -> Any? {
+        guard returnType == nil, sendType == .string, selectedRanges.contains(where: { $0.rangeValue.length > 0 }) else { return nil }
+        return self
+    }
 
     /// A click (not a drag) on a run's summary line or a step row opens or closes it; dragging there still selects.
     /// A click that lands on an attachment's paragraph (chips, a picture) whose view is not placed yet reaches the text
