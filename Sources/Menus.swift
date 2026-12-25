@@ -277,9 +277,11 @@ enum CopyWords {
     /// The checks and automatic replacements, all off until the person turns one on in the context menu; what was turned on
     /// holds in every field and after a launch (AppKit forgets it with the view).
     static let checks: [String] = ["continuousSpellCheckingEnabled", "grammarCheckingEnabled", "automaticSpellingCorrectionEnabled", "automaticQuoteSubstitutionEnabled",
-                                   "automaticDashSubstitutionEnabled", "automaticTextReplacementEnabled", "automaticLinkDetectionEnabled", "automaticDataDetectionEnabled", "smartInsertDeleteEnabled"]
+                                   "automaticDashSubstitutionEnabled", "automaticTextReplacementEnabled", "smartInsertDeleteEnabled"]
     static func strip(_ t: NSTextView) {
         for k in checks { t.setValue(UserDefaults.standard.bool(forKey: "text.\(k)"), forKey: k) }
+        t.isAutomaticLinkDetectionEnabled = false
+        t.isAutomaticDataDetectionEnabled = false
         t.isAutomaticTextCompletionEnabled = false
         t.inlinePredictionType = .no
     }
@@ -296,8 +298,6 @@ class WritingTextView: NSTextView {
     override func toggleAutomaticQuoteSubstitution(_ s: Any?) { super.toggleAutomaticQuoteSubstitution(s); TextMenu.keep(self) }
     override func toggleAutomaticDashSubstitution(_ s: Any?) { super.toggleAutomaticDashSubstitution(s); TextMenu.keep(self) }
     override func toggleAutomaticTextReplacement(_ s: Any?) { super.toggleAutomaticTextReplacement(s); TextMenu.keep(self) }
-    override func toggleAutomaticLinkDetection(_ s: Any?) { super.toggleAutomaticLinkDetection(s); TextMenu.keep(self) }
-    override func toggleAutomaticDataDetection(_ s: Any?) { super.toggleAutomaticDataDetection(s); TextMenu.keep(self) }
     override func toggleSmartInsertDelete(_ s: Any?) { super.toggleSmartInsertDelete(s); TextMenu.keep(self) }
 
     override func menu(for event: NSEvent) -> NSMenu? {

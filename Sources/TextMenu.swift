@@ -21,6 +21,9 @@ import AppKit
         for it in m.items where it.action.map(edits.contains) == true || it.submenu.map({ holds($0, out) }) == true { m.removeItem(it) }
         // With nothing selected there is nothing to look up, share or change the case of: only what the text itself takes stays.
         if !sel { for it in m.items where !(it.submenu.map { holds($0, [#selector(NSText.checkSpelling(_:)), #selector(NSTextView.orderFrontSubstitutionsPanel(_:))]) } ?? false) { m.removeItem(it) } }
+        // Links and detected dates are formatting too: nothing here shows them.
+        let links = [#selector(NSTextView.toggleAutomaticLinkDetection(_:)), #selector(NSTextView.toggleAutomaticDataDetection(_:))]
+        for s in m.items.compactMap(\.submenu) { for it in s.items where it.action.map(links.contains) == true { s.removeItem(it) } }
         if t.isEditable, sel, let cases = m.items.first(where: { $0.submenu.map { holds($0, [#selector(NSResponder.uppercaseWord(_:))]) } == true })?.submenu,
            !holds(cases, [#selector(NSTextView.sentenceCase(_:))]) {
             let it = NSMenuItem(title: "Sentence Case", action: #selector(NSTextView.sentenceCase(_:)), keyEquivalent: "")
@@ -36,7 +39,8 @@ import AppKit
         if t.isEditable, sel { add("Cut", #selector(NSText.cut(_:))) }
         if copy, sel { add("Copy", #selector(NSText.copy(_:))) }
         if t.isEditable, canPaste { add("Paste", #selector(NSText.paste(_:))) }
-        if selectAll, !t.string.isEmpty, t.selectedRange().length < (t.string as NSString).length { add("Select All", #selector(NSText.selectAll(_:))) }
+        // The storage's length: `string` copies the text, which may be millions of characters.
+        if selectAll, let n = t.textStorage?.length, t.selectedRange().length < n { add("Select All", #selector(NSText.selectAll(_:))) }
         if !first.isEmpty, !m.items.isEmpty { m.insertItem(.separator(), at: 0) }
         for (i, it) in first.enumerated() { m.insertItem(it, at: i) }
         tidy(m)
@@ -97,24 +101,35 @@ extension NSTextView {
         return true
     }
 
+    /// By hand and not by the system's sentences: those do not end at a line, and a list is lines. Over UTF-16 units, one pass: a note
+    /// may be ten million characters long.
     nonisolated static func sentences(_ t: String) -> String {
-        let small = t.lowercased()
-        let shouted = t != small && t == t.uppercased() && small.count == t.count && t.filter(\.isLetter).count > 1
-        var out = Array(shouted ? small : t)
-        // By hand and not by the system's sentences: those do not end at a line, and a list is lines.
-        var begins = true
-        for i in out.indices {
-            let c = out[i]
-            if c.isNewline { begins = true; continue }
-            if c.isLetter || c.isNumber {
-                if begins, c.isLetter { let u = String(c).uppercased(); if u.count == 1 { out[i] = Character(u) } }
-                begins = false
-            } else if ".!?…".contains(c) {
-                // «3.5», «file.txt»: a full stop with no space after it ends nothing.
-                let next = i + 1 < out.count ? out[i + 1] : " "
-                if next.isWhitespace || "»”\"')".contains(next) { begins = true }
-            }
+        var u = Array(t.utf16)
+        func scalar(_ i: Int) -> Unicode.Scalar? { Unicode.Scalar(u[i]) }
+        // All in capitals: two of them at least and no small letter.
+        var capitals = 0, small = false
+        for s in t.unicodeScalars { if s.properties.isLowercase { small = true; break }; if s.properties.isUppercase { capitals += 1 } }
+        if capitals > 1, !small {
+            let low = Array(t.lowercased().utf16)
+            if low.count == u.count { u = low }
         }
-        return String(out)
+        let closing = Set("»”\"')".utf16), ends = Set(".!?…".utf16), lines: Set<UInt16> = [0x0A, 0x0D, 0x0B, 0x0C, 0x85, 0x2028, 0x2029]
+        var begins = true
+        for i in u.indices {
+            let c = u[i]
+            if lines.contains(c) { begins = true; continue }
+            if ends.contains(c) {
+                // «3.5», «file.txt»: a full stop with no space after it ends nothing.
+                if i + 1 == u.count || closing.contains(u[i + 1]) || scalar(i + 1)?.properties.isWhitespace == true { begins = true }
+                continue
+            }
+            guard begins, let s = scalar(i) else { continue }
+            if s.properties.isAlphabetic {
+                let up = Array(s.properties.uppercaseMapping.utf16)
+                if up.count == 1 { u[i] = up[0] }
+                begins = false
+            } else if s.properties.numericType != nil { begins = false }
+        }
+        return String(decoding: u, as: UTF16.self)
     }
 }
