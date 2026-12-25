@@ -172,6 +172,10 @@ MainActor.assumeIsolated {
         pbFile.releaseGlobally()
         try? FileManager.default.removeItem(atPath: pasted)
 
+        // 6b. A click anywhere on the pill that is no control's puts the keyboard in the text (2026-12-25: beside the files and in
+        // the margins it did nothing, and ⌘Return after it sent nothing).
+        checkClicks()
+
         // 6c. Undo in small steps, as Notes and TextEdit take them (Undo1212.swift).
         checkUndo1212(pasteboard: NSPasteboard.general)
         NSPasteboard.general.releaseGlobally()
@@ -193,6 +197,33 @@ extension Harness {
         if let v = view as? T { return v }
         for s in view.subviews { if let hit = find(type, in: s) { return hit } }
         return nil
+    }
+
+    func checkClicks() {
+        let file = NSTemporaryDirectory() + "ambo-click-\(getpid()).txt"
+        try? Data("x".utf8).write(to: URL(fileURLWithPath: file))
+        composer.addFiles([file])
+        window.contentView?.layoutSubtreeIfNeeded()
+        var free = 0, dead: [NSPoint] = [], y = composer.bounds.minY + 2
+        while y < composer.bounds.maxY {
+            for x in stride(from: composer.bounds.minX + 24, to: composer.bounds.maxX - 24, by: 12) {
+                let p = composer.convert(NSPoint(x: x, y: y), to: nil)
+                guard let hit = composer.hitTest(composer.superview?.convert(p, from: nil) ?? p) else { continue }
+                // What has a click of its own: the text, a file, a button.
+                if sequence(first: hit as NSView, next: \.superview).contains(where: { $0 is NSTextView || $0 is FileChip || $0 is NSControl }) { continue }
+                free += 1
+                window.makeFirstResponder(nil)
+                if let e = NSEvent.mouseEvent(with: .leftMouseDown, location: p, modifierFlags: [], timestamp: 0, windowNumber: window.windowNumber,
+                                              context: nil, eventNumber: 0, clickCount: 1, pressure: 1) { hit.mouseDown(with: e) }
+                if window.firstResponder !== tv { dead.append(NSPoint(x: x, y: y)) }
+            }
+            y += 4
+        }
+        check("the pill has free places to click", free > 50, true)
+        check("a click on every one of them puts the caret in the text (\(free))", dead.count, 0)
+        window.makeFirstResponder(tv)
+        _ = send()
+        try? FileManager.default.removeItem(atPath: file)
     }
 
     /// Delivers one key down as AppKit does: through the event queue, so NSApp.currentEvent is this event.

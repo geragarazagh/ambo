@@ -44,6 +44,7 @@ private enum Text {
     static let recover = "Recover"
     static let recentlyDeleted = "Recently Deleted"
     static let attach = "Attach File…"
+    static let send = "Send"
     static let stop = "Stop"
     static let window = "Window"
     static let help = "Help"
@@ -67,6 +68,7 @@ private enum Text {
     @objc optional func deleteChat(_ sender: Any?)
     @objc optional func toggleRecentlyDeleted(_ sender: Any?)
     @objc optional func attachFile(_ sender: Any?)
+    @objc optional func sendMessage(_ sender: Any?)
     @objc optional func stopChat(_ sender: Any?)
     @objc optional func makeTextBigger(_ sender: Any?)
     @objc optional func makeTextSmaller(_ sender: Any?)
@@ -192,6 +194,9 @@ enum CopyWords {
         // Siri's Conversation menu holds Open in New Window too; File keeps it as well (Mail and Notes put it there).
         chat.addItem(item(Text.openInNewWindow, #selector(ChatActions.openChatInNewWindow(_:))))
         chat.addItem(item(Text.attach, #selector(ChatActions.attachFile(_:)), "a", [.command, .shift]))
+        // ⌘Return sends under either Send with; as a menu's key it does so from the transcript and the chat list too, not only
+        // from the text (2026-12-25). Off (WindowPane, validateMenuItem), the key goes on to whatever has the keyboard.
+        chat.addItem(item(Text.send, #selector(ChatActions.sendMessage(_:)), "\r"))
         chat.addItem(item(Text.stop, #selector(ChatActions.stopChat(_:)), "."))
         chat.addItem(.separator())
         chat.addItem(item(Text.recover, #selector(ChatActions.recoverChat(_:))))

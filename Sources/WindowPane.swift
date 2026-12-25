@@ -497,6 +497,7 @@ import AppKit
 
     @objc func attachFile(_ sender: Any?) { composer.attach() }
     @objc func jumpToBottom(_ sender: Any?) { transcript.scrollToEnd() }
+    @objc func sendMessage(_ sender: Any?) { composer.send() }
     @objc func stopChat(_ sender: Any?) { controller?.stop() }
     @objc func makeTextBigger(_ sender: Any?) { transcript.zoomIn() }
     @objc func makeTextSmaller(_ sender: Any?) { transcript.zoomOut() }
@@ -588,6 +589,10 @@ import AppKit
             }
         }
         switch item.action {
+        case #selector(sendMessage(_:)):
+            // The menu looks in the main window too when Settings or a sheet has the keyboard: a draft must not go from there,
+            // nor from the search field, a chat's name or Find.
+            return !self.reads && !composer.isHidden && view.window?.isKeyWindow == true && !Self.typingElsewhere && composer.canSend
         case #selector(stopChat(_:)): return controller?.working ?? false
         case #selector(toggleShowWork(_:)):
             item.title = Menus.showWorkTitle(open: TranscriptView.anyWorkOpen)

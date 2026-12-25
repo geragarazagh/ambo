@@ -350,6 +350,17 @@ private enum Text {
 
     func focus() { window?.makeFirstResponder(textView) }
 
+    /// A click on the pill that no control took (beside the files, between the rows, in the margins) comes up here: the whole
+    /// pill is the field, so the keyboard goes to the text, its caret where it was (his word 2026-12-25).
+    override func mouseDown(with event: NSEvent) { focus() }
+
+    /// Chat ▸ Send, ⌘Return: the same as ⌘Return in the text, wherever in the window the keyboard is.
+    func send() { sendOrStop(fromReturn: true) }
+    /// Not while an input method composes: that Return is its own.
+    var canSend: Bool {
+        !textView.hasMarkedText() && (speaking || reading ? !Dictation.shared.sendAfter : hasContent)
+    }
+
     /// The text at the app's zoom, in percent of its 100 % size.
     func setTextScale(_ percent: CGFloat) {
         textView.setTextSize((Self.baseTextSize * percent / 100).rounded())
