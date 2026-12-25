@@ -35,7 +35,7 @@ private struct HugeText: UIViewRepresentable {
         layout.allowsNonContiguousLayout = true
         layout.addTextContainer(container)
         text.storage.addLayoutManager(layout)
-        let v = UITextView(frame: .zero, textContainer: container)
+        let v = SelectableTextView(frame: .zero, textContainer: container)
         // Left nil it reads as changed at every change of traits, and the whole text's attributes are walked again (Merum, Editor.swift).
         v.traitOverrides.typesettingLanguage = Locale.Language(identifier: "en")
         v.isEditable = false
@@ -57,7 +57,7 @@ private struct HugeText: UIViewRepresentable {
         weak var view: UITextView?
         var finds = 0
         func textView(_ v: UITextView, editMenuForTextInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu? {
-            SelectionMenu.menu(suggestedActions, in: v, range: ranges.first?.rangeValue ?? v.selectedRange)
+            SelectionMenu.menu(suggestedActions)
         }
     }
     func makeCoordinator() -> Coordinator { Coordinator() }

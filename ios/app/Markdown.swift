@@ -404,7 +404,7 @@ struct ProseView: UIViewRepresentable {
     }
 
     static func make(_ c: Coordinator) -> UITextView {
-        let v = UITextView()
+        let v = SelectableTextView()
         v.isEditable = false
         v.isSelectable = true
         v.isScrollEnabled = false
@@ -511,7 +511,7 @@ struct ProseView: UIViewRepresentable {
                     textView.selectedTextRange = nil
                 })
             }
-            return SelectionMenu.menu(suggestedActions, in: textView, range: range, own: own)
+            return SelectionMenu.menu(suggestedActions, own: own)
         }
     }
 }

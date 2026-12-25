@@ -1,7 +1,7 @@
-// The menu bar and the text fields' context menu. Menus: Apple's names and keys, only what this app does (Siri AI's
-// Conversation menu is the model for Chat). Banned everywhere : Writing Tools, AutoFill, Dictation,
-// Emoji & Symbols, Spelling and Grammar, Substitutions, Speech, Services. AppKit inserts some of these into the Edit
-// menu by itself; they are turned off at the source where a switch exists and taken out when the menu opens otherwise.
+// The menu bar. Menus: Apple's names and keys, only what this app does (Siri AI's Conversation menu is the model for Chat). Not in
+// the menu bar: Writing Tools, AutoFill, Dictation, Emoji & Symbols, Spelling and Grammar, Substitutions, Speech; AppKit inserts some
+// of these into the Edit menu by itself, and they are turned off at the source where a switch exists and taken out when the menu
+// opens otherwise. The context menu of a text has them: TextMenu.swift.
 import AppKit
 
 private enum Text {
@@ -274,40 +274,19 @@ enum CopyWords {
         return pb.availableType(from: [.string, .fileURL, .png, .tiff] + Intake.whole.map(\.type)) != nil
     }
 
-    /// The checks and automatic replacements, all off until the person turns one on in the context menu; what was turned on
-    /// holds in every field and after a launch (AppKit forgets it with the view).
-    static let checks: [String] = ["continuousSpellCheckingEnabled", "grammarCheckingEnabled", "automaticSpellingCorrectionEnabled", "automaticQuoteSubstitutionEnabled",
-                                   "automaticDashSubstitutionEnabled", "automaticTextReplacementEnabled", "smartInsertDeleteEnabled"]
+    /// The checks and automatic replacements, all off until the person turns one on in the context menu (WritingTextView keeps it).
     static func strip(_ t: NSTextView) {
-        for k in checks { t.setValue(UserDefaults.standard.bool(forKey: "text.\(k)"), forKey: k) }
+        for k in WritingTextView.kept { t.setValue(false, forKey: k) }
         t.isAutomaticLinkDetectionEnabled = false
         t.isAutomaticDataDetectionEnabled = false
         t.isAutomaticTextCompletionEnabled = false
         t.inlinePredictionType = .no
     }
-    static func keep(_ t: NSTextView) {
-        for k in checks { UserDefaults.standard.set(t.value(forKey: k) as? Bool ?? false, forKey: "text.\(k)") }
-    }
 }
 
-/// A text the person writes in: the switches of the context menu are kept (TextMenu.checks).
-class WritingTextView: NSTextView {
-    override func toggleContinuousSpellChecking(_ s: Any?) { super.toggleContinuousSpellChecking(s); TextMenu.keep(self) }
-    override func toggleGrammarChecking(_ s: Any?) { super.toggleGrammarChecking(s); TextMenu.keep(self) }
-    override func toggleAutomaticSpellingCorrection(_ s: Any?) { super.toggleAutomaticSpellingCorrection(s); TextMenu.keep(self) }
-    override func toggleAutomaticQuoteSubstitution(_ s: Any?) { super.toggleAutomaticQuoteSubstitution(s); TextMenu.keep(self) }
-    override func toggleAutomaticDashSubstitution(_ s: Any?) { super.toggleAutomaticDashSubstitution(s); TextMenu.keep(self) }
-    override func toggleAutomaticTextReplacement(_ s: Any?) { super.toggleAutomaticTextReplacement(s); TextMenu.keep(self) }
-    override func toggleSmartInsertDelete(_ s: Any?) { super.toggleSmartInsertDelete(s); TextMenu.keep(self) }
-
-    override func menu(for event: NSEvent) -> NSMenu? {
-        let system = super.menu(for: TextMenu.event(event, onSelectionOf: self))
-        return TextMenu.menu(for: self, canPaste: TextMenu.pasteboardHasContent, system: system)
-    }
-}
-
-/// The window's field editor (search field, rename field).
-final class PlainFieldEditor: WritingTextView {
+/// The window's field editor (search field, rename field). The composer's substitutions are not its: curly quotes in words to find
+/// find nothing.
+final class PlainFieldEditor: NSTextView {
     static func make() -> PlainFieldEditor {
         let f = PlainFieldEditor(frame: .zero)
         f.isFieldEditor = true
@@ -316,4 +295,7 @@ final class PlainFieldEditor: WritingTextView {
         return f
     }
     override func paste(_ sender: Any?) { pasteAsPlainText(sender) }
+    override func menu(for event: NSEvent) -> NSMenu? {
+        TextMenu.menu(for: self, event, canPaste: TextMenu.pasteboardHasContent) { super.menu(for: $0) }
+    }
 }

@@ -142,6 +142,7 @@ final class TranscriptView: NSView {
     private func setUp() {
         textView.textLayoutManager?.delegate = fragmentProvider
         textView.isEditable = false
+        textView.writingToolsBehavior = .none   // for a text one writes
         textView.isSelectable = true
         textView.isRichText = true
         textView.importsGraphics = false
@@ -1718,8 +1719,7 @@ final class TranscriptTextView: NSTextView {
         guard hasSelection else { menu.allowsContextMenuPlugIns = false; menu.automaticallyInsertsWritingToolsItems = false; return menu }
         let own = menu.items
         menu.removeAllItems()
-        return TextMenu.menu(for: self, own: own, edits: false, canPaste: false,
-                             system: super.menu(for: TextMenu.event(event, onSelectionOf: self)))
+        return TextMenu.menu(for: self, event, own: own, edits: false, canPaste: false) { super.menu(for: $0) }
     }
 
     @objc private func copyLink(_ sender: NSMenuItem) {

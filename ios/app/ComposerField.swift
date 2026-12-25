@@ -97,7 +97,7 @@ struct ComposerField: UIViewRepresentable {
             field.text = v.text
         }
         func textView(_ v: UITextView, editMenuForTextInRanges ranges: [NSValue], suggestedActions: [UIMenuElement]) -> UIMenu? {
-            SelectionMenu.menu(suggestedActions, in: v, range: ranges.first?.rangeValue ?? v.selectedRange)
+            SelectionMenu.menu(suggestedActions)
         }
         func textViewDidBeginEditing(_ v: UITextView) { field.onEditing(true) }
         func textViewDidEndEditing(_ v: UITextView) { field.onEditing(false) }
@@ -176,6 +176,7 @@ final class PasteTextView: UITextView {
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(menuUp) || action == #selector(menuDown) { return menu != nil }
+        if action == #selector(selectAll(_:)) { return SelectionMenu.selectsAll(self) }
         // Pictures and files too, which a text view does not offer to paste. Asking the count shows no «Allow Paste».
         if action == #selector(paste(_:)) { return isEditable && UIPasteboard.general.numberOfItems > 0 }
         return super.canPerformAction(action, withSender: sender)

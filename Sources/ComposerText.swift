@@ -66,6 +66,7 @@ final class ComposerTextView: WritingTextView {
         t.textContainer?.widthTracksTextView = true
         t.allowedWritingToolsResultOptions = .plainText
         TextMenu.strip(t)
+        t.takeSwitches()
         return t
     }
 
@@ -301,6 +302,10 @@ final class ComposerTextView: WritingTextView {
     override func uppercaseWord(_ s: Any?) { if !recase("Make Upper Case", { $0.localizedUppercase }) { super.uppercaseWord(s) } }
     override func lowercaseWord(_ s: Any?) { if !recase("Make Lower Case", { $0.localizedLowercase }) { super.lowercaseWord(s) } }
     override func capitalizeWord(_ s: Any?) { if !recase("Capitalize", { $0.localizedCapitalized }) { super.capitalizeWord(s) } }
+
+    override func menu(for event: NSEvent) -> NSMenu? {
+        TextMenu.menu(for: self, event, canPaste: TextMenu.pasteboardHasContent) { super.menu(for: $0) }
+    }
 
     /// The quotes in the text, which Writing Tools must not touch (Composer, the text's delegate).
     func quoteRanges(in range: NSRange) -> [NSRange] {

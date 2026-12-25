@@ -461,6 +461,7 @@ final class TextFileView: FileTileView {
         super.init(a)
         body.isEditable = false
         body.isSelectable = true
+        body.writingToolsBehavior = .none   // for a text one writes
         body.drawsBackground = false
         body.font = a.font
         body.textColor = .labelColor
@@ -501,7 +502,7 @@ final class TextFileView: FileTileView {
         /// Words chosen in it: a text's menu. Else the file's.
         override func menu(for event: NSEvent) -> NSMenu? {
             guard selectedRange().length > 0 else { return tile?.attachment?.menu }
-            return TextMenu.menu(for: self, canPaste: false, system: super.menu(for: event))
+            return TextMenu.menu(for: self, event, canPaste: false) { super.menu(for: $0) }
         }
         override func mouseDown(with event: NSEvent) {
             tile?.active = true
