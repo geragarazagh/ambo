@@ -765,14 +765,16 @@ private struct FeedRowView: View {
         guard !tops.isEmpty, bounds.width > 0, let onSpot else { return }
         let eye = bounds.minY + bars.top, i = row(at: eye)
         guard !follows, gap > 2, i < rows.count else { return onSpot(nil) }
-        onSpot(FeedSpot(row: rows[i].id, down: (eye - top(i)) / max(1, bottom(i) - top(i))))
+        let live = rows[i].id.hasPrefix(FeedSpot.live)
+        onSpot(FeedSpot(row: rows[i].id, down: (eye - top(i)) / max(1, bottom(i) - top(i)),
+                        after: live ? rows[..<i].last { !$0.id.hasPrefix(FeedSpot.live) }?.id : nil))
     }
 
     func goToSpot() {
         guard let wanted = spot, bounds.width > 0, !tops.isEmpty else { return }
         spot = .some(nil)
         // Its row gone (the chat cleared, a message taken back): the end, as for a chat never read.
-        guard let s = wanted, let i = rows.firstIndex(where: { $0.id == s.row }) else { return }
+        guard let s = wanted, let i = s.index(in: rows) else { return }
         follows = false
         while first > 0, first > i || top(i) < bounds.height { fill(bounds.height, seconds: 0) }
         move(to: min(max(top(i) + s.down * (bottom(i) - top(i)) - bars.top, lowest), highest))

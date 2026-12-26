@@ -657,7 +657,8 @@ final class AmboModel {
             if let f = found, f.chat == id, !f.settled { found = settled(f, in: c) }
             if c.busy { working = id } else if working == id { working = nil; sayAnswer(c) }
             // An answer still being written has no beginning to come back to: the feed follows it.
-            if waits == id, !c.busy, let m = FeedStart.message(in: c) { starts += 1; start = FeedStart(chat: id, message: m, count: starts) }
+            // A search leads to its own place.
+            if waits == id, !c.busy, found?.chat != id, let m = FeedStart.message(in: c) { starts += 1; start = FeedStart(chat: id, message: m, count: starts) }
             if waits == id { waits = nil }
             returned = false
             current = c

@@ -7,7 +7,20 @@ import Foundation
 struct FeedSpot: Codable, Equatable {
     var row: String
     var down: Double
+    /// The row before the answer being written, when the place is inside one: its rows are «streaming-…» until it is a message.
+    var after: String? = nil
     var left = Date()
+
+    /// The row among those the chat has now.
+    func index(in rows: [FeedRow]) -> Int? {
+        guard row.hasPrefix(Self.live) else { return rows.firstIndex { $0.id == row } }
+        let from: Int
+        if let after { guard let i = rows.firstIndex(where: { $0.id == after }) else { return nil }; from = i + 1 } else { from = 0 }
+        // The same piece of the first answer after that row, finished since or not.
+        let piece = row.dropFirst(Self.live.count - 1)
+        return rows[from...].firstIndex { $0.id.hasSuffix(piece) }
+    }
+    static let live = "streaming-"
 }
 
 /// The answer an opened chat begins at: its message, once for each opening.

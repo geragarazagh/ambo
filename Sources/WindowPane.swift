@@ -255,6 +255,7 @@ import AppKit
     private func sessionChanged() {
         guard reads, !pendingLoad, let now = controller?.chat?.messages.count, now != sessionCount else { return }
         let place = transcript.place()
+        if let id = controller?.id { places[id] = place }   // an older place would take a reader at the end back up
         loadTranscript()
         if let place { transcript.restore(place) }
     }
