@@ -1,4 +1,5 @@
 import AppKit
+import Synchronization
 import Quartz
 
 private enum Text {
@@ -131,7 +132,7 @@ final class TranscriptView: NSView {
         let size = Self.zoomSizes[Self.zoomStep]
         context = TranscriptContext(bodySize: size)
         renderer = MarkdownRenderer(style: MarkdownStyle(size: size), context: context, containerWidth: Self.columnWidth)
-        textView = TranscriptTextView(usingTextLayoutManager: true)
+        textView = TranscriptTextView.make()
         super.init(frame: frameRect)
         context.view = self
         setUp()
@@ -1681,11 +1682,41 @@ private enum ComposerKeys {
     }
 }
 
+/// The container of a text that must stay on TextKit 2 (TranscriptTextView.make).
+final class TextKit2Container: NSTextContainer {
+    override var layoutManager: NSLayoutManager? {
+        get { Self.refused("container"); return nil }
+        set { super.layoutManager = newValue }
+    }
+    /// The first twenty of a run are enough to know who asks; one that asked at every redraw would fill the log.
+    private static let told = Mutex(0)
+    static func refused(_ what: String) {
+        guard told.withLock({ $0 += 1; return $0 <= 20 }) else { return }
+        let stack = Thread.callStackSymbols.dropFirst(2).prefix(16).map { $0.split(separator: " ", omittingEmptySubsequences: true).dropFirst().joined(separator: " ") }
+        Diag.log("text.engine", ["asked": what, "stack": stack.joined(separator: " | ")])
+    }
+}
+
 /// The transcript's text view: read-only, plain-text copy; its context menu is Quote / Copy / Select All and, over chosen
 /// words, the system's own items for a text that is read (TextMenu.swift).
 @MainActor
 final class TranscriptTextView: NSTextView {
     weak var owner: TranscriptView?
+
+    /// TextKit 2 for good. AppKit turns such a view to TextKit 1 the moment anybody reads its layoutManager or its container's
+    /// (the two ways in found on macOS 27.2), and never back: on 2026-12-26 every bubble, picture and file row was gone until the next
+    /// launch, since TextKit 2 alone draws them. So both say there is none, and the log says who asked («text.engine»).
+    static func make() -> TranscriptTextView {
+        let content = NSTextContentStorage(), layout = NSTextLayoutManager()
+        content.addTextLayoutManager(layout)
+        layout.textContainer = TextKit2Container(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        let view = TranscriptTextView(frame: .zero, textContainer: layout.textContainer)
+        view.content = content
+        return view
+    }
+    /// Held here: neither the view nor the layout manager keeps the storage alive when it was made by hand.
+    private var content: NSTextContentStorage?
+    override var layoutManager: NSLayoutManager? { TextKit2Container.refused("view"); return nil }
 
     /// A rich text view takes the Quick Look panel when it is first responder (AppKit's Quick Look of selected
     /// attachments) and shows «No items selected»: the attachments here are views, opened through onPreview. Declined,

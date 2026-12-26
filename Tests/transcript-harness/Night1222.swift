@@ -101,6 +101,13 @@ extension Harness {
         window.setContentSize(NSSize(width: 1000, height: 420))
         pump(window, view, 0.1)
         expect(view.debugPinned && view.distanceFromBottom < 1, "the window made lower keeps the end in sight (\(view.distanceFromBottom))")
+
+        // Somebody reads the text's layoutManager or its container's: AppKit turned the view to TextKit 1 for good, and every
+        // bubble, picture and file row was gone (2026-12-26).
+        let text = view.debugTextView
+        _ = text.layoutManager; _ = text.value(forKey: "layoutManager"); _ = text.textContainer?.layoutManager
+        settle(window, view)
+        expect(text.textLayoutManager != nil, "asked for a layoutManager, the transcript stays on TextKit 2")
         window.close()
     }
 }
