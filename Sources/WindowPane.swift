@@ -270,7 +270,10 @@ import AppKit
             transcript.beginAssistant(id: m?.id ?? UUID(), date: m?.date ?? Date())
             transcript.appendAssistant(s)
         }
-        if waits, !c.busy { transcript.showAnswerStart() } else if let p = places[c.id] { transcript.restore(p) }
+        // Left scrolled up, it opens there whatever was answered since: the reader was reading, and the end is a click away
+        // (the owner's word 2026-12-26, on both devices). Left at its end: at the beginning of the answer that came.
+        if let p = places[c.id], transcript.restore(p) { return }
+        if waits, !c.busy { transcript.showAnswerStart() }
     }
 
     /// The chat shown has an answer the user has not read: as it was when the pane took the chat, since showing it reads

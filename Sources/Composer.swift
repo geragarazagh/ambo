@@ -591,6 +591,8 @@ extension Composer: DictationField {
 
     /// After all that is there, wherever the caret stands (put into the middle of a sentence being edited, a dictation broke it);
     /// one step of Undo. The caret, or what is selected, stays where the person is typing, unless that is the end.
+    func copied(_ files: [String]) { addFiles(files) }
+
     func dictated(_ text: String) {
         if textView.hasMarkedText() { textView.unmarkText(); textView.inputContext?.discardMarkedText() }
         let here = textView.selectedRange(), atEnd = here.location >= (textView.string as NSString).length

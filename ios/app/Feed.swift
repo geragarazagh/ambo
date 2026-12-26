@@ -249,6 +249,8 @@ struct Feed: UIViewRepresentable {
     let sends: Int
     /// What a search found, gone to once.
     let place: FeedPlace?
+    /// The beginning of the answer that waited, gone to once.
+    let start: FeedStart?
     let model: AmboModel
     let away: (Bool) -> Void
     let reachedEnd: () -> Void
@@ -263,6 +265,10 @@ struct Feed: UIViewRepresentable {
         v.onEnd = reachedEnd
         v.quote = model.reads(route) ? nil : { model.quote($0, in: route) }
         v.opener = opener
+        if let chat {
+            v.spot = v.spot ?? .some(place == nil ? model.places[chat] : nil)
+            v.onSpot = { model.places[chat] = $0 }
+        }
         v.content = { row in
             AnyView(FeedRowView(row: row, chat: chat, onLine: onLine)
                 .environment(model)
@@ -278,7 +284,12 @@ struct Feed: UIViewRepresentable {
                                                         right: flip ? insets.leading : insets.trailing), animation: context.transaction.animation)
         v.bringToEnd(jumps: jumps, sends: sends)
         v.go(to: place)
+        v.goToSpot()
+        v.go(to: start)
     }
+
+    /// The chat is left: SwiftUI takes the screen apart.
+    static func dismantleUIView(_ v: FeedView, coordinator: ()) { v.leave() }
 }
 
 /// A row that is not prose, which is a text view of its own (ProseView).
@@ -590,6 +601,8 @@ private struct FeedRowView: View {
             keepFilling()
         }
         goToPlace()
+        goToSpot()
+        goToStart()
         guard !tops.isEmpty else { return }
         // The user came near the first row that stands here before the rest was measured.
         let above = bounds.minY - top(first)
@@ -703,6 +716,7 @@ private struct FeedRowView: View {
         if follows, gap > 0.5 { setContentOffset(CGPoint(x: 0, y: highest), animated: true) }
         setNeedsLayout()
         look()
+        leave()
     }
 
     /// The tap on the status bar: the chat's real beginning, all of it measured.
@@ -717,6 +731,7 @@ private struct FeedRowView: View {
     /// To what a search found, once for each opening: before the first frame, so the chat is never seen at its end first.
     func go(to p: FeedPlace?) {
         guard let p, p.count != placed else { return }
+        spot = .some(nil)   // the search leads elsewhere
         target = p
         goToPlace()
     }
@@ -735,6 +750,58 @@ private struct FeedRowView: View {
         if gap > max(240, bounds.height / 3) { onAway?(true) }
         Diag.log("feed.found", ["row": p.row, "rows": rows.count])
         if let v = shown[p.row]?.view { UIAccessibility.post(notification: .layoutChanged, argument: v) }
+    }
+
+    // MARK: where the chat was left, and the answer that waited (ReadingPlace.swift)
+
+    /// The place to open at: nil until the feed is told, then taken once.
+    var spot: FeedSpot??
+    var onSpot: ((FeedSpot?) -> Void)?
+    private var begin: FeedStart?, begun = 0
+
+    /// Tells where the reader stands now; at the end there is no place to keep. At every stop of the finger too: iOS ends
+    /// an app in the background without a word.
+    func leave() {
+        guard !tops.isEmpty, bounds.width > 0, let onSpot else { return }
+        let eye = bounds.minY + bars.top, i = row(at: eye)
+        guard !follows, gap > 2, i < rows.count else { return onSpot(nil) }
+        onSpot(FeedSpot(row: rows[i].id, down: (eye - top(i)) / max(1, bottom(i) - top(i))))
+    }
+
+    func goToSpot() {
+        guard let wanted = spot, bounds.width > 0, !tops.isEmpty else { return }
+        spot = .some(nil)
+        // Its row gone (the chat cleared, a message taken back): the end, as for a chat never read.
+        guard let s = wanted, let i = rows.firstIndex(where: { $0.id == s.row }) else { return }
+        follows = false
+        while first > 0, first > i || top(i) < bounds.height { fill(bounds.height, seconds: 0) }
+        move(to: min(max(top(i) + s.down * (bottom(i) - top(i)) - bars.top, lowest), highest))
+        arrange()
+        if gap > max(240, bounds.height / 3) { onAway?(true) }
+        Diag.log("feed.kept", ["row": s.row])
+    }
+
+    /// From the end to the beginning of an answer longer than the screen, some lines of what led to it left in sight. A reader who
+    /// is not at the end is never moved.
+    func go(to s: FeedStart?) {
+        guard let s, s.count != begun else { return }
+        begin = s
+        goToStart()
+    }
+    private func goToStart() {
+        guard let s = begin, bounds.width > 0, !tops.isEmpty, let i = rows.firstIndex(where: { $0.id.hasPrefix("\(s.message)-") }) else { return }
+        begin = nil
+        begun = s.count
+        guard follows, !byHand else { return }
+        while first > 0, first > i || top(i) < bounds.height { fill(bounds.height, seconds: 0) }
+        let y = top(i) + rows[i].gap
+        guard contentSize.height - y > window_ else { return }   // all of it is in sight from the end
+        follows = false
+        move(to: min(max(y - bars.top - window_ * 0.12, lowest), highest))
+        arrange()
+        if gap > max(240, bounds.height / 3) { onAway?(true) }
+        Diag.log("feed.start", ["row": rows[i].id, "rows": rows.count])
+        if let v = shown[rows[i].id]?.view { UIAccessibility.post(notification: .layoutChanged, argument: v) }
     }
 
     /// How far down its row the words stand. Prose is laid out for it; the rest is reckoned by lines, exact enough for a place a third
@@ -766,7 +833,7 @@ private struct FeedRowView: View {
         guard let counts, counts != (jumps, sends) else { return }
         follows = true
         onAway?(false)
-        if counts.jumps != jumps { glide(to: highest) } else { setContentOffset(bounds.origin, animated: false); move(to: highest); arrange() }
+        if counts.jumps != jumps { glide(to: highest) } else { setContentOffset(bounds.origin, animated: false); move(to: highest); arrange(); leave() }
     }
 
     /// An animated scroll over at most a screen and a half, the rest skipped (Messages' way): the rows between are not made in passing.

@@ -238,6 +238,16 @@ final class AmboModel {
     private(set) var found: Found?
     @ObservationIgnored private var founds = 0
 
+    /// Where each chat was left (ReadingPlace.swift).
+    @ObservationIgnored let places = ReadingPlaces()
+    /// The answer the open chat begins at.
+    private(set) var start: FeedStart?
+    @ObservationIgnored private var starts = 0
+    /// The chat now opening has an answer not read yet: as the list had it when the chat was opened, since opening reads it.
+    @ObservationIgnored private var waits: UUID?
+    /// Back from the background with a chat on the screen: an answer that ended meanwhile was not seen, though the chat is open.
+    @ObservationIgnored private var returned = false
+
     @ObservationIgnored private let session = MacSession()
     let dictation = PhoneDictation()
     @ObservationIgnored private var retry: Task<Void, Never>?
@@ -349,6 +359,7 @@ final class AmboModel {
     // MARK: - Life
 
     func becameActive() {
+        if !active { returned = true }
         active = true
         unreached = false
         if let kept = Outbox.again() {
@@ -608,6 +619,7 @@ final class AmboModel {
             if active, case .chat(let id)? = selection, id != heldUnread, let i = chats.firstIndex(where: { $0.id == id }), chats[i].unread == true {
                 chats[i].unread = nil
                 mark(id, unread: false)
+                if returned { waits = id }
             }
             // The open chat's title and pin follow the list (a rename on the Mac shows here at once).
             if let c = current, let row = chat(c.id) {
@@ -644,6 +656,10 @@ final class AmboModel {
             if seen.count > 20 { seen.removeFirst() }
             if let f = found, f.chat == id, !f.settled { found = settled(f, in: c) }
             if c.busy { working = id } else if working == id { working = nil; sayAnswer(c) }
+            // An answer still being written has no beginning to come back to: the feed follows it.
+            if waits == id, !c.busy, let m = FeedStart.message(in: c) { starts += 1; start = FeedStart(chat: id, message: m, count: starts) }
+            if waits == id { waits = nil }
+            returned = false
             current = c
             if let o = opening, o.id == id {
                 opening = nil
@@ -789,6 +805,9 @@ final class AmboModel {
         let shown: UUID? = if case .chat(let id)? = selection { id } else { nil }
         PhoneAudio.shared.left(for: shown)
         found = nil
+        start = nil
+        waits = nil
+        returned = false
         guard case .chat(let id)? = selection else {
             if selection == nil { current = nil }
             return
@@ -802,6 +821,7 @@ final class AmboModel {
             return
         }
         let row = chat(id)
+        if row?.unread == true { waits = id }
         var c = OpenChat(id: id, title: row?.title ?? "", model: row?.model ?? "", effort: row?.effort ?? "")
         c.modelName = row?.modelName ?? ""
         c.provider = row?.provider ?? ""

@@ -58,6 +58,8 @@ cp uitests/fixtures/list-chat.md $rt-usage
 rm -rf $u
 
 amb stop --force >/dev/null 2>&1 || true
+# A folder another run chose for the copy may be gone, and then no chat starts (2026-12-26; as Tests/selftest does).
+defaults delete com.geragaraza.ambo.test workingFolder 2>/dev/null || true
 sleep 1
 # Every run from an empty chat list: the chats earlier runs made («Fake chat about testing» and the like) and changed
 # (renamed, pinned) stayed in the copy's folder, so a run's result hung on the runs before it (2026-12-15: 33

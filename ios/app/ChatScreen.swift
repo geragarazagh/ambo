@@ -361,7 +361,8 @@ struct Transcript: View {
             let (rows, place) = FeedPlace.mark(all, model.found.flatMap { $0.chat == c?.id ? $0 : nil })
             let jump = feedJump
             GeometryReader { g in
-                Feed(rows: rows, route: route, chat: c?.id, insets: EdgeInsets(top: g.safeAreaInsets.top, leading: 0, bottom: g.safeAreaInsets.bottom, trailing: 0), jumps: jump.taps, sends: model.sends, place: place, model: model,
+                Feed(rows: rows, route: route, chat: c?.id, insets: EdgeInsets(top: g.safeAreaInsets.top, leading: 0, bottom: g.safeAreaInsets.bottom, trailing: 0), jumps: jump.taps, sends: model.sends, place: place,
+                     start: model.start.flatMap { $0.chat == c?.id ? $0 : nil }, model: model,
                      // A moment later: the feed may say it while SwiftUI updates this very screen.
                      away: { on in DispatchQueue.main.async { jump.set(on) } },
                      // Once per open, after open.shown (AmboModel): the feed's end was drawn in sight.

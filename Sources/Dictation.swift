@@ -20,6 +20,8 @@ import Security
     /// Nothing will come: STT is recording for another app (`busy`), or it failed or ended. `kept`: STT said so itself of a
     /// recording it has.
     func dictationFailed(busy: Bool, kept: Bool)
+    /// Copied while the person speaks (STT's copied.swift): attached as if put there by hand, so its place is marked too.
+    func copied(_ files: [String])
     /// The chat in the composer now.
     var dictationChat: UUID? { get }
 }
@@ -262,7 +264,7 @@ import Security
         let takes = front() != nil || (stopped == nil && since != nil && field != nil && NSApp.isActive && !typingElsewhere())
         guard takes != told else { return }
         told = takes
-        say(["do": "takes", "on": takes])
+        say(["do": "takes", "on": takes, "files": true])
     }
 
     private func connect() {
@@ -456,6 +458,9 @@ import Security
                 let l = Float(d["level"] as? Double ?? 0)
                 levels += [l, l]
             }
+        case "copied":
+            guard stopped == nil, case .recording = state, (d["take"] as? Int) == take else { return }
+            field?.copied((d["files"] as? [String] ?? []).filter { FileManager.default.fileExists(atPath: $0) })
         case "reading":
             ended()
             show(.reading)
