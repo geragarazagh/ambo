@@ -46,6 +46,8 @@ home folder.
   Settings ▸ Chats says for how long it is kept (RecentlyDeleted.swift). Deleted there, it goes for good with its agent's
   session on disk: SessionFiles.swift. Quotes in a message, shared with the phone:
   QuoteText.swift.
+- A file attached to a message goes to the model as its path. A UTF-8 text file whose first line is `<!-- ambo: send as text -->`
+  goes as its text (up to 2 MB; Engine.swift, PromptText): for what an agent has gathered to be read whole.
 - Chats: `~/.local/share/ambo/chats/<uuid>.json`, one plain JSON file per chat, written atomically by the app.
   `AMBO_DATA_DIR` points a test copy (`TEST=1 ./build`) and its command line at another folder; the real app never
   takes one (Store.swift, `root`), and its command line refuses to run with it set. Use a test copy for anything scripted.

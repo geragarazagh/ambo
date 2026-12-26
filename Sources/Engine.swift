@@ -129,9 +129,28 @@ enum EffortLevel {
 }
 
 /// What the user typed, as the model receives it: the quote as a Markdown blockquote first, then the message,
-/// then one absolute path per attachment line. Paths, never file bytes: the model opens what it needs with its
-/// own tools, so fifty videos cost fifty lines.
+/// then one absolute path per attachment line. Paths, not file bytes: the model opens what it needs with its
+/// own tools, so fifty videos cost fifty lines. But for a text file that asks for it in its first line (`asText`): its
+/// text stands in the message. A path is an offer, and a model given 23 files opened 19 and said nothing of the other
+/// four (2026-12-26); what was gathered to be read whole must not depend on that.
 enum PromptText {
+    static let asText = "<!-- ambo: send as text -->"
+    /// Past this a file goes as its path all the same: 966 KB of mixed Russian and English were 322 thousand tokens
+    /// (2026-12-26), and a model's window is a million at most.
+    static let asTextLimit = 2_000_000
+
+    /// The text of a file that asks to be sent as text; nil for every other file, which costs a read of a few bytes.
+    static func fileText(_ path: String) -> String? {
+        FarDisk.ask(path, nil) {
+            guard let f = FileHandle(forReadingAtPath: path) else { return nil }
+            defer { try? f.close() }
+            let mark = Data(asText.utf8)
+            guard (try? f.read(upToCount: mark.count)) == mark,
+                  let rest = try? f.read(upToCount: asTextLimit + 1), rest.count <= asTextLimit else { return nil }
+            return String(data: rest, encoding: .utf8)?.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+    }
+
     static func compose(text: String, attachments: [String], quote: String?) -> String {
         var parts: [String] = []
         if let quote, !quote.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -139,7 +158,10 @@ enum PromptText {
             parts.append(lines.map { $0.isEmpty ? ">" : "> " + $0 }.joined(separator: "\n"))
         }
         if !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { parts.append(text) }
-        if !attachments.isEmpty { parts.append(attachments.joined(separator: "\n")) }
+        let read = attachments.map { ($0, fileText($0)) }
+        let paths = read.filter { $0.1 == nil }.map(\.0)
+        if !paths.isEmpty { parts.append(paths.joined(separator: "\n")) }
+        for case let (path, text?) in read { parts.append("<attached_file path=\"\(path)\">\n\(text)\n</attached_file>") }
         return parts.joined(separator: "\n\n")
     }
 }

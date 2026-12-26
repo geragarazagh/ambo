@@ -32,6 +32,8 @@ ambo-cli send CHAT "text" [--attach FILE] [--wait [--timeout S]]   # `-` instead
 ambo-cli interrupt CHAT                         # stops the running turn
 ```
 
+An attached file goes to the model as its path, to be opened or not. A UTF-8 text file whose first line is `<!-- ambo: send as text -->` goes as its text (up to 2 MB), so the model has all of it.
+
 `search` looks through the chats, then Recently Deleted (marked `deleted`), then the sessions of Claude Code, Antigravity and Codex on this Mac that no chat holds (marked `session`, number 0); under each stands the line it was found in. A session is only read: `cat ID`.
 
 ## Starting a chat from a script
