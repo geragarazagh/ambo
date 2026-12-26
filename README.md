@@ -6,6 +6,8 @@ GUI for Antigravity, Claude Code and Codex on Mac, iPhone and iPad.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/scene.webp"><img src="docs/scene-light.webp" width="830" alt="Ambo with eight chats from the history of computing, each at the time that spells its year; open is Ada Lovelace’s program of 1843, run as printed, with its two wrong lines in a table"></picture>
 
+The agents read and change files and run commands anywhere on the Mac, without asking first.
+
 Apple silicon Mac; iPhone; iPad. The iPhone and iPad app needs Ambo on a Mac. Ambo is not affiliated with Google, Anthropic or OpenAI.
 
 ## Install
