@@ -316,7 +316,7 @@ private enum Text {
     }
 
     /// Files from a paste, a drop or the Open panel: one undo step that takes them off again, named for how they came.
-    func addFiles(_ paths: [String], pasted: Bool = false) {
+    func addFiles(_ paths: [String], pasted: Bool = false, focus: Bool = true) {
         let have = chips.paths
         var fresh: [String] = []
         for p in paths where !have.contains(p) {
@@ -326,7 +326,7 @@ private enum Text {
             if !own || !(have + fresh).contains(where: { SameFile.are(URL(fileURLWithPath: $0), URL(fileURLWithPath: p)) }) { fresh.append(p) }
         }
         if !fresh.isEmpty { setChips(have + fresh, action: pasted ? Text.pasteStep : Text.attachStep) }
-        window?.makeFirstResponder(textView)
+        if focus { window?.makeFirstResponder(textView) }
     }
 
     /// The chips changed by the user's hand, as one step of the window's Edit ▸ Undo; undoing it registers the redo.
@@ -591,9 +591,9 @@ extension Composer: DictationField {
 
     /// After all that is there, wherever the caret stands (put into the middle of a sentence being edited, a dictation broke it);
     /// one step of Undo. The caret, or what is selected, stays where the person is typing, unless that is the end.
-    func copied(_ files: [String]) { addFiles(files) }
-
-    func dictated(_ text: String) {
+    func dictated(_ text: String, files: [String]) {
+        addFiles(files, pasted: true, focus: false)
+        guard !text.isEmpty else { return }
         if textView.hasMarkedText() { textView.unmarkText(); textView.inputContext?.discardMarkedText() }
         let here = textView.selectedRange(), atEnd = here.location >= (textView.string as NSString).length
         append(text)

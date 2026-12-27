@@ -40,7 +40,8 @@ home folder.
   Settings.swift, Accounts.swift and Welcome.swift (first launch, the CLIs installed and signed in), CLIUpdates.swift
   (the CLIs kept up to date by their own updaters, when their chats are at rest).
 - Dictation: STT, the author's dictation app, recognises; nothing of it is built in. On the Mac Dictation.swift (the
-  connection) and Composer.swift (the microphone becomes «stop», the text stays free); on the phone ios/app/Dictation.swift (records, keeps the sound until the
+  connection) and Composer.swift (the microphone becomes «stop», the text stays free); what was copied while speaking comes with the
+  words, files, pictures and texts too long for the field as attachments (`Intake.handed`); on the phone ios/app/Dictation.swift (records, keeps the sound until the
   Mac has answered, sends it as it is said: RemoteWire.swift, `sound`).
 - Delete puts a chat into Recently Deleted (Store.swift, `deleted`), where nothing of it runs; a message or Recover brings it back,
   Settings ▸ Chats says for how long it is kept (RecentlyDeleted.swift). Deleted there, it goes for good with its agent's

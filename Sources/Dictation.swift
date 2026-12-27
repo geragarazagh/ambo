@@ -15,13 +15,11 @@ import Security
 @MainActor protocol DictationField: AnyObject {
     /// The state changed (`Dictation.shared.state`).
     func dictationChanged()
-    /// The words, to be put after what is typed.
-    func dictated(_ text: String)
+    /// The words, to be put after what is typed, and the files copied while they were said.
+    func dictated(_ text: String, files: [String])
     /// Nothing will come: STT is recording for another app (`busy`), or it failed or ended. `kept`: STT said so itself of a
     /// recording it has.
     func dictationFailed(busy: Bool, kept: Bool)
-    /// Copied while the person speaks (STT's copied.swift): attached as if put there by hand, so its place is marked too.
-    func copied(_ files: [String])
     /// The chat in the composer now.
     var dictationChat: UUID? { get }
 }
@@ -46,8 +44,8 @@ import Security
     /// words come.
     private var chat: UUID?
     /// The words for a chat no longer in its composer, or whose window is gone: into its draft; or, with what Send took out of
-    /// the field, sent as one message (ChatPane.dictated).
-    var deliver: (UUID, String, ComposerDraft?) -> Void = { _, _, _ in }
+    /// the field, sent as one message (ChatPane.dictated). The files copied while they were said go where the words go.
+    var deliver: (UUID, String, [String], ComposerDraft?) -> Void = { _, _, _, _ in }
     /// No words will come, or the Send is taken back: what it took goes into the chat's field again.
     var putBack: (UUID, ComposerDraft) -> Void = { _, _ in }
     /// Every composer on the screen, to show or hide its button.
@@ -202,7 +200,8 @@ import Security
         guard marked else { return nil }
         var out = text
         for (r, m) in places.sorted(by: { $0.0.lowerBound > $1.0.lowerBound }) { out.replaceSubrange(r, with: m) }
-        return out + "\n\n" + (named ? Self.legend.dropLast() + Self.fileLegend + ")" : Self.legend)
+        let copied = places.contains { $0.1.contains("<copied>") }
+        return out + "\n\n" + Self.legend.dropLast() + (named ? Self.fileLegend : "") + (copied ? Self.copiedLegend : "") + ")"
     }
     private static func whole(_ r: Range<String.Index>, in t: String) -> Bool {
         func word(_ c: Character) -> Bool { c.isLetter || c.isNumber }
@@ -214,6 +213,7 @@ import Security
     static let legend = "(Dictated. [1:47]: went on at this second after a silence. {word}: a second speech model heard this here; {–}: it heard nothing here, so the word before may not have been said.)"
 
     static let fileLegend = " [+name]: this attached file was added at that moment."
+    static let copiedLegend = " <copied>: the user copied this at that moment; it is not their words."
 
     /// The words went into another chat (theirs is gone): their marks with them.
     func moved(from: UUID, to: UUID) { for i in said.indices where said[i].chat == from { said[i].chat = to } }
@@ -264,7 +264,7 @@ import Security
         let takes = front() != nil || (stopped == nil && since != nil && field != nil && NSApp.isActive && !typingElsewhere())
         guard takes != told else { return }
         told = takes
-        say(["do": "takes", "on": takes, "files": true])
+        say(["do": "takes", "on": takes, "copies": Intake.longText])
     }
 
     private func connect() {
@@ -458,35 +458,36 @@ import Security
                 let l = Float(d["level"] as? Double ?? 0)
                 levels += [l, l]
             }
-        case "copied":
-            guard stopped == nil, case .recording = state, (d["take"] as? Int) == take else { return }
-            field?.copied((d["files"] as? [String] ?? []).filter { FileManager.default.fileExists(atPath: $0) })
         case "reading":
             ended()
             show(.reading)
         case "text":
-            let text = d["text"] as? String ?? ""
+            let text = d["text"] as? String ?? "", brought = copied(d)
             // Of one that ended before: they end nothing of the one that runs now.
             if let t = earlier(d) {
-                keep(text: text, marked: d["marked"] as? String ?? text, added: t.added, chat: t.chat)
-                if let c = t.chat { deliver(c, text, t.sending) } else if !text.isEmpty { front()?.dictated(text) }
+                keep(text: text, marked: d["marked"] as? String ?? text, added: names(t.added, brought, d), chat: t.chat)
+                if let c = t.chat { deliver(c, text, brought.compactMap(\.self), t.sending) } else { hand(text, brought, to: nil) }
                 rested()
                 return
             }
             let f = field, chat = self.chat, sending = self.sending
             self.sending = nil
-            keep(text: text, marked: d["marked"] as? String ?? text, added: added, chat: chat)
+            keep(text: text, marked: d["marked"] as? String ?? text, added: names(added, brought, d), chat: chat)
             over()
             // Nothing heard, Send pressed: what was typed goes.
-            if let chat, sending != nil || f?.dictationChat != chat { deliver(chat, text, sending) }
-            else if !text.isEmpty { (f ?? front())?.dictated(text) }
-        case "cancelled": over()   // or ended in another app, and pasted there
+            if let chat, sending != nil || f?.dictationChat != chat { deliver(chat, text, brought.compactMap(\.self), sending) }
+            else { hand(text, brought, to: f) }
+        case "cancelled":   // or ended in another app, and pasted there; or the microphone gave nothing, and what was copied is here
+            let f = field
+            over()
+            hand("", copied(d), to: f)
         case "failed":
             Diag.log("dictation.failed", ["why": d["why"] as? String ?? ""])
             let busy = d["why"] as? String == "busy", f = field ?? front()
             // Said of a recording, not of a start STT refused: the oldest one's, as its words would be.
             if !["busy", "no model", "no microphone", "not recording"].contains(d["why"] as? String), let t = earlier(d) {
                 giveBack(t)
+                hand("", copied(d), to: f)
                 if !t.givenUp { f?.dictationFailed(busy: false, kept: true) }
                 rested()
                 return
@@ -495,9 +496,24 @@ import Security
             if since != nil, busy { return }
             let kept = !busy && since != nil
             over()
+            hand("", copied(d), to: f)
             f?.dictationFailed(busy: busy, kept: kept)
         default: break
         }
+    }
+
+    /// The files copied while the person spoke, as STT hands them over with the words; nil for one gone meanwhile, which has its mark.
+    private func copied(_ d: [String: Any]) -> [String?] { (d["copied"] as? [[String: Any]] ?? []).map(Intake.handed) }
+    /// The files of the marks [+1], [+2]…: those Ambo named itself, as many as STT counted (one put on at the very end it did not), then
+    /// the copied ones.
+    private func names(_ added: [String], _ copied: [String?], _ d: [String: Any]) -> [String] {
+        guard !copied.isEmpty else { return added }
+        let n = max(0, min(d["marks"] as? Int ?? added.count, 1000))
+        return added.prefix(n) + Array(repeating: "", count: max(0, n - added.count)) + copied.map { $0 ?? "" }
+    }
+    private func hand(_ text: String, _ copied: [String?], to f: DictationField?) {
+        let files = copied.compactMap(\.self)
+        if !text.isEmpty || !files.isEmpty { (f ?? front())?.dictated(text, files: files) }
     }
 
     /// An STT that hangs while it reads held the field for good. It has a minute, or as long as was spoken; the words that

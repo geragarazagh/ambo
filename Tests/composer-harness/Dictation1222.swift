@@ -8,9 +8,9 @@ extension Harness {
         // The app's own (ChatPane.dictated, putBack), in little: one chat, its field this composer's.
         var here = UUID()
         composer.chatID = { here }
-        func go(_ c: UUID, _ t: String, _ held: ComposerDraft?) {
+        func go(_ c: UUID, _ t: String, _ files: [String], _ held: ComposerDraft?) {
             guard c == here, let held else { return }
-            sent = ([held.text, t].filter { !$0.isEmpty }.joined(separator: " "), held.attachments, nil)
+            sent = ([held.text, t].filter { !$0.isEmpty }.joined(separator: " "), held.attachments + files, nil)
         }
         d.deliver = go
         d.putBack = { [composer] _, h in composer.draft = ComposerDraft(text: h.text + composer.draft.text, attachments: h.attachments) }
@@ -126,7 +126,7 @@ extension Harness {
         // Another chat comes into the composer while the first one's words are read: they go to the first, its Send too.
         var went: [String] = []
         let first = here
-        d.deliver = { went.append(($0 == first ? "" : "wrong chat ") + ($2.map { $0.text + " + " } ?? "") + $1 + ($2 == nil ? "" : " >")) }
+        d.deliver = { went.append(($0 == first ? "" : "wrong chat ") + ($3.map { $0.text + " + " } ?? "") + $1 + $2.map { " +" + ($0 as NSString).lastPathComponent }.joined() + ($3 == nil ? "" : " >")) }
         composer.draft = ComposerDraft(); type("Поле")
         d.take(["is": "recording"]); press(keyCode: 36, []); d.take(["is": "reading"])
         check("Send frees the field at once", tv.string, "")
@@ -155,6 +155,26 @@ extension Harness {
             d.take(end)
             check("\(end["is"] ?? ""): what was typed is back", tv.string == "Цело" && went.isEmpty, true)
         }
+        // What was copied while speaking comes with the words: a file as it is, a long text moved among the pasted ones; marked in its place.
+        let shot = NSTemporaryDirectory() + "shot 1.png", long = NSTemporaryDirectory() + "\(UUID()).txt"
+        try? Data("p".utf8).write(to: URL(fileURLWithPath: shot)); try? Data("long".utf8).write(to: URL(fileURLWithPath: long))
+        composer.draft = ComposerDraft(); went = []
+        d.take(["is": "recording"]); d.added(["/a/1.png"]); d.take(["is": "reading"])
+        d.take(["is": "text", "text": "Вот и ошибка тут.", "marked": "[+1] Вот [+2] и [+3] <copied>ошибка</copied> тут. [+4]", "marks": 1,
+                "copied": [["path": shot], ["path": "/gone.png"], ["path": long, "made": "text"]]])
+        let got = composer.draft.attachments, moved = got.last ?? ""
+        check("copied files are attached", got.count == 2 && got[0] == shot && moved.hasPrefix(Intake.dir.path + "/Pasted Text ") && !FileManager.default.fileExists(atPath: long), true)
+        check("and the words are there", composer.draft.text, "Вот и ошибка тут.")
+        check("each marked in its place", d.heard("Вот и ошибка тут.", in: here, files: ["/a/1.png"] + got) ?? "",
+              "[+1.png] Вот [+shot 1.png] и <copied>ошибка</copied> тут. [+\((moved as NSString).lastPathComponent)]\n\n" + Dictation.legend.dropLast() + Dictation.fileLegend + Dictation.copiedLegend + ")")
+        composer.draft = ComposerDraft(); type("Поле")
+        d.take(["is": "recording"]); press(keyCode: 36, []); d.take(["is": "reading"]); d.take(["is": "text", "text": "и вот.", "marked": "и вот. [+1]", "marks": 0, "copied": [["path": shot]]])
+        check("sent with the words", went, ["Поле + и вот. +shot 1.png >"])
+        composer.draft = ComposerDraft()
+        d.take(["is": "recording"]); d.take(["is": "cancelled", "copied": [["path": shot]]])
+        check("a dead microphone loses no file", composer.draft.attachments, [shot])
+        try? FileManager.default.removeItem(atPath: shot); try? FileManager.default.removeItem(atPath: moved)
+        went = []
         // A second one begun by STT's key before the first one's words came: each keeps its own files and Send.
         composer.draft = ComposerDraft(); type("Поле")
         d.take(["is": "recording"]); d.added(["/a/1.png"]); press(keyCode: 36, []); d.take(["is": "reading"])
@@ -197,7 +217,7 @@ extension Harness {
         press(keyCode: 53, [], "\u{1B}"); d.take(["is": "cancelled"])
         check("thrown away, the text stays", tv.string, "а\nб")
         SendKey.current = sends
-        composer.chatID = nil; d.deliver = { _, _, _ in }; d.putBack = { _, _ in }; composer.draft = ComposerDraft()
+        composer.chatID = nil; d.deliver = { _, _, _, _ in }; d.putBack = { _, _ in }; composer.draft = ComposerDraft()
         d.take(["is": "ready", "model": false])
         check("STT without a model, no button", buttons(), ["Attach Files", "Send"])
         d.front = { nil }

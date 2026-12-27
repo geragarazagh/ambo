@@ -151,10 +151,11 @@ import AppKit
 
     /// A dictation's words for a chat that is no longer in front, or (`sending`) with what stood in the field when Send was pressed:
     /// one message; what was typed since stays (Dictation.deliver).
-    static func dictated(in chat: UUID, _ text: String, sending: ComposerDraft? = nil) {
+    static func dictated(in chat: UUID, _ text: String, files: [String] = [], sending: ComposerDraft? = nil) {
         func said(_ d: ComposerDraft) -> ComposerDraft {
             var d = d
             if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
+            d.attachments += files.filter { !d.attachments.contains($0) }
             return d
         }
         let d = said(sending ?? ComposerDraft())

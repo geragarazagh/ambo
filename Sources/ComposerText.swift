@@ -393,6 +393,18 @@ final class ComposerTextView: WritingTextView {
         return lost ? .unsaved : .none
     }
 
+    /// What was copied while the person dictated (STT's copied.swift). A file of theirs stays where it is; a picture and a long text STT
+    /// wrote down for Ambo (`made`) are moved among the pasted ones, under a paste's name. nil: gone meanwhile.
+    static func handed(_ d: [String: Any]) -> String? {
+        guard let path = d["path"] as? String, FarDisk.mayExist(path) else { return nil }
+        let file = URL(fileURLWithPath: path)
+        guard let made = d["made"] as? String else { return keep(file) ?? path }
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = free(made == "picture" ? Text.pastedImage : Text.pastedText, file.pathExtension)
+        do { try FileManager.default.moveItem(at: file, to: url) } catch { return nil }
+        return url.path
+    }
+
     /// More than `n` characters. The clipboard's text counted whole took the window three seconds for a copied chat (his log, 2026-12-24).
     static func longer(_ s: String, _ n: Int) -> Bool {
         var s = s
@@ -445,6 +457,11 @@ final class ComposerTextView: WritingTextView {
     /// «Pasted Image 2026-12-08 at 16.42.05.png», as the system names screenshots; « 2», « 3» when taken.
     private static func write(_ data: Data, base: String, ext: String) -> String? {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let url = free(base, ext)
+        do { try data.write(to: url, options: .atomic) } catch { return nil }
+        return url.path
+    }
+    private static func free(_ base: String, _ ext: String) -> URL {
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.dateFormat = "yyyy-MM-dd 'at' HH.mm.ss"
@@ -455,7 +472,6 @@ final class ComposerTextView: WritingTextView {
             url = dir.appendingPathComponent("\(stem) \(n).\(ext)")
             n += 1
         }
-        do { try data.write(to: url, options: .atomic) } catch { return nil }
-        return url.path
+        return url
     }
 }

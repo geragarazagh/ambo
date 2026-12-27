@@ -65,7 +65,7 @@ import AppKit
         Updates.shared.start()
         Dictation.shared.front = { ChatPane.dictationField }
         Dictation.shared.typingElsewhere = { ChatPane.typingElsewhere }
-        Dictation.shared.deliver = { ChatPane.dictated(in: $0, $1, sending: $2) }
+        Dictation.shared.deliver = { ChatPane.dictated(in: $0, $1, files: $2, sending: $3) }
         Dictation.shared.putBack = { ChatPane.putBack($1, in: $0) }
         Dictation.shared.rested = { InstallGate.shared.chatsChanged() }
         Dictation.shared.begin()
