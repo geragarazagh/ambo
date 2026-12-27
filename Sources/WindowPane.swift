@@ -155,7 +155,7 @@ import AppKit
         func said(_ d: ComposerDraft) -> ComposerDraft {
             var d = d
             if !text.isEmpty { d.text += (d.text.isEmpty || d.text.last?.isWhitespace == true ? "" : " ") + text }
-            d.attachments += files.filter { !d.attachments.contains($0) }
+            d.attachments += Composer.fresh(files, beside: d.attachments)
             return d
         }
         let d = said(sending ?? ComposerDraft())

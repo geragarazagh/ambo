@@ -317,16 +317,19 @@ private enum Text {
 
     /// Files from a paste, a drop or the Open panel: one undo step that takes them off again, named for how they came.
     func addFiles(_ paths: [String], pasted: Bool = false, focus: Bool = true) {
-        let have = chips.paths
+        let have = chips.paths, fresh = Self.fresh(paths, beside: have)
+        if !fresh.isEmpty { setChips(have + fresh, action: pasted ? Text.pasteStep : Text.attachStep) }
+        if focus { window?.makeFirstResponder(textView) }
+    }
+    static func fresh(_ paths: [String], beside have: [String]) -> [String] {
         var fresh: [String] = []
-        for p in paths where !have.contains(p) {
+        for p in paths where !(have + fresh).contains(p) {
             // A text or a picture pasted again is written anew each time, under a name of its own: the same bytes are the same file.
             // The spare copy goes with the weekly sweep, not here: a file dragged from a chat lies in the same folder and is that chat's.
             let own = p.hasPrefix(Intake.dir.path + "/")
             if !own || !(have + fresh).contains(where: { SameFile.are(URL(fileURLWithPath: $0), URL(fileURLWithPath: p)) }) { fresh.append(p) }
         }
-        if !fresh.isEmpty { setChips(have + fresh, action: pasted ? Text.pasteStep : Text.attachStep) }
-        if focus { window?.makeFirstResponder(textView) }
+        return fresh
     }
 
     /// The chips changed by the user's hand, as one step of the window's Edit ▸ Undo; undoing it registers the redo.

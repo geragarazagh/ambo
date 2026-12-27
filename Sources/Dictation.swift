@@ -466,7 +466,7 @@ import Security
             // Of one that ended before: they end nothing of the one that runs now.
             if let t = earlier(d) {
                 keep(text: text, marked: d["marked"] as? String ?? text, added: names(t.added, brought, d), chat: t.chat)
-                if let c = t.chat { deliver(c, text, brought.compactMap(\.self), t.sending) } else { hand(text, brought, to: nil) }
+                if let c = t.chat { deliver(c, text, brought.compactMap(\.self), t.sending) } else { hand(text, brought, to: nil, nil) }
                 rested()
                 return
             }
@@ -476,27 +476,27 @@ import Security
             over()
             // Nothing heard, Send pressed: what was typed goes.
             if let chat, sending != nil || f?.dictationChat != chat { deliver(chat, text, brought.compactMap(\.self), sending) }
-            else { hand(text, brought, to: f) }
+            else { hand(text, brought, to: f, chat) }
         case "cancelled":   // or ended in another app, and pasted there; or the microphone gave nothing, and what was copied is here
-            let f = field
+            let f = field, c = self.chat ?? f?.dictationChat
             over()
-            hand("", copied(d), to: f)
+            hand("", copied(d), to: f, c)
         case "failed":
             Diag.log("dictation.failed", ["why": d["why"] as? String ?? ""])
             let busy = d["why"] as? String == "busy", f = field ?? front()
             // Said of a recording, not of a start STT refused: the oldest one's, as its words would be.
             if !["busy", "no model", "no microphone", "not recording"].contains(d["why"] as? String), let t = earlier(d) {
                 giveBack(t)
-                hand("", copied(d), to: f)
+                hand("", copied(d), to: nil, t.chat)
                 if !t.givenUp { f?.dictationFailed(busy: false, kept: true) }
                 rested()
                 return
             }
             // Busy with a dictation already running here is the answer to a second «start».
             if since != nil, busy { return }
-            let kept = !busy && since != nil
+            let kept = !busy && since != nil, c = self.chat ?? f?.dictationChat
             over()
-            hand("", copied(d), to: f)
+            hand("", copied(d), to: f, c)
             f?.dictationFailed(busy: busy, kept: kept)
         default: break
         }
@@ -511,9 +511,17 @@ import Security
         let n = max(0, min(d["marks"] as? Int ?? added.count, 1000))
         return added.prefix(n) + Array(repeating: "", count: max(0, n - added.count)) + copied.map { $0 ?? "" }
     }
-    private func hand(_ text: String, _ copied: [String?], to f: DictationField?) {
+    /// Into the field, or into the draft of the chat they are for when another stands there or its window is gone.
+    private func hand(_ text: String, _ copied: [String?], to f: DictationField?, _ chat: UUID?) {
         let files = copied.compactMap(\.self)
-        if !text.isEmpty || !files.isEmpty { (f ?? front())?.dictated(text, files: files) }
+        guard !text.isEmpty || !files.isEmpty else { return }
+        if let chat, f?.dictationChat != chat { deliver(chat, text, files, nil) } else { (f ?? front())?.dictated(text, files: files) }
+    }
+    /// The clipboard's content was put into the field by hand, or cut or copied out of it, while the person speaks: STT, which puts what is
+    /// copied into the words, leaves this one out.
+    func pasted() {
+        guard case .recording = state else { return }
+        say(["do": "pasted", "count": NSPasteboard.general.changeCount])
     }
 
     /// An STT that hangs while it reads held the field for good. It has a minute, or as long as was spoken; the words that

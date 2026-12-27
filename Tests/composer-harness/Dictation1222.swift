@@ -173,6 +173,12 @@ extension Harness {
         composer.draft = ComposerDraft()
         d.take(["is": "recording"]); d.take(["is": "cancelled", "copied": [["path": shot]]])
         check("a dead microphone loses no file", composer.draft.attachments, [shot])
+        // The person has gone to another chat, and no words came: the file is the first one's all the same.
+        composer.draft = ComposerDraft(); went = []
+        d.take(["is": "recording"]); d.take(["is": "reading"]); here = UUID(); composer.dictationChanged()
+        d.take(["is": "failed", "why": "x", "copied": [["path": shot]]])
+        check("a failed one's file goes to its own chat", went == [" +shot 1.png"] && composer.draft.attachments.isEmpty, true)
+        here = first
         try? FileManager.default.removeItem(atPath: shot); try? FileManager.default.removeItem(atPath: moved)
         went = []
         // A second one begun by STT's key before the first one's words came: each keeps its own files and Send.

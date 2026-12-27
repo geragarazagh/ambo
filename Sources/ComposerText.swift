@@ -284,6 +284,15 @@ final class ComposerTextView: WritingTextView {
         needsDisplay = true
     }
 
+    // The field's own words, moved about while the person dictates, are no part of what they say. Nothing chosen, nothing copied.
+    override func copy(_ sender: Any?) { own { super.copy(sender) } }
+    override func cut(_ sender: Any?) { own { super.cut(sender) } }
+    private func own(_ write: () -> Void) {
+        let was = NSPasteboard.general.changeCount
+        write()
+        if NSPasteboard.general.changeCount != was { Dictation.shared.pasted() }
+    }
+
     /// Copy, cut and drag of a selection with tokens give their Markdown; without tokens AppKit writes as usual.
     override func writeSelection(to pboard: NSPasteboard, types: [NSPasteboard.PasteboardType]) -> Bool {
         let r = selectedRange()
@@ -334,6 +343,7 @@ final class ComposerTextView: WritingTextView {
     /// (Inserted as typing, by insertText, it joined the typing around it, and one ⌘Z took the whole text.)
     /// Files, an image and long text become chips (one «Paste» step of the composer's).
     private func take(_ pb: NSPasteboard) {
+        if pb.name == .general { Dictation.shared.pasted() }
         switch Intake.read(pb) {
         case .files(let paths): onFiles?(paths)
         case .text: super.pasteAsPlainText(nil)
