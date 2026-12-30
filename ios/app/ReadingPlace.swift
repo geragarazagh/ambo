@@ -43,6 +43,7 @@ struct FeedStart: Equatable {
 
 /// The places left, kept over a launch: iOS ends an app in the background without a word. The sixty left last.
 @MainActor final class ReadingPlaces {
+    // nosemgrep (the name of a settings key, not a secret)
     private static let key = "readingPlaces", most = 60
     private var spots: [UUID: FeedSpot]
 
@@ -56,6 +57,7 @@ struct FeedStart: Equatable {
             guard spots[chat]?.row != newValue?.row || spots[chat]?.down != newValue?.down else { return }
             spots[chat] = newValue
             if spots.count > Self.most, let old = spots.min(by: { $0.value.left < $1.value.left })?.key { spots[old] = nil }
+            // nosemgrep (row numbers of the places left, no text of a chat)
             if let d = try? JSONEncoder().encode(spots) { UserDefaults.standard.set(d, forKey: Self.key) }
         }
     }

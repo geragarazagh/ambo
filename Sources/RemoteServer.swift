@@ -1054,6 +1054,7 @@ private final class StopFlag: @unchecked Sendable {   // the lock guards `value`
     /// « 2», « 3» when taken. In a test copy a name starting «FAIL-» fails, for the phone's error path.
     nonisolated static func write(_ data: Data, name: String) -> String? {
         if TestBuild.on, name.hasPrefix("FAIL-") { return nil }
+        // nosemgrep (a Mac has no iOS data protection classes; FileVault guards the disk)
         return place(name: name) { try data.write(to: $0, options: [.atomic]) }
     }
     nonisolated static func place(name: String, _ put: (URL) throws -> Void) -> String? {
