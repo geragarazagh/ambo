@@ -2,7 +2,7 @@
 
 # Ambo
 
-GUI for Antigravity, Claude Code and Codex on Mac, iPhone and iPad.
+The agents run on the Mac as their makers ship them, each on its own sign-in; the iPhone and iPad reach the chats over the local network.
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="docs/scene.webp"><img src="docs/scene-light.webp" width="830" alt="Ambo with eight chats from the history of computing, each at the time that spells its year; open is Ada Lovelace’s program of 1843, run as printed, with its two wrong lines in a table"></picture>
 
